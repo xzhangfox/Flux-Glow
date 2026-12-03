@@ -1,15 +1,14 @@
 import React, { createContext, useContext, useMemo, useState } from 'react';
 
-// The five Flux family themes — same ids and names across every app, with
+// The four Flux family themes — same ids and names across every app, with
 // colors defined once per theme in flux-theme.css (driven by
 // <html data-theme>).
-export type ThemeName = 'dark' | 'nature' | 'attention' | 'ocean' | 'sky';
+export type ThemeName = 'dark' | 'nature' | 'attention' | 'sky';
 
 export const THEMES: { id: ThemeName; label: string; swatch: string }[] = [
   { id: 'dark', label: 'Dark Luxury', swatch: '#cba35c' },
   { id: 'nature', label: 'Zen Nature', swatch: '#59c0ab' },
   { id: 'attention', label: 'Attention', swatch: '#ef8fc9' },
-  { id: 'ocean', label: 'Calm Ocean', swatch: '#59a1d5' },
   { id: 'sky', label: 'Depends', swatch: '#46c2ff' },
 ];
 
