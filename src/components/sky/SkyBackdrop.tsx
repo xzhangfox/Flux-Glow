@@ -22,7 +22,7 @@ function SkyLayers() {
       drops: drops.current,
       onEnv(e) {
         const milk = e.milk.map((v) => Math.round(v * 255)).join(',');
-        const next = milk + '|' + Math.round(e.fog * 20) + '|' + Math.round(e.night * 20);
+        const next = e.weather + '|' + e.phase + '|' + milk + '|' + Math.round(e.fog * 20) + '|' + Math.round(e.night * 20);
         if (next === key) return;
         key = next;
         root.style.setProperty('--frost-rgb', milk);

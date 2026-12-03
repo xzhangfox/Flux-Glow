@@ -1,0 +1,3 @@
+/** Executed in the document head before paint. It restores choices but
+ *  never saves a default over an explicit user preference. */
+export const themeBootstrap = `try{var t=localStorage.getItem('flux_theme')||localStorage.getItem('mingpan-theme');if(!['sky','dark','nature','attention'].includes(t))t='sky';if(t==='dark')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=t;var p=JSON.parse(localStorage.getItem('flux_ambient_v2')||'null');if(p&&p.language==='zh')document.documentElement.lang='zh-CN';}catch(e){document.documentElement.dataset.theme='sky';}`;

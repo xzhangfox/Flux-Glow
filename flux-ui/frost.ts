@@ -1,0 +1,51 @@
+/** Synchronous clipping, plus a permanent thin pane. A new mask image
+ *  must never briefly remove the entire frosted backdrop while loading. */
+export const SKY_WINDOWS = 'header,nav,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,textarea,.sky-window,.sky-clear,[data-flux-window],.fx-launcher,.settings-trigger,.fg-mode,button[aria-haspopup=dialog]';
+export function createFrost(layer: HTMLElement, selector = SKY_WINDOWS) {
+  let raf = 0, signature = '', previousFrame = -Infinity;
+  const marked = new Set<Element>();
+  let base: HTMLDivElement | null = null;
+  function tick(time: number) {
+    raf = requestAnimationFrame(tick);
+    if (document.hidden || time - previousFrame < 45) return;
+    previousFrame = time;
+    const W = innerWidth, H = innerHeight, boxes: number[][] = [], nextMarked = new Set<Element>();
+    const hasDialog = !!document.querySelector('dialog[open],[role=dialog][aria-modal=true]:not([hidden])');
+    if (!hasDialog) for (const element of document.querySelectorAll(selector)) {
+      if (boxes.length >= 100 || element.closest('[hidden],.fx-dialog')) continue;
+      const rect = element.getBoundingClientRect(), css = getComputedStyle(element);
+      if (rect.width < 12 || rect.height < 12 || rect.width * rect.height > W * H * .45 || rect.bottom <= 0 || rect.top >= H || rect.right <= 0 || rect.left >= W || css.visibility === 'hidden') continue;
+      if (element.matches('header,nav') && !['fixed','sticky'].includes(css.position)) continue;
+      if (!element.matches('.sky-window,.sky-clear,[data-flux-window],.fx-launcher,.settings-trigger,.fg-mode,button[aria-haspopup=dialog],header,nav') && !(parseFloat(css.borderTopWidth) > 0 || !/^(transparent|rgba\(.*,[ ]*0\))$/.test(css.backgroundColor))) continue;
+      let nested = false;
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) if (nextMarked.has(parent)) { nested = true; break; }
+      if (nested) continue;
+      nextMarked.add(element);
+      const radius = css.borderTopLeftRadius.endsWith('%') ? parseFloat(css.borderTopLeftRadius) / 100 * Math.min(rect.width,rect.height) : parseFloat(css.borderTopLeftRadius) || 0;
+      boxes.push([rect.left,rect.top,rect.width,rect.height,Math.min(radius,rect.width/2,rect.height/2)].map(n=>Math.round(n*2)/2));
+    }
+    for (const element of marked) if (!nextMarked.has(element)) element.removeAttribute('data-sky-window');
+    marked.clear();
+    for (const element of nextMarked) { if (!element.hasAttribute('data-sky-window')) element.setAttribute('data-sky-window',''); marked.add(element); }
+    const next = `${W}x${H}:${boxes.join('|')}`;
+    if (next === signature) return;
+    signature = next;
+    const paths = [`M0 0H${W}V${H}H0Z`, ...boxes.map(([x,y,w,h,r]) => `M${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h-r}Q${x+w} ${y+h} ${x+w-r} ${y+h}H${x+r}Q${x} ${y+h} ${x} ${y+h-r}V${y+r}Q${x} ${y} ${x+r} ${y}Z`)];
+    const clip = `path(evenodd, '${paths.join('')}')`;
+    if (CSS.supports('clip-path',clip)) { layer.style.clipPath = clip; layer.style.setProperty('-webkit-clip-path',clip); }
+  }
+  return {
+    start() {
+      if (raf) return;
+      layer.style.maskImage = 'none'; layer.style.setProperty('-webkit-mask-image','none');
+      base = document.createElement('div'); base.className = 'sky-frost-base'; base.setAttribute('aria-hidden','true');
+      base.style.cssText = 'position:fixed;inset:0;z-index:-8;pointer-events:none;background:rgba(186,217,240,.075);backdrop-filter:blur(1.5px) saturate(1.05);-webkit-backdrop-filter:blur(1.5px) saturate(1.05)';
+      layer.before(base); signature = ''; previousFrame = -Infinity; raf = requestAnimationFrame(tick);
+    },
+    stop() {
+      cancelAnimationFrame(raf); raf = 0; base?.remove(); base = null;
+      for (const element of marked) element.removeAttribute('data-sky-window'); marked.clear();
+      layer.style.clipPath = ''; layer.style.setProperty('-webkit-clip-path',''); layer.style.maskImage = ''; layer.style.setProperty('-webkit-mask-image','');
+    },
+  };
+}

@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="en" class="dark">
   <head>
+<script>try{var t=localStorage.getItem('flux_theme');if(!['sky','dark','nature','attention'].includes(t))t='sky';if(t==='dark')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=t;var p=JSON.parse(localStorage.getItem('flux_ambient_v2')||'null');if(p&&p.language==='zh')document.documentElement.lang='zh-CN';}catch(e){document.documentElement.dataset.theme='sky';}</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Flux Glow</title>
-    <!-- Nothing the app processes leaves the device: scripts may only talk
-         to this origin. (MediaPipe's tasks otherwise post usage logs to
-         Google every minute on their own.) -->
-    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:" />
+    <!-- Photos and videos stay on this device. The only off-origin fetch
+         allowed is the shared read-only regional weather endpoint.
+         MediaPipe telemetry remains blocked. -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://flux-fox-1121.vercel.app/api/ambient-weather" />
 
     <!-- PWA / "Add to Home Screen" — see flux-ambient-ui-system and
          ios-pwa-icon-design skills. apple-touch-icon and the manifest
