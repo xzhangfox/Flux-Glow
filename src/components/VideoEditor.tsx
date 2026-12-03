@@ -413,6 +413,24 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   // (paused: redraw as each effect comes in)
   useEffect(() => onEffectReady(() => !videoRef.current?.paused || renderNow()), [renderNow])
 
+  // A paused clip may not present another frame while a sculpt is being
+  // built. Prepare the exact person/effect pairs and redraw when ready,
+  // rather than relying on playback or a later control tap to show them.
+  const previewEffects = JSON.stringify(people.flatMap(({ id }) => {
+    const effectId = off[id] ? 'none' : (per[id] ?? all).effectId
+    return effectId === 'none' ? [] : [{ effectId, slot: `p${id}` }]
+  }))
+  useEffect(() => {
+    if (phase !== 'ready') return
+    const wanted = JSON.parse(previewEffects) as { effectId: string; slot: string }[]
+    if (!wanted.length) return
+    let cancelled = false
+    void Promise.all(wanted.map(({ effectId, slot }) => prepareEffect(effectId, slot)))
+      .then(() => { if (!cancelled) renderNow() })
+      .catch((err) => console.warn('Video effect failed to load', err))
+    return () => { cancelled = true }
+  }, [previewEffects, phase, renderNow])
+
   // Playback: retouch each frame as the video presents it.
   useEffect(() => {
     const v = videoRef.current
