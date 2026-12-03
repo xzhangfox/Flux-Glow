@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import type { Model, Rig } from './scene'
 import { effectsBlink } from '../effectPrefs'
 import { surfaceNets } from './sdfMesh'
+import { addAlienDetails, coveredByDirectorCap } from './animalDetails'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
-// side, back, top and bottom views): smooth and matte, not furry — a round
-// head with full cheeks, chunky conical spikes of "fur" round the cheeks,
-// the back and the crown, chunky ears with thick rims and pale hollows, a
+// side, back, top and bottom views): a round, deep head with full cheeks
+// and the original sculpted tufts and smooth matte coat,
+// chunky ears with thick rims and pale hollows, a
 // short muzzle, dot brows, big cartoon eyes, a nose and a smiling mouth.
 // The Shiba is the reference; the fox, husky, alien and bear derive from it,
 // changing the ears, fur, eyes, muzzle, mouth, markings and colours (see
@@ -125,20 +126,20 @@ const DESIGNS: Record<string, Design> = {
     nose: { y: -0.4, scale: 1.02 },
     mouth: 'open',
   },
-  // The same soft vinyl sculpt, with wide paddle ears and a large blue
-  // nose: a friendly little alien rather than another pointed-ear canine.
+  // A pair of floppy ears, amber eyes and a dark dog nose share the same
+  // smooth matte finish as the other heads.
   alien: {
     id: 'alien',
     muzzle: { len: -0.035, width: 1.03 },
     ear: { x: 0.7, y: 0.43, z: -0.42, lean: 3.7, fwd: 0.08, out: 0.12, h: 1.06, w: 0.36, t: 0.23, shape: 'leaf' },
     fur: { len: 0.68, girth: 1.03, step: 26, cheekTufts: false, earRootTufts: false },
     markings: 'alien',
-    colors: { main: '#438fc6', deep: '#2c619a', crown: '#69b4dd', cream: '#a0d6e8', earIn: '#d5a4cb', brow: '#aedbea' },
+    colors: { main: '#b99474', deep: '#765642', crown: '#d6b797', cream: '#ead8bd', earIn: '#79553f', brow: '#9a7657' },
     brow: { x: 0.32, y: 0.48, rx: 0.105, ry: 0.065, tilt: 0.2 },
     noseMarks: false,
-    eye: { size: 1.06, tilt: 0.02, rim: '#538db6', top: '#153658', mid: '#275d89', bottom: '#518eaf', pupil: '#0a1930', pupilW: 1.08, pupilH: 1.02, catchLight: 1.08, lid: null },
-    nose: { y: -0.34, scale: 1.47, oval: true, color: '#243c63' },
-    mouth: 'open',
+    eye: { size: 1.06, tilt: 0.10, rim: '#6d4325', top: '#65401d', mid: '#ba7830', bottom: '#e4b96d', pupil: '#20170f', pupilW: 1.08, pupilH: 1.02, catchLight: 1.08, lid: null },
+    nose: { y: -0.29, scale: 1.3, color: '#181c24' },
+    mouth: 'closed',
   },
   bear: {
     id: 'bear',
@@ -174,18 +175,18 @@ function padsRaw(x: number, y: number, z: number) {
   return pads
 }
 
-/** Head without ears and spikes. */
+/** Head without ears and fur locks. */
 function headBody(x: number, y: number, z: number) {
-  // Cranium: a round dome, a little shorter front to back than across.
+  // Cranium: a round dome with enough depth to read as a full head in profile.
   // Narrowing toward the top, so the crown domes up between the ears.
   const tx = x * (1 + 0.32 * ss(y, 0.1, 1.0))
-  let d = ellipsoid(tx, y - 0.1, z + 0.3, 0.82, 0.92, 0.62)
+  let d = ellipsoid(tx, y - 0.1, z + 0.34, 0.84, 0.92, 0.78)
   // A full, round back of the skull, bulging out behind the ears.
-  d = smin(d, ellipsoid(x * (1 + 0.15 * ss(y, 0.1, 1.0)), y - 0.02, z + 0.56, 0.74, 0.8, 0.56), 0.3)
+  d = smin(d, ellipsoid(x * (1 + 0.12 * ss(y, 0.1, 1.0)), y - 0.02, z + 0.65, 0.78, 0.83, 0.76), 0.3)
   // Under each ear, filling out the head's upper sides that the ears grow from.
   for (const s of [-1, 1]) d = smin(d, ellipsoid(x - s * 0.64, y - 0.4, z + 0.42, 0.3, 0.32, 0.34), 0.22)
   // Full jowls, the head's widest at the eyes' height...
-  for (const s of [-1, 1]) d = smin(d, ellipsoid(x - s * 0.4, y + 0.1, z + 0.36, 0.48, 0.4, 0.46), 0.25)
+  for (const s of [-1, 1]) d = smin(d, ellipsoid(x - s * 0.4, y + 0.1, z + 0.36, 0.48, 0.44, 0.56), 0.25)
   // ...tapering to a round jaw.
   d = smin(d, ellipsoid(x, y + 0.45, z + 0.12, 0.56, 0.34, 0.48), 0.25)
   // A short, round muzzle that the nose sits on, puffed out either side
@@ -198,6 +199,8 @@ function headBody(x: number, y: number, z: number) {
   // Round, puffed cheeks below the eyes.
   for (const s of [-1, 1]) d = smin(d, ellipsoid(x - s * 0.46, y + 0.38, z - 0.0, 0.36, 0.32, 0.3), 0.2)
   d = smin(d, ellipsoid(xm, y + 0.7, z - 0.06 - ml * 0.5, 0.26, 0.14, 0.24), 0.14)
+  // A broad, smooth chin rather than the canine's split muzzle pads.
+  if (D.id === 'alien') return smin(d, ellipsoid(x, y + 0.58, z - 0.06, 0.59, 0.3, 0.37), 0.22)
   // The two round pads under the nose that the mouth curls round: made a
   // little too big, then cut off along the mouth line, so their lower edge
   // is exactly where the line is drawn — line and lip are one edge.
@@ -225,7 +228,7 @@ function finishBody(d: number, x: number, y: number, z: number) {
   // ...with a shallow groove down between them from the nose.
   d = smax(d, -(Math.hypot(x / 0.5, (z - 0.58 - ml) / 0.5) * 0.5 - 0.018 + Math.max(0, y + 0.47) * 2 + Math.max(0, -0.68 - y) * 2), 0.02)
   // A short neck at the back.
-  return smin(d, ellipsoid(x, y + 0.34, z + 0.52, 0.45, 0.3, 0.38), 0.3)
+  return smin(d, ellipsoid(x, y + 0.34, z + 0.6, 0.48, 0.34, 0.5), 0.3)
 }
 
 interface Ear {
@@ -353,6 +356,7 @@ function surfaceNormal(p: V3) {
 }
 
 function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb = 0.012) {
+  if (D.id === 'alien' && coveredByDirectorCap(a.x, a.y, a.z)) return
   // Rooted a little below the surface, so the cone's full base shows.
   const a0 = a.clone().addScaledVector(out, -0.05)
   const b = a.clone().addScaledVector(out, len)
@@ -453,6 +457,7 @@ function buildSpikes() {
     // A pale tuft out of each ear's hollow, at its outer base, poking out
     // past the rim.
     const e = EARS[s < 0 ? 0 : 1]
+    if (!e) continue // The alien now has separately sculpted floppy ears.
     const out = e.r.clone().multiplyScalar(Math.sign(e.r.x * s))
     const a = e.base.clone().addScaledVector(e.u, 0.08).addScaledVector(out, e.w * 0.55).addScaledVector(e.f, 0.12)
     pushSpike(a, out.clone().addScaledVector(e.u, 0.05).addScaledVector(e.f, 0.45).normalize(), 0.26, 0.1, true)
@@ -502,8 +507,13 @@ function nearSpike(p: V3) {
 function creamAt(p: V3) {
   if (D.markings === 'bear') return (1 - ss(Math.hypot(p.x / 0.49, (p.y + 0.5) / 0.31), 0.92, 1.04)) * ss(p.z, -0.05, 0.12)
   if (D.markings === 'alien') {
-    const eyePatch = 1 - ss(Math.hypot((Math.abs(p.x) - 0.48) / 0.37, (p.y + 0.02) / 0.42), 0.91, 1.04)
-    return Math.max(eyePatch, shibaMask(p) * 0.65) * ss(p.z, -0.3, 0.04)
+    // One continuous cheek-and-eye mask, with a low nose-bridge notch.
+    // Both the eyes and muzzle use exactly the same cream, without discs.
+    const ax = Math.abs(p.x)
+    const arch = 0.17 + 0.27 * Math.exp(-(((ax - 0.48) / 0.32) ** 2))
+    const bridge = 0.18 * Math.exp(-((ax / 0.18) ** 2))
+    const border = arch - bridge - 0.45 * ss(ax, 0.72, 1.04)
+    return ss(border - p.y, -0.085, 0.07) * ss(p.z, -0.38, 0.05)
   }
   return D.markings === 'husky' ? huskyMask(p) : shibaMask(p)
 }
@@ -594,6 +604,17 @@ function onFront(x: number, y: number) {
   return q
 }
 
+/** Bare skull height for a fitted hat band; ignore projecting fur tufts. */
+function topOfHead(x: number, z: number) {
+  let y = 1.8
+  for (let i = 0; i < 120; i++) {
+    const d = headBody(x, y, z)
+    if (d < 0.0005) return y
+    y -= Math.max(0.001, Math.min(0.16, d * 0.8))
+  }
+  return y
+}
+
 function canvasTexture(W: number, H: number, draw: (g: CanvasRenderingContext2D) => void) {
   const c = document.createElement('canvas')
   c.width = W
@@ -620,15 +641,18 @@ const EYE_MARGIN = 0.12
 function eyePath(g: CanvasRenderingContext2D, W: number, H: number, grow = 0, dx = 0, dy = 0) {
   const k = 1 - 2 * EYE_MARGIN
   const P = ([x, y]: [number, number]): [number, number] => [W * (EYE_MARGIN + (0.5 + (x - 0.5) * (1 + grow) + dx) * k), H * (EYE_MARGIN + (0.5 + (y - 0.5) * (1 + grow) + dy) * k)]
-  const n = EYE_PTS.length
+  const points: [number, number][] = D.id === 'alien'
+    ? [[0, 0.16], [0.18, 0.08], [0.52, 0.12], [0.84, 0.29], [1, 0.51], [0.91, 0.78], [0.63, 0.96], [0.32, 0.94], [0.09, 0.7]]
+    : EYE_PTS
+  const n = points.length
   const mid = (i: number): [number, number] => {
-    const a = EYE_PTS[i % n]
-    const b = EYE_PTS[(i + 1) % n]
+    const a = points[i % n]
+    const b = points[(i + 1) % n]
     return P([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])
   }
   g.beginPath()
   g.moveTo(...mid(0))
-  for (let i = 1; i <= n; i++) g.quadraticCurveTo(...P(EYE_PTS[i % n]), ...mid(i))
+  for (let i = 1; i <= n; i++) g.quadraticCurveTo(...P(points[i % n]), ...mid(i))
   g.closePath()
 }
 
@@ -653,6 +677,34 @@ function eyeTexture(right: boolean) {
     g.translate(W / 2, H / 2)
     g.rotate(E.tilt)
     g.translate(-W / 2, -H / 2)
+    if (D.id === 'alien') {
+      // The pale area around this almond is coat, not a white sclera.
+      eyePath(g, W, H, 0.055)
+      g.fillStyle = E.rim
+      g.fill()
+      eyePath(g, W, H)
+      g.clip()
+      const amber = g.createRadialGradient(X(0.5), Y(0.5), 0, X(0.5), Y(0.52), W * 0.48)
+      amber.addColorStop(0, E.mid)
+      amber.addColorStop(0.66, E.bottom)
+      amber.addColorStop(0.87, E.mid)
+      amber.addColorStop(1, E.top)
+      g.fillStyle = amber
+      g.fillRect(0, 0, W, H)
+      // Inset the same contour as the eye, preserving its upturned shape.
+      g.fillStyle = E.pupil
+      eyePath(g, W, H, -0.23, 0.025, 0.045)
+      g.fill()
+      g.fillStyle = '#fff8df'
+      g.beginPath()
+      g.ellipse(X(0.37), Y(0.32), W * k * 0.155, H * k * 0.18, -0.3, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = 'rgba(255,245,220,0.65)'
+      g.beginPath()
+      g.ellipse(X(0.74), Y(0.76), W * k * 0.047, H * k * 0.041, 0, 0, Math.PI * 2)
+      g.fill()
+      return
+    }
     // The lid line: the outline grown up and out, clipped to the top and
     // the outer side.
     g.save()
@@ -702,7 +754,16 @@ function eyeTexture(right: boolean) {
     g.fillRect(0, 0, W, H)
     g.fillStyle = '#ffffff'
     g.beginPath()
-    g.arc(X(0.6), Y(0.42), W * 0.07 * k * E.catchLight, 0, Math.PI * 2)
+    if (D.id === 'bear') {
+      for (let i = 0; i < 10; i++) {
+        const angle = -Math.PI / 2 + i * Math.PI / 5
+        const radius = W * k * (i % 2 ? 0.047 : 0.112)
+        const x = X(0.64) + Math.cos(angle) * radius, y = Y(0.4) + Math.sin(angle) * radius
+        if (!i) g.moveTo(x, y)
+        else g.lineTo(x, y)
+      }
+      g.closePath()
+    } else g.arc(X(0.6), Y(0.42), W * 0.07 * k * E.catchLight, 0, Math.PI * 2)
     g.fill()
     g.restore()
     if (E.lid) {
@@ -761,16 +822,26 @@ function paintTexture() {
       g.beginPath()
       const [upper, lower] = openMouth()
       const pts = [...upper.slice().reverse(), ...upper.map(([x, y]) => [-x, y] as [number, number]).slice(1), ...lower.slice().reverse()]
-      pts.forEach(([x, y], i) => (i ? g.lineTo(px(x), py(y + D.nose.y + 0.38)) : g.moveTo(px(x), py(y + D.nose.y + 0.38))))
+      pts.forEach(([x, y], i) => (i ? g.lineTo(px(x * D.muzzle.width), py(y + D.nose.y + 0.38)) : g.moveTo(px(x * D.muzzle.width), py(y + D.nose.y + 0.38))))
       g.closePath()
       g.fill()
     }
     for (const s of [-1, 1]) {
+      if (D.id === 'alien') continue
       g.fillStyle = D.colors.brow
       g.beginPath()
-      // (tilted, the outer end raised)
-      g.ellipse(px(s * B.x), py(B.y), B.rx * k, B.ry * k, -s * B.tilt, 0, Math.PI * 2)
-      g.fill()
+      if (D.id === 'bear') {
+        // Raised inner ends and gently drooping outer ends: pleading 八字眉.
+        g.strokeStyle = D.colors.brow
+        g.lineWidth = 0.055 * k
+        g.lineCap = 'round'
+        g.moveTo(px(s * 0.19), py(0.5))
+        g.quadraticCurveTo(px(s * 0.29), py(0.45), px(s * 0.43), py(0.405))
+        g.stroke()
+      } else {
+        g.ellipse(px(s * B.x), py(B.y), B.rx * k, B.ry * k, -s * B.tilt, 0, Math.PI * 2)
+        g.fill()
+      }
       g.lineCap = 'round'
       if (D.noseMarks) {
         // The brown marks beside the bridge of the nose, slanting out.
@@ -945,7 +1016,7 @@ export function computeHead(id: HeadId): HeadData {
   const paint = decalData(0, 0, 2 * PAINT, 2 * PAINT, 0.003, 40, true)
   const eyes = [-1, 1].map((s) => {
     const c = headColorAt(onFront(s * 0.48, 0.05))
-    return { side: s, mesh: decalData(s * 0.48, -0.02, 0.68 * D.eye.size, 0.76 * D.eye.size, 0.006), lid: [c.r, c.g, c.b] as [number, number, number] }
+    return { side: s, mesh: decalData(s * 0.48, D.id === 'alien' ? 0.005 : -0.02, (D.id === 'alien' ? 0.57 : 0.68) * D.eye.size, (D.id === 'alien' ? 0.63 : 0.76) * D.eye.size, 0.006), lid: [c.r, c.g, c.b] as [number, number, number] }
   })
   const tip = onFront(0, D.nose.y)
   const dy = D.nose.y + 0.38
@@ -960,12 +1031,13 @@ export function computeHead(id: HeadId): HeadData {
         ]
       : [[[0, -0.5], [0, -0.64]]]
   ).map((st) => st.map(([x, y]): [number, number] => [x * mw, y + dy]))
-  const lines: V3[][] = strokes.map((st) => st.map(([x, y]) => onFront(x, y).add(V(0, 0, 0.004))))
+  if (id === 'alien') strokes.length = 0
+  const lines: V3[][] = id === 'alien' ? [] : strokes.map((st) => st.map(([x, y]) => onFront(x, y).add(V(0, 0, 0.004))))
   // The upper lip, each half: traced along the pads' own surface just above
   // the cut, densely, so it runs smoothly round the pads from every angle
   // (projecting a few points straight in from the front made it wander
   // where the surface turns away).
-  for (const side of [-1, 1]) lines.push(STROKE.map(([x, y]) => lipEdge(side * x, y + 0.005)))
+  if (id !== 'alien') for (const side of [-1, 1]) lines.push(STROKE.map(([x, y]) => lipEdge(side * x, y + 0.005)))
   const data: HeadData = {
     head,
     paint,
@@ -1009,7 +1081,7 @@ function selectDesign(d: Design) {
   let far = 0
   STROKE.forEach(([x], i) => x > STROKE[far][0] && (far = i))
   LIP = STROKE.slice(0, far + 1)
-  EARS = [makeEar(-1), makeEar(1)]
+  EARS = d.id === 'alien' ? [] : [makeEar(-1), makeEar(1)]
   buildSpikes()
 }
 
@@ -1024,10 +1096,9 @@ function headColorAt(p: V3) {
 }
 
 function headArrays(): MeshData {
-  // The alien's sideways ears need a wider field; do not crop their tips
-  // to the bounds designed for the original upright ears.
-  const halfWidth = D.id === 'alien' ? 1.98 : 1.45
-  const { pos, index } = surfaceNets(sdf, V(-halfWidth, -1.15, -1.55), V(halfWidth, 1.75, 0.85), 0.021)
+  // Leave room behind the deeper skull and below its rounded cheek locks.
+  const halfWidth = 1.45
+  const { pos, index } = surfaceNets(sdf, V(-halfWidth, -1.25, -1.9), V(halfWidth, 1.75, 0.95), 0.021)
   const n = pos.length / 3
   const nrm = new Float32Array(n * 3)
   const col = new Float32Array(n * 3)
@@ -1114,17 +1185,19 @@ function computeHeadOffThread(id: HeadId): Promise<HeadData> {
 function assembleHead(id: HeadId, data: HeadData): Model {
   // (only the design's settings are needed here, not its sculpt)
   D = DESIGNS[id]
+  if (id === 'alien') selectDesign(D) // Detail anchors use this sculpt's surface.
   const root = new THREE.Group()
   const sculpt = new THREE.Group()
   sculpt.scale.setScalar(SHIBA_SCALE)
   sculpt.position.copy(SHIBA_OFFSET)
   root.add(sculpt)
-  // Matte, soft-touch: like a vinyl toy.
+  // Original matte, soft-touch sculpt material.
   const skin = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
   const head = new THREE.Mesh(geometryOf(data.head), skin)
   head.castShadow = true
   head.receiveShadow = true
   sculpt.add(head)
+
 
   const paint = new THREE.MeshStandardMaterial({ map: paintTexture(), transparent: true, roughness: 0.65, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
   sculpt.add(new THREE.Mesh(geometryOf(data.paint), paint))
@@ -1133,7 +1206,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   const lids: { side: number; blink: { value: number } }[] = []
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
-    const eyeMat = new THREE.MeshPhysicalMaterial({ map: eyeTexture(e.side < 0), transparent: true, alphaTest: 0.4, roughness: 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
+    const eyeMat = new THREE.MeshPhysicalMaterial({ map: eyeTexture(e.side < 0), transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
     // The lid is the head's own colour round this eye, shaded as the head
     // is there.
     const blink = withEyelid(eyeMat, new THREE.Color(...e.lid))
@@ -1144,19 +1217,30 @@ function assembleHead(id: HeadId, data: HeadData): Model {
 
   // Nose: a matte rounded triangle, broad on top, on the tip of the muzzle.
   const tip = V(...data.tip)
-  const ng = new THREE.SphereGeometry(1, 40, 28)
+  const ng = new THREE.SphereGeometry(1, 48, 32)
   const np = ng.getAttribute('position') as THREE.BufferAttribute
   for (let i = 0; i < np.count; i++) {
     const y = np.getY(i)
-    if (!D.nose.oval) np.setX(i, np.getX(i) * (0.72 + 0.42 * y))
+    if (!D.nose.oval) np.setX(i, np.getX(i) * (id === 'alien' ? 0.86 + 0.25 * y : 0.72 + 0.42 * y))
     np.setZ(i, np.getZ(i) * (1 - 0.15 * Math.max(0, -y)))
   }
   ng.computeVertexNormals()
-  const nose = new THREE.Mesh(ng, new THREE.MeshStandardMaterial({ color: D.nose.color ?? 0x1a1718, roughness: 0.85 }))
-  nose.scale.set(0.23, 0.13, 0.12).multiplyScalar(D.nose.scale)
+  const nose = new THREE.Mesh(ng, new THREE.MeshStandardMaterial({ color: D.nose.color ?? 0x1a1718, roughness: id === 'alien' ? 0.48 : 0.85 }))
+  nose.scale.set(0.23, id === 'alien' ? 0.15 : 0.13, id === 'alien' ? 0.13 : 0.12)
+  nose.scale.multiplyScalar(D.nose.scale)
   nose.position.set(0, tip.y, tip.z - 0.02)
   nose.rotation.x = -0.25
   sculpt.add(nose)
+  if (id === 'alien') {
+    addAlienDetails(sculpt, onFront, topOfHead)
+    for (const side of [-1, 1]) {
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: '#030508', roughness: 0.7 }))
+      nostril.scale.set(0.045, 0.029, 0.012)
+      nostril.position.set(side * 0.12, tip.y - 0.025, tip.z + 0.121)
+      nostril.rotation.z = side * 0.3
+      sculpt.add(nostril)
+    }
+  }
 
   // The mouth: a line down from the nose into a wide, smiling "ω" whose
   // ends hook up into the cheeks.
