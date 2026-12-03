@@ -6,9 +6,9 @@ import { surfaceNets } from './sdfMesh'
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): smooth and matte, not furry — a round
 // head with full cheeks, chunky conical spikes of "fur" round the cheeks,
-// the back and the crown, big thick triangular ears with pale hollows, a
+// the back and the crown, chunky ears with thick rims and pale hollows, a
 // short muzzle, dot brows, big cartoon eyes, a nose and a smiling mouth.
-// The Shiba is the reference; the fox and the husky are derived from it,
+// The Shiba is the reference; the fox, husky, alien and bear derive from it,
 // changing the ears, fur, eyes, muzzle, mouth, markings and colours (see
 // DESIGNS).
 //
@@ -38,7 +38,7 @@ function ellipsoid(x: number, y: number, z: number, rx: number, ry: number, rz: 
 
 // ---- Designs ------------------------------------------------------------------
 
-type Markings = 'shiba' | 'fox' | 'husky'
+type Markings = 'shiba' | 'fox' | 'husky' | 'alien' | 'bear'
 
 interface Design {
   id: string
@@ -46,7 +46,7 @@ interface Design {
   muzzle: { len: number; width: number }
   /** Ear root (x, y, z), lean out (u.x) and forward (u.z), how far it turns
    *  out (f.x), and its height, half-width and half-thickness. */
-  ear: { x: number; y: number; z: number; lean: number; fwd: number; out: number; h: number; w: number; t: number }
+  ear: { x: number; y: number; z: number; lean: number; fwd: number; out: number; h: number; w: number; t: number; shape?: 'round' | 'leaf' }
   /** Fur clumps: length and girth scale, spacing round the head (degrees),
    *  and big pale tufts sweeping out of the cheeks (the fox's ruff). */
   fur: { len: number; girth: number; step: number; cheekTufts: boolean; earRootTufts: boolean }
@@ -75,7 +75,7 @@ interface Design {
      *  height) and how much it drops toward the nose. */
     lid: { cover: number; slope: number } | null
   }
-  nose: { y: number; scale: number }
+  nose: { y: number; scale: number; oval?: boolean; color?: string }
   mouth: 'closed' | 'open'
 }
 
@@ -124,6 +124,34 @@ const DESIGNS: Record<string, Design> = {
     eye: { size: 0.98, tilt: 0.12, rim: '#7fdcff', top: '#1677c2', mid: '#2fa3ea', bottom: '#6ad3ff', pupil: '#0b2340', pupilW: 0.62, pupilH: 0.6, catchLight: 1.1, lid: { cover: 0.2, slope: 0.12 } },
     nose: { y: -0.4, scale: 1.02 },
     mouth: 'open',
+  },
+  // The same soft vinyl sculpt, with wide paddle ears and a large blue
+  // nose: a friendly little alien rather than another pointed-ear canine.
+  alien: {
+    id: 'alien',
+    muzzle: { len: -0.035, width: 1.03 },
+    ear: { x: 0.7, y: 0.43, z: -0.42, lean: 3.7, fwd: 0.08, out: 0.12, h: 1.06, w: 0.36, t: 0.23, shape: 'leaf' },
+    fur: { len: 0.68, girth: 1.03, step: 26, cheekTufts: false, earRootTufts: false },
+    markings: 'alien',
+    colors: { main: '#438fc6', deep: '#2c619a', crown: '#69b4dd', cream: '#a0d6e8', earIn: '#d5a4cb', brow: '#aedbea' },
+    brow: { x: 0.32, y: 0.48, rx: 0.105, ry: 0.065, tilt: 0.2 },
+    noseMarks: false,
+    eye: { size: 1.06, tilt: 0.02, rim: '#538db6', top: '#153658', mid: '#275d89', bottom: '#518eaf', pupil: '#0a1930', pupilW: 1.08, pupilH: 1.02, catchLight: 1.08, lid: null },
+    nose: { y: -0.34, scale: 1.47, oval: true, color: '#243c63' },
+    mouth: 'open',
+  },
+  bear: {
+    id: 'bear',
+    muzzle: { len: 0.005, width: 1.06 },
+    ear: { x: 0.65, y: 0.64, z: -0.43, lean: 0.24, fwd: 0.05, out: 0.3, h: 0.53, w: 0.31, t: 0.25, shape: 'round' },
+    fur: { len: 0.58, girth: 1.08, step: 29, cheekTufts: false, earRootTufts: false },
+    markings: 'bear',
+    colors: { main: '#b98550', deep: '#895b3c', crown: '#cea775', cream: '#f0dbb8', earIn: '#e6bf96', brow: '#70472e' },
+    brow: { x: 0.31, y: 0.43, rx: 0.105, ry: 0.065, tilt: 0.18 },
+    noseMarks: false,
+    eye: { size: 0.94, tilt: 0, rim: '#c9945b', top: '#492719', mid: '#8e522f', bottom: '#ca955e', pupil: '#21140c', pupilW: 1.03, pupilH: 1.04, catchLight: 1, lid: null },
+    nose: { y: -0.38, scale: 1.05 },
+    mouth: 'closed',
   },
 }
 
@@ -253,6 +281,17 @@ function earSection(e: Ear, a: number) {
 /** A thick ear with a deep hollow in its front and a rolled rim round it. */
 function earSdf(e: Ear, x: number, y: number, z: number) {
   const { a, s, t } = earLocal(e, x, y, z)
+  if (D.ear.shape) {
+    // A rounded disc for the bear; the alien uses the same continuous
+    // shell stretched along its outward-pointing axis. The bowl is cut
+    // from that shell, retaining the reference head's thick rolled rim.
+    const h = e.h * 0.57
+    const centre = e.h * 0.43
+    let d = ellipsoid(s, a - centre, t, e.w, h, e.t)
+    const cavity = ellipsoid(s, a - centre - e.h * 0.025, t - e.t * 0.83, e.w * 0.67, h * 0.72, e.t * 0.85)
+    d = smax(d, -cavity, 0.035)
+    return d
+  }
   const { w, th } = earSection(e, a)
   // The back of the ear is rounder than the front.
   const tt = t < 0 ? t * 1.35 : t * 1.25
@@ -273,6 +312,10 @@ function earSdf(e: Ear, x: number, y: number, z: number) {
 /** Inside the ear's hollow (for colour). */
 function earHollow(e: Ear, p: V3) {
   const { a, s, t } = earLocal(e, p.x, p.y, p.z)
+  if (D.ear.shape) {
+    const radius = Math.hypot(s / (e.w * 0.7), (a - e.h * 0.455) / (e.h * 0.43))
+    return (1 - ss(radius, 0.84, 1.03)) * ss(t, -e.t * 0.5, e.t * 0.05)
+  }
   const kc = Math.min(1, Math.max(0, (a - 0.02) / (e.h * 0.86)))
   const wc = e.w * 0.5 * (1 - kc) ** 0.6 + 0.005
   return ss(wc - Math.abs(s), -0.012, 0.012) * ss(a, 0.0, 0.04) * ss(e.h * 0.84 - a, -0.01, 0.03) * ss(t, -earSection(e, a).th * 0.6, -earSection(e, a).th * 0.3)
@@ -457,6 +500,11 @@ function nearSpike(p: V3) {
 
 /** How cream a point of the head is (0 coat .. 1 cream). */
 function creamAt(p: V3) {
+  if (D.markings === 'bear') return (1 - ss(Math.hypot(p.x / 0.49, (p.y + 0.5) / 0.31), 0.92, 1.04)) * ss(p.z, -0.05, 0.12)
+  if (D.markings === 'alien') {
+    const eyePatch = 1 - ss(Math.hypot((Math.abs(p.x) - 0.48) / 0.37, (p.y + 0.02) / 0.42), 0.91, 1.04)
+    return Math.max(eyePatch, shibaMask(p) * 0.65) * ss(p.z, -0.3, 0.04)
+  }
   return D.markings === 'husky' ? huskyMask(p) : shibaMask(p)
 }
 
@@ -884,7 +932,7 @@ export interface HeadData {
   lines: Float32Array[]
 }
 
-export type HeadId = 'shiba' | 'fox' | 'husky'
+export type HeadId = 'shiba' | 'fox' | 'husky' | 'alien' | 'bear'
 
 const headCache = new Map<HeadId, HeadData>()
 
@@ -976,7 +1024,10 @@ function headColorAt(p: V3) {
 }
 
 function headArrays(): MeshData {
-  const { pos, index } = surfaceNets(sdf, V(-1.45, -1.15, -1.55), V(1.45, 1.75, 0.85), 0.021)
+  // The alien's sideways ears need a wider field; do not crop their tips
+  // to the bounds designed for the original upright ears.
+  const halfWidth = D.id === 'alien' ? 1.98 : 1.45
+  const { pos, index } = surfaceNets(sdf, V(-halfWidth, -1.15, -1.55), V(halfWidth, 1.75, 0.85), 0.021)
   const n = pos.length / 3
   const nrm = new Float32Array(n * 3)
   const col = new Float32Array(n * 3)
@@ -1020,6 +1071,8 @@ export const SHIBA_OFFSET = new THREE.Vector3(0, -0.3, 0.3)
 export const shibaHead = () => assembleHead('shiba', computeHead('shiba'))
 export const foxHead = () => assembleHead('fox', computeHead('fox'))
 export const huskyHead = () => assembleHead('husky', computeHead('husky'))
+export const alienHead = () => assembleHead('alien', computeHead('alien'))
+export const bearHead = () => assembleHead('bear', computeHead('bear'))
 
 /** The same, the heavy part done in a worker (falling back to doing it
  *  here if workers aren't available). */
@@ -1095,11 +1148,11 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   const np = ng.getAttribute('position') as THREE.BufferAttribute
   for (let i = 0; i < np.count; i++) {
     const y = np.getY(i)
-    np.setX(i, np.getX(i) * (0.72 + 0.42 * y))
+    if (!D.nose.oval) np.setX(i, np.getX(i) * (0.72 + 0.42 * y))
     np.setZ(i, np.getZ(i) * (1 - 0.15 * Math.max(0, -y)))
   }
   ng.computeVertexNormals()
-  const nose = new THREE.Mesh(ng, new THREE.MeshStandardMaterial({ color: 0x1a1718, roughness: 0.85 }))
+  const nose = new THREE.Mesh(ng, new THREE.MeshStandardMaterial({ color: D.nose.color ?? 0x1a1718, roughness: 0.85 }))
   nose.scale.set(0.23, 0.13, 0.12).multiplyScalar(D.nose.scale)
   nose.position.set(0, tip.y, tip.z - 0.02)
   nose.rotation.x = -0.25

@@ -3,6 +3,6 @@
 export { renderAR, prepareModel, isModelReady } from './scene'
 export { buildModel, faceSticker } from './models'
 export { spiderMask, batCowl } from './masks'
-export { foxHead, huskyHead, shibaHead, animalHeadAsync } from './shiba'
+export { foxHead, huskyHead, shibaHead, alienHead, bearHead, animalHeadAsync } from './shiba'
 export { preloadHair } from './hair'
 export { lavenderWig } from './wig'

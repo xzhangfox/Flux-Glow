@@ -53,6 +53,8 @@ export const EFFECTS: EffectDef[] = [
   { id: 'foxhead', label: 'Fox Head' },
   { id: 'huskyhead', label: 'Husky Head' },
   { id: 'shibahead', label: 'Shiba Head' },
+  { id: 'alienhead', label: 'Alien Head' },
+  { id: 'bearhead', label: 'Bear Head' },
   { id: 'spider', label: 'Spider' },
   { id: 'bat', label: 'Bat' },
   { id: 'sport', label: 'Sport' },
@@ -177,7 +179,7 @@ function sparkle(ctx: CanvasRenderingContext2D, c: Pt, r: number, color: string)
 /** How to build `effectId`'s model. The animal heads are sculpted in a
  *  worker; the rest are quick enough to make on the page, between frames. */
 function builderFor(a: AR, effectId: string, _slot: string): () => import('./ar/scene').Model | Promise<import('./ar/scene').Model> {
-  const heads: Record<string, 'shiba' | 'fox' | 'husky'> = { shibahead: 'shiba', foxhead: 'fox', huskyhead: 'husky' }
+  const heads: Record<string, import('./ar/shiba').HeadId> = { shibahead: 'shiba', foxhead: 'fox', huskyhead: 'husky', alienhead: 'alien', bearhead: 'bear' }
   if (heads[effectId]) return () => a.animalHeadAsync(heads[effectId])
   if (effectId === 'lavender') return a.lavenderWig
   const special: Record<string, () => import('./ar/scene').Model> = { spider: a.spiderMask, bat: a.batCowl, custom: () => a.faceSticker(() => custom) }
@@ -232,7 +234,7 @@ function watchGlam() {
     .finally(() => readyListeners.forEach((fn) => fn()))
 }
 
-const THREE_D = new Set(['lavender', 'foxhead', 'huskyhead', 'shibahead', 'kitty', 'fox', 'bunny', 'bear', 'spider', 'bat', 'sport', 'wayfarer', 'crown', 'faun', 'angel', 'stars', 'custom'])
+const THREE_D = new Set(['lavender', 'foxhead', 'huskyhead', 'shibahead', 'alienhead', 'bearhead', 'kitty', 'fox', 'bunny', 'bear', 'spider', 'bat', 'sport', 'wayfarer', 'crown', 'faun', 'angel', 'stars', 'custom'])
 
 // The Custom effect's picture: a square the user cropped from their own
 // photo, worn in front of the face. Bumped version = a new picture.
