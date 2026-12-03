@@ -17,6 +17,7 @@ function SkyLayers() {
     const meta = document.querySelector('meta[name="theme-color"]');
     const before = meta?.getAttribute('content') ?? null;
     let key = '';
+    let painted = '';
     const s = createSky(sky.current, {
       drops: drops.current,
       onEnv(e) {
@@ -28,7 +29,8 @@ function SkyLayers() {
         root.style.setProperty('--frost-a', String(0.2 + e.fog * 0.2));
         root.dataset.skyPhase = e.phase;
         root.dataset.skyWeather = e.weather;
-        meta?.setAttribute('content', `rgb(${e.top.map((v) => Math.round(v * 255)).join(',')})`);
+        painted = `rgb(${e.top.map((v) => Math.round(v * 255)).join(',')})`;
+        meta?.setAttribute('content', painted);
       },
     });
     const f = createFrost(frost.current);
@@ -40,7 +42,8 @@ function SkyLayers() {
       for (const p of ['--frost-rgb', '--frost-a']) root.style.removeProperty(p);
       delete root.dataset.skyPhase;
       delete root.dataset.skyWeather;
-      if (meta && before !== null) meta.setAttribute('content', before);
+      // Give the browser bar back, unless the app has already repainted it.
+      if (meta && before !== null && meta.getAttribute('content') === painted) meta.setAttribute('content', before);
     };
   }, []);
   return (
