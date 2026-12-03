@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { addClapperHoop, piercedEarGeometry, createEarCurve, earSurface } from './clapperHoop'
+import { addEarFleece } from './earFleece'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const CAP = { x: -0.32, z: -0.46, rx: 0.35, rz: 0.29 }
@@ -16,7 +17,7 @@ export function addAlienDetails(sculpt: THREE.Group, surface: (x: number, y: num
   earMaterial.color.set('white')
   earMaterial.vertexColors = true
   const main = new THREE.Color('#b99474'), inner = new THREE.Color('#79553f')
-  // One broad pair grows behind the temples and folds back and downward.
+  // Tall, single-tip folded ears grow out of the pale upper-cheek ruff.
   for (const side of [-1, 1]) {
     const curve = createEarCurve(side)
     const positions: number[] = [], colors: number[] = [], indices: number[] = []
@@ -25,9 +26,9 @@ export function addAlienDetails(sculpt: THREE.Group, surface: (x: number, y: num
       const t = i / steps
       for (let j = 0; j <= around; j++) {
         const a = j / around * Math.PI * 2
-        const { position, lining } = earSurface(curve, Math.cos(a), t, Math.sin(a) >= 0 ? 1 : -1)
+        const { position, lining, rim } = earSurface(curve, Math.cos(a), t, Math.sin(a) >= 0 ? 1 : -1)
         positions.push(position.x, position.y, position.z)
-        const color = main.clone().lerp(inner, lining)
+        const color = main.clone().lerp(inner, lining).lerp(new THREE.Color('#ecdbc3'), rim * 0.85)
         colors.push(color.r, color.g, color.b)
         if (i < steps && j < around) {
           const p = i * (around + 1) + j, q = p + around + 1
@@ -35,11 +36,14 @@ export function addAlienDetails(sculpt: THREE.Group, surface: (x: number, y: num
         }
       }
     }
-    // Close the root and rounded tip. Roots overlap well inside the skull.
+    // Close the embedded root, then join matching front/back tip edges.
     for (let j = 1; j < around - 1; j++) {
       indices.push(0, j + 1, j)
-      const start = steps * (around + 1)
-      indices.push(start, start + j, start + j + 1)
+    }
+    const start = steps * (around + 1)
+    for (let j = 0; j < around / 2; j++) {
+      const a = start + j, b = a + 1, c = start + around - j, d = c - 1
+      indices.push(a, b, c, b, d, c)
     }
     const g = side === 1 ? piercedEarGeometry(curve, main, inner) : new THREE.BufferGeometry()
     if (side !== 1) {
@@ -51,6 +55,7 @@ export function addAlienDetails(sculpt: THREE.Group, surface: (x: number, y: num
     const ear = new THREE.Mesh(g, earMaterial)
     ear.name = `alien-ear-${side}-0`
     sculpt.add(ear)
+    addEarFleece(sculpt, curve, side)
     if (side === 1) addClapperHoop(sculpt, curve)
   }
   // Flexible forehead antennae, with soft bulb ends in place of eyebrows.

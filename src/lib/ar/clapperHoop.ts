@@ -1,40 +1,86 @@
 import * as THREE from 'three'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
-const HOLE_T = 0.87, HOLE_U = -0.12, HOLE_RT = 0.036, HOLE_RU = 0.19
-
+// The hoop sits at the outer lower rim of the upright ear, so it can hang
+// below its piercing without passing back through the middle of the pinna.
+const HOLE_T = 0.33, HOLE_U = -0.75, HOLE_RT = 0.032, HOLE_RU = 0.11
 export function createEarCurve(side: number) {
-  const weighted = side > 0
   return new THREE.CatmullRomCurve3([
-    V(side * 0.67, 0.43, -0.54), V(side * 0.91, 0.37, -0.68),
-    V(side * 1.15, weighted ? 0.1 : 0.16, -0.79),
-    V(side * 1.3, -0.28, weighted ? -0.77 : -0.72),
-    V(side * 1.27, -0.65, -0.65), V(side * 1.17, weighted ? -0.96 : -0.9, weighted ? -0.54 : -0.47),
+    V(side * 0.59, 0.35, -0.4), V(side * 0.72, 0.64, -0.48),
+    V(side * 0.86, 0.98, -0.53),
+    V(side * 1.01, 1.32, -0.55),
+    V(side * 1.14, 1.61, -0.51),
+    V(side * 1.21, 1.82, -0.45),
   ], false, 'centripetal')
 }
 
-/** Shared rest shape: a narrow supported root, folded cup and soft heavy lobe.
- * The slight twist and asymmetry suggest weight; this is a sculpt, not a solver. */
+const innerContours = new WeakMap<THREE.CatmullRomCurve3, { x: number; y: number; dx: number; dy: number }>()
+
+function innerContour(curve: THREE.CatmullRomCurve3) {
+  let contour = innerContours.get(curve)
+  if (!contour) {
+    const root = curve.points[0], tip = curve.points[curve.points.length - 1]
+    const side = Math.sign(root.x)
+    const rootAcross = V(0, 0, 1).cross(curve.getTangentAt(0)).normalize().multiplyScalar(side)
+    const x = root.x + rootAcross.x * 0.13, y = root.y + rootAcross.y * 0.13
+    contour = { x, y, dx: tip.x - x, dy: tip.y - y }
+    innerContours.set(curve, contour)
+  }
+  return contour
+}
+
+/** A tall costume-style ear: one soft point, deep concha, turned-in
+ * opening and an asymmetric folded rim, rooted behind the cheek ruff. */
 export function earSurface(curve: THREE.CatmullRomCurve3, u: number, t: number, side: number) {
-  const center = curve.getPoint(t), tangent = curve.getTangent(t)
+  const center = curve.getPointAt(t), tangent = curve.getTangentAt(t)
   const earSide = Math.sign(curve.points[0].x)
   const across = V(0, 0, 1).cross(tangent).normalize()
-  const twist = earSide * (0.48 * THREE.MathUtils.smoothstep(t, 0.06, 0.46) - 0.31 * THREE.MathUtils.smoothstep(t, 0.65, 1))
+  const twist = earSide * (0.12 * THREE.MathUtils.smoothstep(t, 0.02, 0.25) + 0.22 * THREE.MathUtils.smoothstep(t, 0.3, 0.82))
   across.applyAxisAngle(tangent, twist)
   const face = tangent.clone().cross(across).normalize()
-  const tip = THREE.MathUtils.clamp((t - 0.67) / 0.33, 0, 1)
-  const taper = Math.sqrt(Math.max(0.0001, 1 - tip * tip))
-  const width = (0.085 + 0.31 * THREE.MathUtils.smoothstep(t, 0.04, 0.49)) * taper
-  const thickness = (0.045 + 0.09 * THREE.MathUtils.smoothstep(t, 0.08, 0.5)) * taper + 0.007
+  const envelope = Math.max(0, Math.sin(Math.PI * t))
+  const width = 0.002 + (0.13 * (1 - t) + 0.59 * envelope ** 0.9) * (1 - 0.1 * t)
+  const edge = THREE.MathUtils.smoothstep(t, 0.72, 1)
+  const thickness = 0.004 + (0.055 + 0.15 * envelope ** 0.8) * (1 - 0.97 * edge)
   const front = side * Math.sqrt(Math.max(0, 1 - u * u))
-  const cup = Math.max(0, front) ** 3 * (0.025 + 0.04 * Math.sin(Math.PI * t))
-  const rootFold = 0.023 * Math.exp(-(((t - 0.25) / 0.13) ** 2)) * Math.cos(u * Math.PI) * Math.sqrt(Math.max(0, 1 - u * u))
-  const edgeCurl = 0.035 * Math.abs(u) ** 3 * Math.sin(Math.PI * t)
-  const depth = front * thickness - cup + rootFold + edgeCurl
-  const position = center.clone().addScaledVector(across, u * width * (1 + 0.07 * u * Math.sin(Math.PI * t))).addScaledVector(face, depth)
+  const cup = Math.max(0, front) ** 3 * (0.035 + 0.115 * envelope) * (1 - edge)
+  const rootFold = 0.014 * Math.exp(-(((t - 0.25) / 0.13) ** 2)) * Math.cos(u * Math.PI) * Math.sqrt(Math.max(0, 1 - u * u))
+  const edgeCurl = 0.065 * Math.abs(u) ** 3 * Math.sin(Math.PI * t)
+  const localU = u * earSide
+  const rolledRim = (localU < 0 ? 0.12 : 0.07) * Math.exp(-(((Math.abs(u) - 0.78) / 0.13) ** 2)) * envelope * Math.max(0, front)
+  const cartilage = 0.08 * Math.exp(-(((localU - 0.34) / 0.19) ** 2)) * envelope * Math.max(0, front) ** 2
+  const depth = front * thickness - cup + rootFold + edgeCurl + rolledRim + cartilage
+  // The folded inner margin follows a much straighter root-to-tip line;
+  // the outer edge retains its generous rounded volume. Use ear-local u
+  // for every asymmetry so the entire second ear is a true mirror.
+  const contour = innerContour(curve)
+  const denominator = earSide * (across.x * contour.dy - across.y * contour.dx)
+  const targetWidth = Math.abs(denominator) > 1e-6
+    ? -((center.x - contour.x) * contour.dy - (center.y - contour.y) * contour.dx) / denominator
+    : width
+  const fold = 0.78 * THREE.MathUtils.smoothstep(t, 0.06, 0.28)
+  const innerWidth = THREE.MathUtils.lerp(width, THREE.MathUtils.clamp(targetWidth, 0.002, width), fold)
+  const halfWidth = localU > 0 ? innerWidth : width + (width - innerWidth) * 0.16
+  const position = center.clone().addScaledVector(across, u * halfWidth * (1 + 0.07 * localU * envelope)).addScaledVector(face, depth)
   const lining = THREE.MathUtils.smoothstep(front, 0.55, 0.9)
     * THREE.MathUtils.smoothstep(t, 0.06, 0.18) * (1 - THREE.MathUtils.smoothstep(t, 0.88, 0.99))
-  return { position, face, lining }
+  const rim = Math.exp(-(((Math.abs(u) - 0.76) / 0.13) ** 2))
+    * THREE.MathUtils.smoothstep(front, 0.15, 0.5) * Math.sin(Math.PI * t)
+  return { position, face, lining, rim }
+}
+
+/** Soft collar volumes fuse each ear root into the upper cheek. */
+export function earRootRuffSdf(x: number, y: number, z: number) {
+  const ax = Math.abs(x)
+  if (ax < 0.52 || ax > 1.14 || y < 0.12 || y > 0.88 || z < -0.68 || z > 0.08) return 1
+  const ellipsoid = (cx: number, cy: number, cz: number, rx: number, ry: number, rz: number) =>
+    (Math.hypot((ax - cx) / rx, (y - cy) / ry, (z - cz) / rz) - 1) * Math.min(rx, ry, rz)
+  const smoothMin = (a: number, b: number) => {
+    const h = Math.max(0.055 - Math.abs(a - b), 0) / 0.055
+    return Math.min(a, b) - h * h * 0.055 * 0.25
+  }
+  return smoothMin(smoothMin(ellipsoid(0.78, 0.35, -0.26, 0.16, 0.2, 0.17),
+    ellipsoid(0.78, 0.53, -0.34, 0.14, 0.18, 0.14)), ellipsoid(0.84, 0.44, -0.43, 0.16, 0.18, 0.15))
 }
 
 /** A real front-to-back hole with a continuous inner wall, not a dark decal. */
@@ -53,7 +99,8 @@ export function piercedEarGeometry(curve: THREE.CatmullRomCurve3, outer: THREE.C
     const key = `${u.toFixed(8)},${t.toFixed(8)},${Math.abs(u) > 0.999999 ? 0 : side}`
     const previous = vertices.get(key)
     if (previous !== undefined) return previous
-    const { position, lining } = earSurface(curve, u, t, side), color = outer.clone().lerp(inner, lining)
+    const { position, lining, rim } = earSurface(curve, u, t, side)
+    const color = outer.clone().lerp(inner, lining).lerp(new THREE.Color('#ecdbc3'), rim * 0.85)
     const index = positions.length / 3
     positions.push(position.x, position.y, position.z); colors.push(color.r, color.g, color.b)
     vertices.set(key, index)
