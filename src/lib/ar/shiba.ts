@@ -137,7 +137,7 @@ const DESIGNS: Record<string, Design> = {
     fur: { len: 0.68, girth: 1.03, step: 26, cheekTufts: false, earRootTufts: false },
     markings: 'alien',
     colors: { main: '#b99474', deep: '#765642', crown: '#d6b797', cream: '#ead8bd', earIn: '#79553f', brow: '#9a7657' },
-    brow: { x: 0.32, y: 0.48, rx: 0.105, ry: 0.065, tilt: 0.2 },
+    brow: { x: 0.35, y: 0.44, rx: 0.115, ry: 0.078, tilt: 0.04 },
     noseMarks: false,
     eye: { size: 1.06, tilt: 0.10, rim: '#6d4325', top: '#65401d', mid: '#ba7830', bottom: '#e4b96d', pupil: '#20170f', pupilW: 1.08, pupilH: 1.02, catchLight: 1.08, lid: null },
     nose: { y: -0.29, scale: 1.3, color: '#181c24' },
@@ -855,9 +855,13 @@ function paintTexture() {
       g.fill()
     }
     for (const s of [-1, 1]) {
-      if (D.id === 'alien') continue
       g.fillStyle = D.colors.brow
       g.beginPath()
+      if (D.id === 'alien') {
+        g.ellipse(px(s * B.x), py(B.y), B.rx * k, B.ry * k, -s * B.tilt, 0, Math.PI * 2)
+        g.fill()
+        continue
+      }
       if (D.id === 'bear') {
         // Raised inner ends and gently drooping outer ends: pleading 八字眉.
         g.strokeStyle = D.colors.brow
@@ -1059,13 +1063,12 @@ export function computeHead(id: HeadId): HeadData {
         ]
       : [[[0, -0.5], [0, -0.64]]]
   ).map((st) => st.map(([x, y]): [number, number] => [x * mw, y + dy]))
-  if (id === 'alien') strokes.length = 0
-  const lines: V3[][] = id === 'alien' ? [] : strokes.map((st) => st.map(([x, y]) => onFront(x, y).add(V(0, 0, 0.004))))
+  const lines: V3[][] = strokes.map((st) => st.map(([x, y]) => onFront(x, y).add(V(0, 0, 0.004))))
   // The upper lip, each half: traced along the pads' own surface just above
   // the cut, densely, so it runs smoothly round the pads from every angle
   // (projecting a few points straight in from the front made it wander
   // where the surface turns away).
-  if (id !== 'alien') for (const side of [-1, 1]) lines.push(STROKE.map(([x, y]) => lipEdge(side * x, y + 0.005)))
+  for (const side of [-1, 1]) lines.push(STROKE.map(([x, y]) => id==='alien'?onFront(side*x,y+0.005).add(V(0,0,0.006)):lipEdge(side*x,y+0.005)))
   const data: HeadData = {
     head,
     paint,
@@ -1259,7 +1262,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   nose.rotation.x = -0.25
   sculpt.add(nose)
   if (id === 'alien') {
-    addAlienDetails(sculpt, onBareFront, topOfHead)
+    addAlienDetails(sculpt, onBareFront, topOfHead, (x)=>onFront(x,(lipSegment(Math.abs(x))?.y??-0.62)+0.005))
     for (const side of [-1, 1]) {
       const nostril = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: '#030508', roughness: 0.7 }))
       nostril.scale.set(0.045, 0.029, 0.012)
