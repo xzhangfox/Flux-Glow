@@ -25,15 +25,21 @@ const ICONS: Record<ThemeName, React.ReactNode> = {
       <path d="M3 18c2 0 2-1.8 4.5-1.8S9.5 18 12 18s2-1.8 4.5-1.8S19 18 21 18" />
     </>
   ),
+  sky: (
+    <>
+      <circle cx="16.5" cy="7.5" r="2.6" />
+      <path d="M7 19a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 11.5a3.75 3.75 0 0 1 .25 7.5z" />
+    </>
+  ),
 };
 
-// "App Theme" — the same four-way picker as Flux's Profile screen.
+// "App Theme" — the same five-way picker as Flux's Profile screen.
 export const ThemePicker: React.FC = () => {
   const { theme, setTheme } = useTheme();
   return (
     <div>
       <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--text-secondary)] mb-4 px-1">App Theme</h3>
-      <div className="grid grid-cols-4 gap-2 sm:gap-3">
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-3">
         {THEMES.map((t) => {
           const active = theme === t.id;
           return (
