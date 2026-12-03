@@ -120,7 +120,7 @@ export default function Welcome({ onCamera, onEdit, onSample }: { onCamera: (sta
 
   const shown = PHOTOS[front]
   return (
-    <div className="fg-welcome fixed inset-0 flex flex-col overflow-hidden select-none lg:flex-row" style={{ '--glow-a': shown.glow[0], '--glow-b': shown.glow[1] } as CSSProperties}>
+    <div className="fg-welcome fg-app-viewport flex flex-col select-none lg:flex-row" style={{ '--glow-a': shown.glow[0], '--glow-b': shown.glow[1] } as CSSProperties}>
       {/* The glow: the front photo's colours and the theme's, drifting. */}
       <div className="fg-aurora" aria-hidden>
         <i className="fg-aurora-a" />
@@ -130,7 +130,7 @@ export default function Welcome({ onCamera, onEdit, onSample }: { onCamera: (sta
         <i className="fg-sparkle fg-sparkle-late" />
       </div>
 
-      <div className="relative min-h-0 min-w-0 flex-1">
+      <div className="fg-welcome-visual relative min-h-0 min-w-0 flex-1">
         <div ref={boxRef} className="absolute inset-0 [mask-image:linear-gradient(to_bottom,#000_86%,transparent)] lg:[mask-image:linear-gradient(to_right,#000_84%,transparent)]">
           {/* (a halo behind the photo in front, in its colours) */}
           <i className="fg-halo" style={{ width: Math.min(box.width, box.height) * 0.95, height: Math.min(box.width, box.height) * 0.95 }} aria-hidden />

@@ -1350,7 +1350,7 @@ export default function Editor({
   return (
     // (No backdrop of its own: around the picture, the theme's ambient
     // background shows through.)
-    <div className="fixed inset-0 overflow-hidden select-none">
+    <div className="fg-app-viewport select-none">
       <video ref={videoRef} autoPlay playsInline muted className="hidden" />
       <video ref={stillVideoRef} autoPlay playsInline muted className="hidden" />
 

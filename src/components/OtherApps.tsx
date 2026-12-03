@@ -8,7 +8,7 @@ const APPS = [
   { name: 'Flux Finance', url: 'https://flux-finance-ivory.vercel.app/', logo: '/logos/flux-finance.svg' },
   { name: 'Flux AI Bubble Monitor', url: 'https://ai-bubble-monitor-delta.vercel.app/', logo: '/logos/ai-bubble-monitor.svg' },
   { name: 'Flux Scribe', url: 'https://flux-scribe-otzr.vercel.app/', logo: '/logos/flux-scribe.svg' },
-  { name: 'Flux Trends', url: 'https://flux-trends.vercel.app/', logo: '/logos/flux-trends.svg' },
+  { name: 'Flux Trends', url: 'https://trend-board-flax.vercel.app/', logo: '/logos/flux-trends.svg' },
 ]
 
 export default function OtherApps() {

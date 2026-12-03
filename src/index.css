@@ -27,6 +27,21 @@ body {
   overscroll-behavior: none;
 }
 
+/* Fixed inset alone can retain Safari's taller layout viewport after
+   the browser bars expand. Size the app to the visible viewport. */
+html, body, #root { width: 100%; min-height: 100%; }
+.fg-app-viewport {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+@media (max-width: 1023px) and (max-height: 600px) {
+  .fg-welcome { overflow-y: auto; }
+  .fg-welcome > .fg-welcome-visual { flex: 1 0 180px; }
+}
+
 .glass {
   background: var(--surface-dark);
   border: 1px solid var(--surface-border);

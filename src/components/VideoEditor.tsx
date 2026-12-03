@@ -651,7 +651,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const targetName = target === 'all' ? 'Everyone' : `Person ${target}`
 
   return (
-    <div className="fixed inset-0 z-30 overflow-hidden select-none">
+    <div className="fg-app-viewport z-30 select-none">
       {url && (
         <video
           ref={videoRef}
@@ -864,7 +864,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
                       role="switch"
                       aria-checked={blink}
                       aria-label="Animal heads blink"
-                      title="Animal heads close their eyes when the wearer does"
+                      title="Both eyes blink briefly together"
                       onClick={() => {
                         setBlink(!blink)
                         setEffectsBlink(!blink)

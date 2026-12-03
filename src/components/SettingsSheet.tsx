@@ -30,7 +30,7 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
           <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--text-secondary)] mb-4 px-1">Effects</h3>
           <SwitchRow
             label="Animal heads blink"
-            hint="Their eyes close when yours do. Off: they stay open, whatever your eyes do."
+            hint="Both eyes blink briefly together. Off: their eyes stay open."
             on={blink}
             onChange={(on) => {
               setBlink(on)

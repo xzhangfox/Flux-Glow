@@ -4,6 +4,7 @@ import { effectsBlink } from '../effectPrefs'
 import { surfaceNets } from './sdfMesh'
 import { addAlienDetails, coveredByDirectorCap } from './animalDetails'
 import { earRootRuffSdf } from './clapperHoop'
+import { SynchronizedBlink } from './blink'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): a round, deep head with full cheeks
@@ -1230,17 +1231,16 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   sculpt.add(new THREE.Mesh(geometryOf(data.paint), paint))
 
   // Eyes: big, a little inset under the brow; they blink with the wearer.
-  const lids: { side: number; blink: { value: number } }[] = []
+  const blink = { value: 0 }
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
     const eyeMat = new THREE.MeshPhysicalMaterial({ map: eyeTexture(e.side < 0), transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
     // The lid is the head's own colour round this eye, shaded as the head
     // is there.
-    const blink = withEyelid(eyeMat, new THREE.Color(...e.lid))
-    lids.push({ side: e.side, blink })
+    withEyelid(eyeMat, new THREE.Color(...e.lid), blink)
     sculpt.add(new THREE.Mesh(geometryOf(e.mesh), eyeMat))
   }
-  const blinker = new Blinker()
+  const blinker = new SynchronizedBlink()
 
   // Nose: a matte rounded triangle, broad on top, on the tip of the muzzle.
   const tip = V(...data.tip)
@@ -1308,10 +1308,13 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   return {
     root,
     fullHead: true,
-    update(rig: Rig) {
-      // (Settings can keep the eyes open whatever the wearer's do)
-      const closed = effectsBlink() ? blinker.update(rig) : OPEN_EYES
-      for (const l of lids) l.blink.value = l.side < 0 ? closed.left : closed.right
+    update(rig: Rig, t: number) {
+      if (!effectsBlink()) {
+        blinker.reset()
+        blink.value = 0
+        return
+      }
+      blink.value = blinker.update(rig.eyes ?? eyeClosureFromGeometry(rig), t)
     },
   }
 }
@@ -1319,9 +1322,8 @@ function assembleHead(id: HeadId, data: HeadData): Model {
 /** Adds an upper eyelid to an eye decal's material, in `lid` (the face's
  *  colour there): at 0 it's up out of sight, and as it comes down it
  *  covers the eye with a dark lash line along its edge, until at 1 only
- *  a curved closed-eye line is left. Returns the uniform to drive. */
-function withEyelid(mat: THREE.MeshPhysicalMaterial, lid: THREE.Color) {
-  const blink = { value: 0 }
+ *  a curved closed-eye line is left. Both eyes share one blink uniform. */
+function withEyelid(mat: THREE.MeshPhysicalMaterial, lid: THREE.Color, blink: { value: number }) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uBlink = blink
     sh.uniforms.uLid = { value: lid }
@@ -1348,60 +1350,13 @@ function withEyelid(mat: THREE.MeshPhysicalMaterial, lid: THREE.Color) {
   }
   mat.customProgramCacheKey = () => 'eyelid'
   mat.userData.blink = blink
-  return blink
 }
 
-const OPEN_EYES = { left: 0, right: 0 }
-
-/** How shut each of the wearer's eyes is (0 open .. 1 shut), on screen
- *  left and right.
- *
- *  From the face model's eye-blink scores where it gives them (far more
- *  reliable than lid geometry), else from the lid gap over the eye's
- *  width. Either way it calibrates to this wearer's resting eyes (a
- *  slowly-tracked baseline, so someone looking down at their phone isn't
- *  read as half asleep), and the two eyes move as one unless they clearly
- *  differ — a real wink — so one eye never lags the other. */
-class Blinker {
-  private base = { r: 0.15, l: 0.15 }
-  private shut = { left: 0, right: 0 }
-  private wink = 0
-
-  update(rig: Rig): { left: number; right: number } {
-    const raw = rig.eyes ?? this.fromGeometry(rig)
-    const live = rig.live
-    const out = { r: 0, l: 0 }
-    for (const k of ['r', 'l'] as const) {
-      // Resting level: follows the score down at once, up only slowly.
-      const v = raw[k]
-      this.base[k] = v < this.base[k] ? v : live ? this.base[k] + (v - this.base[k]) * 0.004 : this.base[k]
-      const base = Math.min(this.base[k], 0.45)
-      out[k] = ss(v - base, 0.12, 0.42)
-    }
-    // Together unless clearly apart (held over a few frames: a wink).
-    const apart = Math.abs(out.r - out.l) > 0.45
-    this.wink = live ? (apart ? Math.min(1, this.wink + 0.34) : Math.max(0, this.wink - 0.5)) : apart ? 1 : 0
-    const both = Math.max(out.r, out.l) * 0.7 + Math.min(out.r, out.l) * 0.3
-    const r = both + (out.r - both) * this.wink
-    const l = both + (out.l - both) * this.wink
-    // Screen sides: the subject's right eye shows on the left unless the
-    // picture is mirrored, so ask where it actually is.
-    const rightOnLeft = rig.local(33).x + rig.local(133).x < 0
-    const target = rightOnLeft ? { left: r, right: l } : { left: l, right: r }
-    // Closing is fast (a blink lasts ~150 ms), opening a touch softer.
-    for (const k of ['left', 'right'] as const) {
-      const a = target[k] > this.shut[k] ? 0.85 : 0.6
-      this.shut[k] = live ? this.shut[k] + (target[k] - this.shut[k]) * a : target[k]
-    }
-    return this.shut
-  }
-
-  /** Lid gap over eye width, mapped onto a blink-score-like scale. */
-  private fromGeometry(rig: Rig) {
-    const P = rig.world
-    const ratio = (up: number, lo: number, a: number, b: number) => Math.hypot(P[up].x - P[lo].x, P[up].y - P[lo].y) / Math.max(1e-6, Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y))
-    // ~0.3 open .. ~0.08 shut  ->  ~0.1 .. ~0.75
-    const score = (q: number) => Math.min(1, Math.max(0, 1 - q / 0.32))
-    return { r: score(ratio(159, 145, 33, 133)), l: score(ratio(386, 374, 362, 263)) }
-  }
+/** Fallback when MediaPipe doesn't provide eye-blink scores. */
+function eyeClosureFromGeometry(rig: Rig) {
+  const P = rig.world
+  const ratio = (up: number, lo: number, a: number, b: number) => Math.hypot(P[up].x - P[lo].x, P[up].y - P[lo].y) / Math.max(1e-6, Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y))
+  // ~0.3 open .. ~0.08 shut  ->  ~0.1 .. ~0.75
+  const score = (q: number) => Math.min(1, Math.max(0, 1 - q / 0.32))
+  return { r: score(ratio(159, 145, 33, 133)), l: score(ratio(386, 374, 362, 263)) }
 }
