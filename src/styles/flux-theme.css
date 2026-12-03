@@ -1,7 +1,7 @@
 /* ============ Flux family theme tokens ============
    Same variable names and glass surfaces as Flux (Nutrition), filled with
    Flux Path's four mineral-derived palettes, so every app in the family
-   switches between the same four looks: Dark Luxury, Zen Nature,
+   switches between the same five looks: Dark Luxury, Zen Nature,
    Attention, Calm Ocean. Selected via <html data-theme="...">; no
    attribute = Dark Luxury. */
 
@@ -148,4 +148,107 @@ html {
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: shine 2s linear infinite;
+}
+
+[data-theme='sky'] {
+  /* ---- Depends (id 'sky'): a daylight sky behind one pane of frosted glass ----
+     The sky is a live canvas (SkyBackdrop) seen through a full-screen
+     frost (.sky-frost); bars, fields and pickers are windows cut into
+     that frost and glazed with a much thinner glass. Panels keep the Flux
+     shapes and light-on-glass text, tinted deep azure for contrast. */
+  --primary: #46c2ff;
+  --primary-rgb: 70, 194, 255;
+  --grad-1: #0f49d4;
+  --grad-2: #bfe8ff;
+  --grad-3: #46c2ff;
+  --grad-4: #e8f4ff;
+  --grad-5: #6b8fd6;
+  --bg-base: #1b6cc0;
+  --surface-dark: rgba(12, 40, 80, 0.42);
+  --surface-light: rgba(12, 40, 80, 0.52);
+  --surface-border: rgba(255, 255, 255, 0.2);
+  --surface-border-strong: rgba(255, 255, 255, 0.32);
+  --text-main: #f7fbff;
+  --text-secondary: #c3d8ee;
+  --text-inverse: #06214e;
+  --app-bg-image: linear-gradient(#1b6cc0, #4b98d6 55%, #a7d2ef);
+  --app-bg-blur: none;
+  /* Tailwind palette, re-pointed for daylight: black scrims become deep
+     navy tints, and the grey text steps lift so they read on blue glass. */
+  --color-black: #061a3a;
+  --color-gray-200: #e6f0fa;
+  --color-gray-300: #d4e3f3;
+  --color-gray-400: #bdd2e8;
+  --color-gray-500: #a9c1dc;
+  --color-gray-600: #93adca;
+  --color-gray-700: #3b5a80;
+  --color-gray-800: #1d3a62;
+  --color-gray-900: #10284a;
+}
+
+/* Light text over a moving sky: a soft navy halo keeps it legible. */
+[data-theme='sky'] body {
+  text-shadow: 0 1px 2px rgba(6, 26, 58, 0.4);
+}
+/* …except gradient-filled text, where the halo would show through. */
+[data-theme='sky'] .bg-clip-text,
+[data-theme='sky'] .text-transparent,
+[data-theme='sky'] .shiny-text,
+[data-theme='sky'] svg text {
+  text-shadow: none;
+}
+
+.sky-canvas,
+.sky-frost {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -9;
+  pointer-events: none;
+}
+/* The pane of frost over the whole sky: heavy blur, a cool azure tint and
+   a little grain, like etched glass. Its mask has a hole at each window. */
+.sky-frost {
+  z-index: -8;
+  -webkit-backdrop-filter: blur(26px) saturate(1.15);
+  backdrop-filter: blur(26px) saturate(1.15);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(170deg, rgba(150, 196, 232, 0.3), rgba(24, 74, 140, 0.3));
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+
+/* Panels don't blur again (the pane already has), they only add their
+   tint, so a window inside a card still reaches the sky; nested
+   backdrop-filters would stop it. */
+[data-theme='sky'] [class*='backdrop-blur'],
+[data-theme='sky'] .glass-panel,
+[data-theme='sky'] .premium-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-theme='sky'] .glass-panel,
+[data-theme='sky'] .premium-card {
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 45%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 30px -14px rgba(6, 26, 58, 0.55);
+}
+/* Windows: thin glass, a light blur, and an inset edge like the letter
+   openings on the portfolio hero. */
+[data-theme='sky'] [data-sky-window] {
+  -webkit-backdrop-filter: blur(3px) saturate(1.2);
+  backdrop-filter: blur(3px) saturate(1.2);
+  box-shadow: inset 0 2px 5px rgba(6, 26, 58, 0.3), inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+}
+[data-theme='sky'] .shiny-text {
+  background-image: linear-gradient(to right, #ffffff 20%, var(--primary) 40%, #ffffff 60%, var(--grad-2) 80%);
+}
+/* Hooks for a screen's own dark backdrop layers (letter rain, vignettes,
+   night scrims): hidden or softened in Depends so the daylight shows. */
+[data-theme='sky'] .sky-hide {
+  display: none !important;
+}
+[data-theme='sky'] .sky-soft {
+  opacity: 0.3;
 }
