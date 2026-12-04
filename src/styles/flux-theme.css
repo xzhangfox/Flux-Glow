@@ -273,3 +273,20 @@ html {
 [data-theme='sky'] .fixed.inset-0:is([class*='bg-black/'], [class*='backdrop-blur']) .glass-card:not(.glass-card .glass-card) {
   background-color: rgba(10, 34, 70, 0.86) !important;
 }
+
+/* iOS home-screen apps can leave a strip under the status bar or over the
+   home indicator that no element can draw into; iOS fills it with the
+   page background. In Depends that was the bare azure base (#1b6cc0), a
+   bright band above the header or under a sheet. Paint the page itself
+   the frosted edge colour (--sky-edge, set by SkyBackdrop as the sky
+   changes), and deep navy while a sheet or dialog is open, so the strip
+   reads as part of the glass. The body stays clear so the sky shows. */
+html[data-theme='sky'] {
+  background-color: var(--sky-edge, rgb(45, 97, 155));
+}
+html[data-theme='sky']:has(.fixed.inset-0:is([class*='bg-black'], [class*='backdrop-blur'])) {
+  background-color: rgb(19, 43, 75);
+}
+[data-theme='sky'] body {
+  background: transparent;
+}
