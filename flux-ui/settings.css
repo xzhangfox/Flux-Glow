@@ -60,9 +60,14 @@
 .fx-share span{min-width:0}
 .fx-share b{font-size:13px;font-weight:600;display:block}
 .fx-share small{display:block;font-size:11px;color:var(--fx-muted);margin-top:3px;overflow-wrap:anywhere}
-.fx-app-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
-.fx-app-grid a{display:flex;align-items:center;gap:9px;min-height:68px;text-decoration:none;border:1px solid var(--fx-border);border-radius:15px;padding:10px;color:var(--fx-text);font-size:11px}
-.fx-app-grid a>span:nth-child(2){flex:1}
+.fx-marquee{overflow:hidden;margin:0 -4px;padding:4px 0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.fx-marquee-track{display:flex;gap:10px;width:max-content;animation:fx-marquee 34s linear infinite}
+.fx-marquee:hover .fx-marquee-track,.fx-marquee:focus-within .fx-marquee-track,.fx-marquee:active .fx-marquee-track{animation-play-state:paused}
+.fx-marquee a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;flex:none;width:78px;height:78px;text-decoration:none;border:1px solid var(--fx-border);border-radius:18px;color:var(--fx-muted);font-size:9.5px;line-height:1.15;text-align:center;padding:6px 4px;background:#ffffff05;transition:border-color .2s,color .2s}
+.fx-marquee a:hover,.fx-marquee a:focus-visible{border-color:color-mix(in srgb,var(--fx-accent) 55%,transparent);color:var(--fx-accent)}
+.fx-marquee img{width:36px;height:36px;filter:drop-shadow(0 0 8px rgba(191,149,63,.35));pointer-events:none}
+@keyframes fx-marquee{to{transform:translateX(calc(-50% - 5px))}}
+@media(prefers-reduced-motion:reduce){.fx-marquee{overflow-x:auto}.fx-marquee-track{animation:none}}
 .fx-app-mark{display:grid;place-items:center;flex-shrink:0;width:29px;height:29px;border:1px solid color-mix(in srgb,var(--fx-accent) 40%,transparent);border-radius:10px;color:var(--fx-accent);font-size:16px}
 .fx-dialog .fx-extra{display:grid;gap:12px;padding-top:12px;font-size:13px}
 .fx-about a{color:var(--fx-accent);font-size:12px}
