@@ -5,6 +5,8 @@ import { surfaceNets } from './sdfMesh'
 import { addAlienDetails, coveredByDirectorCap } from './animalDetails'
 import { earRootRuffSdf } from './clapperHoop'
 import { SynchronizedBlink } from './blink'
+import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
+import { headAccessories } from '../effectPrefs'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): a round, deep head with full cheeks
@@ -477,8 +479,16 @@ function buildSpikes() {
 }
 
 function sdf(x: number, y: number, z: number) {
+  return sdfOf(x, y, z, true)
+}
+
+/** The head with its fur but without ears (what a hat or a string of
+ *  lights rests on). */
+const furSdf = (x: number, y: number, z: number) => sdfOf(x, y, z, false)
+
+function sdfOf(x: number, y: number, z: number, ears: boolean) {
   let d = headBody(x, y, z)
-  for (const e of EARS) d = smin(d, earSdf(e, x, y, z), 0.18)
+  if (ears) for (const e of EARS) d = smin(d, earSdf(e, x, y, z), 0.18)
   for (const s of spikes) {
     const dx = x - s.c.x
     const dy = y - s.c.y
@@ -1033,6 +1043,8 @@ export interface HeadData {
   /** The nose's tip, and the mouth's lines (flat x,y,z lists). */
   tip: [number, number, number]
   lines: Float32Array[]
+  /** Where the holiday accessories sit on this head. */
+  acc: AccessoryFit
 }
 
 export type HeadId = 'shiba' | 'fox' | 'husky' | 'alien' | 'bear'
@@ -1075,6 +1087,17 @@ export function computeHead(id: HeadId): HeadData {
     eyes,
     tip: [tip.x, tip.y, tip.z],
     lines: lines.map((pts) => Float32Array.from(pts.flatMap((p) => [p.x, p.y, p.z]))),
+    acc: fitAccessories({
+      fur: furSdf,
+      body: headBody,
+      all: sdf,
+      centre: CENTRE,
+      eyeX: 0.48,
+      eyeY: D.id === 'alien' ? 0.005 : -0.02,
+      eyeSize: D.eye.size,
+      ears: EARS.map((e) => ({ base: e.base.clone(), up: e.u.clone(), h: e.h })),
+      furLen: D.fur.len,
+    }),
   }
   headCache.set(id, data)
   return data
@@ -1308,10 +1331,15 @@ function assembleHead(id: HeadId, data: HeadData): Model {
       sculpt.add(cap)
     }
   })
+  // Holiday accessories (whichever the wearer picked for this head).
+  const acc = buildAccessories(data.acc)
+  sculpt.add(acc.root)
+
   return {
     root,
     fullHead: true,
     update(rig: Rig, t: number) {
+      acc.update(headAccessories(`${id}head`), t)
       if (!effectsBlink()) {
         blinker.reset()
         blink.value = 0

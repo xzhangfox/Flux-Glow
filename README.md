@@ -11,6 +11,7 @@ Part of the [Flux](https://xzhangfox.github.io) family of apps.
 - **Beauty**: skin smoothing, whitening, blemish removal, wrinkle softening, smile-fold softening, and 3D fill light.
 - **Shape**: jaw, temple, cheekbone, eyes, brow height, nose width, nose bridge, and mouth (size, upper lip, lower lip, corners), each bidirectional.
 - **Filter**: ten graded looks (Natural, Peach, Cream, Fresh, Warm, Cool, Soft Glow, Film, Vivid, Mono), previewed as thumbnails on your own face, with an intensity slider.
+- **Holiday accessories**: hold an animal head (Fox, Husky, Shiba, Alien, Bear) in the Effects strip to dress it in a Santa hat, candy-cane glasses, and a string of twinkling Christmas lights — any mix, fitted to each head's own shape and remembered per head.
 - **Review**: hold the compare button to see the original, then Save (via the share sheet on iOS, where that's the only route into Photos) or Share. Every panel has a Reset, and any single slider reverts with one tap.
 
 Everything runs client-side; nothing is uploaded.
