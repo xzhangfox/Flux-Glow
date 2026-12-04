@@ -71,3 +71,8 @@
 [data-theme=sky] [data-sky-window]{background-image:linear-gradient(155deg,#ffffff18,transparent 55%);box-shadow:inset 0 1px #ffffff50,inset 0 -1px #163e7220,0 5px 20px #052d5c10}
 @media(min-width:640px){.fx-dialog{inset:0;margin:auto;height:fit-content;border-radius:28px}}
 @media(prefers-reduced-motion:reduce){.fx-dialog *{transition:none!important}}
+/* Open windows in Depends: no glass at all, only a bright rim and a soft
+   inner shadow, so the sky (clouds, snow, the butterfly) is seen sharp
+   through them. The launcher, anything marked .sky-clear, and the round
+   portholes frost.ts picks (data-sky-clear). */
+[data-theme=sky] :is(.sky-clear,.fx-launcher,[data-sky-clear])[data-sky-window]{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background-color:rgba(255,255,255,.04)!important;background-image:linear-gradient(155deg,rgba(255,255,255,.22),rgba(255,255,255,0) 42%)!important;border-color:rgba(255,255,255,.55)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),inset 0 3px 9px rgba(6,26,58,.3),0 8px 22px -12px rgba(6,26,58,.6)!important}
