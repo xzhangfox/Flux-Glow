@@ -3,6 +3,24 @@ import { useTheme } from '../../context/ThemeContext';
 import { createSky } from './sky';
 import { createFrost } from './frost';
 
+/** The colour of the frosted sky where it meets the top and bottom of the
+ *  screen, deepened toward the glass bars that usually sit there. iOS
+ *  home-screen apps can leave a strip under the status bar or over the
+ *  home indicator that no element draws into; iOS fills it with the page
+ *  background, so the page background (--sky-edge) and the browser bar
+ *  (theme-color) take this colour instead of the bare azure sky. */
+function edgeColor(e: { top: number[]; milk: number[]; fog: number }) {
+  const a = 0.2 + e.fog * 0.2;
+  const tint = [20, 70, 130];
+  const glass = [12, 40, 80];
+  return `rgb(${e.top
+    .map((v, i) => {
+      const frosted = (v * 255 * 0.88 + tint[i] * 0.12) * (1 - a) + e.milk[i] * 255 * a;
+      return Math.round(frosted * 0.65 + glass[i] * 0.35);
+    })
+    .join(',')})`;
+}
+
 /** The living sky behind the Depends theme, under one pane of frosted
  *  glass with the controls cut out as clearer windows, and beads of rain
  *  on the glass. Sits just above .global-bg and under every card. The
@@ -29,7 +47,8 @@ function SkyLayers() {
         root.style.setProperty('--frost-a', String(0.2 + e.fog * 0.2));
         root.dataset.skyPhase = e.phase;
         root.dataset.skyWeather = e.weather;
-        painted = `rgb(${e.top.map((v) => Math.round(v * 255)).join(',')})`;
+        painted = edgeColor(e);
+        root.style.setProperty('--sky-edge', painted);
         meta?.setAttribute('content', painted);
       },
     });
@@ -39,7 +58,7 @@ function SkyLayers() {
     return () => {
       s.stop();
       f.stop();
-      for (const p of ['--frost-rgb', '--frost-a']) root.style.removeProperty(p);
+      for (const p of ['--frost-rgb', '--frost-a', '--sky-edge']) root.style.removeProperty(p);
       delete root.dataset.skyPhase;
       delete root.dataset.skyWeather;
       // Give the browser bar back, unless the app has already repainted it.
