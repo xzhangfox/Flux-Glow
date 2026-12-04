@@ -1,5 +1,6 @@
 import { currentEnvironment, startWeatherService, subscribe } from './ambient';
-import { paintSnow, paintFrost } from './winter';
+import { paintSnow, createGlass } from './winter';
+import { createClouds, cloudMood } from './clouds';
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 // Flux "Depends" theme backdrop, shared by every Flux app (same as Flux
 // Trends' web/sky.js). A sky that follows the local time (deep night,
@@ -123,9 +124,9 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
   const dctx = dropCanvas?.getContext('2d') ?? null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const forced = new URLSearchParams(location.search).has('morpho');
-  const img = new Image(); img.src = clouds;
+  void clouds; // (procedural now: see clouds.ts)
+  const cloudDeck = createClouds(), glass = createGlass();
   const sprite = document.createElement('canvas'); sprite.width = sprite.height = SPRITE;
-  const cloudLayer = document.createElement('canvas'), cctx = cloudLayer.getContext('2d')!;
   let variant = 'classic'; drawSprite(sprite, variant);
   let W = 0, H = 0, raf = 0, last = 0, t = 0, running = false, envAt = 0;
   let env = environment(), rain = env.rain, fog = env.fog;
@@ -140,7 +141,6 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
     for (const [c, x] of [[canvas, ctx], [dropCanvas, dctx]] as const) {
       if (c && x) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0); }
     }
-    cloudLayer.width = Math.max(1, Math.round(W / 2)); cloudLayer.height = Math.max(1, Math.round(H / 2));
   }
 
   function spawn() {
@@ -185,36 +185,8 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
     if (b.x < -m || b.y < -m || b.x > W + m || b.y > H + m) { b.state = 'idle'; b.wait = forced ? 4 : rand(40, 110); }
   }
 
-  function tileClouds(c: CanvasRenderingContext2D, cw: number, ch: number) {
-    // Two layers: near (big, faster) and far (smaller, slower, fainter);
-    // tiles alternate with their mirror image so there is no seam.
-    for (const [scale, speed, a, y] of [[1.25, 3, 0.95, 0.02], [0.8, 1.1, 0.35, 0.1]]) {
-      const h = ch * scale * 0.75, w = h * img.naturalWidth / img.naturalHeight, off = ((t * speed) % (w * 2) + w * 2) % (w * 2);
-      c.globalAlpha = a;
-      for (let x = -off; x < cw; x += w * 2) {
-        c.drawImage(img, x, ch * y, w, h);
-        c.save(); c.translate(x + w * 2, ch * y); c.scale(-1, 1); c.drawImage(img, 0, 0, w, h); c.restore();
-      }
-    }
-  }
-
-  function drawClouds(col: RGB, alpha: number) {
-    if (!img.complete || !img.naturalWidth) return;
-    const cw = cloudLayer.width, ch = cloudLayer.height;
-    cctx.globalCompositeOperation = 'source-over'; cctx.clearRect(0, 0, cw, ch);
-    tileClouds(cctx, cw, ch);
-    // Clouds take the hour's colour: warm at sunset, blue-grey at night,
-    // leaden in rain.
-    cctx.globalAlpha = 1; cctx.globalCompositeOperation = 'multiply'; cctx.fillStyle = rgb(col); cctx.fillRect(0, 0, cw, ch);
-    cctx.globalCompositeOperation = 'destination-in';
-    tileClouds(cctx, cw, ch);
-    cctx.globalAlpha = 1; cctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = alpha; ctx.drawImage(cloudLayer, 0, 0, W, H); ctx.globalAlpha = 1;
-  }
-
   function stepDrops(dt: number) {
     if (!dctx) return;
-    dctx.clearRect(0, 0, W, H);
     if (rain > 0.02 && drops.length < 90 && Math.random() < rain * dt * 40) drops.push({ x: rand(0, W), y: rand(-20, H * 0.9), r: rand(1.6, 4.2) * (rain > 0.5 ? 1.25 : 1), vy: 0, stick: rand(0.5, 3), age: 0 });
     for (const d of drops) {
       d.age += dt;
@@ -235,8 +207,8 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
     if (now - envAt > 30e3 || !envAt) { envAt = now; env = environment(); }
     rain = approach(rain, env.rain, 2.5, dt || 1); fog = approach(fog, env.fog, 3, dt || 1);
     const p = palette(env.hour), night = env.night, grey = [0.27, 0.32, 0.4];
-    const top = p.top.map((v, i) => mix(v, grey[i] * mix(1, 0.3, night), rain * 0.55));
-    const bottom = p.bottom.map((v, i) => mix(v, grey[i] * mix(1, 0.3, night), rain * 0.55));
+    const top = p.top.map((v, i) => mix(v, grey[i] * mix(1, 0.3, night), Math.min(1, rain * 0.8 + env.snow * .5 + fog * .3)));
+    const bottom = p.bottom.map((v, i) => mix(v, grey[i] * mix(1.3, 0.35, night), Math.min(1, rain * 0.7 + env.snow * .5 + fog * .4)));
     const g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, rgb(top)); g.addColorStop(1, rgb(bottom));
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -252,8 +224,15 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
       sun.addColorStop(0, `rgba(${warm},${0.5 * (1 - night) * (1 - rain * 0.8)})`); sun.addColorStop(1, `rgba(${warm},0)`);
       ctx.fillStyle = sun; ctx.fillRect(0, 0, W, H);
     }
-    const cloudCol = p.cloud.map((v, i) => mix(v, grey[i], rain * 0.78));
-    drawClouds(cloudCol, mix(0.98, 0.68, night) * (1 - night * 0.35));
+    // Clouds change with the hour and the weather (clouds.ts): white
+    // cumulus on a fair day, leaden decks in rain, fire clouds at dusk.
+    cloudDeck.draw(ctx, W, H, t, dt, cloudMood({ ...env, rain, fog }));
+    if (fog > .02) {
+      // Mist: a pale haze that thickens toward the ground.
+      const haze = ctx.createLinearGradient(0, H * .15, 0, H);
+      haze.addColorStop(0, `rgba(222,232,240,${fog * .12 * (1 - night * .6)})`); haze.addColorStop(1, `rgba(222,232,240,${fog * .55 * (1 - night * .6)})`);
+      ctx.fillStyle = haze; ctx.fillRect(0, 0, W, H);
+    }
     paintSnow(ctx, W, H, t, env.snow);
     if (rain > 0.02) {
       ctx.strokeStyle = `rgba(210,225,240,${0.25 + rain * 0.3})`; ctx.lineWidth = 1;
@@ -274,9 +253,14 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
         ctx.globalAlpha = mix(1, 0.45, night); ctx.shadowColor = 'rgba(70,194,255,.55)'; ctx.shadowBlur = 18;
         ctx.drawImage(sprite, -size / 2, -size / 2, size, size); ctx.restore(); ctx.globalAlpha = 1;
       }
-      stepDrops(dt);
-    } else dctx?.clearRect(0,0,W,H);
-    if (dctx) paintFrost(dctx,W,H,env.frost);
+    }
+    if (dctx) {
+      // The glass in front of the frost: mist, ice flowers and finger
+      // writing on frosty or snowy days (winter.ts), then the rain beads.
+      dctx.clearRect(0, 0, W, H);
+      glass.paint(dctx, W, H, now / 1000, env.frost, canvas);
+      if (!reduced) stepDrops(dt);
+    }
     // The frost itself takes the sky's colour too.
     const milk = p.milk.map((v, i) => mix(v, grey[i] * 0.9, rain * 0.25));
     if(canvas.dataset.weather !== env.weather) {
@@ -291,7 +275,6 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
     else if (running && !raf) { last = 0; raf = requestAnimationFrame(frame); }
   };
   const onResize = () => { resize(); if (reduced && running) frame(performance.now()); };
-  img.onload = () => { if (running && reduced) frame(performance.now()); };
   return {
     get env() { return env; },
     start() {

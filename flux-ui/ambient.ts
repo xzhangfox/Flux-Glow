@@ -77,5 +77,5 @@ export function currentEnvironment(now = new Date()) {
   const override = VALID.includes(requested || '') ? requested as Weather : p.weather;
   const weather = override === 'auto' ? observation.weather : override;
   return { hour, weather, rain: weather === 'storm' ? .92 : weather === 'drizzle' ? .28 : 0,
-    fog: weather === 'mist' ? .8 : weather === 'frost' ? .18 : 0, snow: weather === 'snow' ? .8 : 0, frost: weather === 'frost' ? .85 : weather === 'snow' ? .2 : 0 };
+    fog: weather === 'mist' ? .8 : weather === 'frost' ? .18 : 0, snow: weather === 'snow' ? .8 : 0, frost: weather === 'frost' ? .85 : weather === 'snow' ? .45 : 0 };
 }
