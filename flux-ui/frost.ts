@@ -32,11 +32,16 @@ export function createFrost(layer: HTMLElement, selector = SKY_WINDOWS) {
     // (clear glass, data-sky-clear), so every app shows the sky outside
     // sharp somewhere, as through a small round window.
     let holes = 0;
-    if (!hasDialog) for (const element of document.querySelectorAll('button,a[href]')) {
+    // Ones already open stay first in line, so a porthole never hops from
+    // button to button (that read as flicker). Sizes come from the layout
+    // box (offsetWidth), not the transformed one, so a hover lift or a
+    // press scale can't push a button in and out of the size range.
+    const candidates = [...clearMarked, ...document.querySelectorAll('button,a[href]')];
+    if (!hasDialog) for (const element of candidates) {
       if (holes >= 4 || boxes.length >= 100) break;
-      if (nextMarked.has(element) || element.closest('[hidden],.fx-dialog,[data-sky-window]')) continue;
-      const rect = element.getBoundingClientRect();
-      if (rect.width < 28 || rect.width > 72 || Math.abs(rect.width - rect.height) > 4 || rect.bottom <= 0 || rect.top >= H || rect.right <= 0 || rect.left >= W) continue;
+      if (nextMarked.has(element) || !element.isConnected || element.closest('[hidden],.fx-dialog')) continue;
+      const rect = element.getBoundingClientRect(), html = element as HTMLElement, ow = html.offsetWidth || rect.width, oh = html.offsetHeight || rect.height;
+      if (ow < 28 || ow > 72 || Math.abs(ow - oh) > 4 || rect.bottom <= 0 || rect.top >= H || rect.right <= 0 || rect.left >= W) continue;
       const css = getComputedStyle(element);
       if (css.visibility === 'hidden' || parseFloat(css.opacity) < .5) continue;
       const round = css.borderTopLeftRadius.endsWith('%') ? parseFloat(css.borderTopLeftRadius) >= 49 : parseFloat(css.borderTopLeftRadius) >= rect.width / 2 - 1;
@@ -59,7 +64,9 @@ export function createFrost(layer: HTMLElement, selector = SKY_WINDOWS) {
     signature = next;
     const paths = [`M0 0H${W}V${H}H0Z`, ...boxes.map(([x,y,w,h,r]) => `M${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h-r}Q${x+w} ${y+h} ${x+w-r} ${y+h}H${x+r}Q${x} ${y+h} ${x} ${y+h-r}V${y+r}Q${x} ${y} ${x+r} ${y}Z`)];
     const clip = `path(evenodd, '${paths.join('')}')`;
-    if (CSS.supports('clip-path',clip)) { layer.style.clipPath = clip; layer.style.setProperty('-webkit-clip-path',clip); }
+    // The thin base pane gets the same holes, so a window shows the sky
+    // with no blur at all.
+    if (CSS.supports('clip-path',clip)) for (const pane of [layer, base]) if (pane) { pane.style.clipPath = clip; pane.style.setProperty('-webkit-clip-path',clip); }
   }
   return {
     start() {

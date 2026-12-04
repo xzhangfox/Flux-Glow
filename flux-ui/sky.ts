@@ -124,8 +124,7 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
   const dctx = dropCanvas?.getContext('2d') ?? null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const forced = new URLSearchParams(location.search).has('morpho');
-  void clouds; // (procedural now: see clouds.ts)
-  const cloudDeck = createClouds(), glass = createGlass();
+  const cloudDeck = createClouds(clouds), glass = createGlass();
   const sprite = document.createElement('canvas'); sprite.width = sprite.height = SPRITE;
   let variant = 'classic'; drawSprite(sprite, variant);
   let W = 0, H = 0, raf = 0, last = 0, t = 0, running = false, envAt = 0;
@@ -136,7 +135,7 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
   const b = { state: 'idle' as 'idle' | 'enter' | 'rest' | 'leave', wait: forced ? 1.5 : rand(10, 25), t: 0, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, angle: 0, phase: 0, flap: 0.4, rest: 0, restAngle: 0, span: 90, wobble: rand(0, 9) };
 
   function resize() {
-    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(devicePixelRatio || 1, 2);
     W = innerWidth; H = innerHeight;
     for (const [c, x] of [[canvas, ctx], [dropCanvas, dctx]] as const) {
       if (c && x) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0); }
