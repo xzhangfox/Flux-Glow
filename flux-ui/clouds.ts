@@ -94,8 +94,48 @@ export function cloudMood(e: { hour: number; night: number; sunset: number; rain
   return { cover, storm, fire, night: n, dawn, light, dark, glow };
 }
 
-export function createClouds() {
+/** A photograph of real cumulus (the portfolio hero's own texture),
+ *  recoloured per mood: its bright tops take the lit colour, its folds the
+ *  shadow, so it stays crisp and sharp-edged through an open window. The
+ *  recolour runs only when the mood's colours move (a few times an hour). */
+function createPhoto(src: string) {
+  const out = document.createElement('canvas'), octx = out.getContext('2d')!;
+  let lum: Uint8Array | null = null, alpha: Uint8Array | null = null, data: ImageData | null = null, key = '';
+  const img = new Image(); img.decoding = 'async';
+  img.onload = () => {
+    const w = out.width = img.naturalWidth, h = out.height = img.naturalHeight;
+    octx.drawImage(img, 0, 0); const px = octx.getImageData(0, 0, w, h).data;
+    lum = new Uint8Array(w * h); alpha = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) { lum[i] = Math.round(px[i * 4] * .299 + px[i * 4 + 1] * .587 + px[i * 4 + 2] * .114); alpha[i] = px[i * 4 + 3]; }
+    data = octx.createImageData(w, h); key = '';
+  };
+  img.src = src;
+  function tint(light: RGB, dark: RGB) {
+    if (!lum || !alpha || !data) return false;
+    const next = [...light, ...dark].map((v) => Math.round(v * 40)).join();
+    if (next === key) return true;
+    key = next;
+    const lut = new Uint8Array(256 * 3);
+    for (let l = 0; l < 256; l++) { const s = smooth((l / 255 - .32) / .66); for (let k = 0; k < 3; k++) lut[l * 3 + k] = Math.round(clamp(mix(dark[k], light[k], s)) * 255); }
+    const d = data.data;
+    for (let i = 0, n = lum.length; i < n; i++) { const l = lum[i] * 3, j = i * 4; d[j] = lut[l]; d[j + 1] = lut[l + 1]; d[j + 2] = lut[l + 2]; d[j + 3] = alpha[i]; }
+    octx.putImageData(data, 0, 0);
+    return true;
+  }
+  /** Mirror-tiled drift, like the hero: x wraps every two widths. */
+  function draw(ctx: CanvasRenderingContext2D, x0: number, y: number, w: number, h: number, W: number) {
+    const period = w * 2; let x = -(((x0 % period) + period) % period);
+    for (; x < W; x += period) {
+      ctx.drawImage(out, x, y, w, h);
+      ctx.save(); ctx.translate(x + w * 2, y); ctx.scale(-1, 1); ctx.drawImage(out, 0, 0, w, h); ctx.restore();
+    }
+  }
+  return { tint, draw };
+}
+
+export function createClouds(src = '/themes/sky_clouds.webp') {
   let clouds: Cloud[] = [], W = 0, H = 0;
+  const photo = createPhoto(src);
   const layer = document.createElement('canvas'), lctx = layer.getContext('2d')!;
   const shadeLayer = document.createElement('canvas'), sctx = shadeLayer.getContext('2d')!;
   let shown = new Map<Cloud, number>();
@@ -105,12 +145,11 @@ export function createClouds() {
     const scale = clamp(Math.max(W, 520) / 1100, .55, 1.2);
     clouds = [];
     // Ranked so a rising cover adds clouds in a stable order.
-    for (let i = 0; i < 9; i++) clouds.push({ kind: 'cumulus', ...bake('cumulus', i + 1, scale * (.7 + seeded(i + 3) * .7)), x: seeded(i + 21), y: .04 + seeded(i + 41) * .42, speed: 3 + seeded(i + 61) * 5, rank: seeded(i + 81), depth: .55 + seeded(i + 5) * .45 });
     for (let i = 0; i < 8; i++) clouds.push({ kind: 'stratus', ...bake('stratus', i + 31, scale * (.9 + seeded(i + 8) * .7)), x: seeded(i + 121), y: -.04 + seeded(i + 141) * .5, speed: 5 + seeded(i + 161) * 6, rank: .3 + seeded(i + 181) * .7, depth: .7 + seeded(i + 9) * .3 });
     for (let i = 0; i < 9; i++) clouds.push({ kind: 'streak', ...bake('streak', i + 61, scale * (.8 + seeded(i + 12) * .9)), x: seeded(i + 221), y: .12 + seeded(i + 241) * .5, speed: 2 + seeded(i + 261) * 3, rank: seeded(i + 281), depth: .6 + seeded(i + 13) * .4 });
     shown = new Map();
-    layer.width = shadeLayer.width = Math.max(1, Math.round(W / 2));
-    layer.height = shadeLayer.height = Math.max(1, Math.round(H / 2));
+    layer.width = shadeLayer.width = Math.max(1, Math.round(W));
+    layer.height = shadeLayer.height = Math.max(1, Math.round(H));
   }
 
   /** Draw the clouds onto ctx (CSS-pixel transform) for this moment. */
@@ -120,6 +159,16 @@ export function createClouds() {
     lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, lw, lh);
     sctx.globalCompositeOperation = 'source-over'; sctx.clearRect(0, 0, lw, lh);
     const fair = 1 - clamp(m.cover * 1.5 - .5);
+    // The photographed cumulus: near layer drifting slowly, a faint far
+    // layer the other way. Thinner in a storm (the decks take over) and at
+    // night; tinted rose and gold at dawn and dusk.
+    if (photo.tint(m.light, mixRGB(m.dark, m.glow, m.fire * .55))) {
+      const ph = H * 1.12, pw = ph * 1.5;
+      ctx.globalAlpha = .16 * (1 - m.storm) * (1 - m.night * .5); photo.draw(ctx, t * 1.2 + pw * .55, H * .02, pw * .8, ph * .8, W);
+      ctx.globalAlpha = clamp((.92 + m.fire * .05) * (1 - m.storm * .45) * (1 - m.night * .4) * (1 - clamp((m.cover - .75) * 2) * .4));
+      photo.draw(ctx, -t * 4.5 + pw * .14, -H * .2, pw, ph, W);
+      ctx.globalAlpha = 1;
+    }
     for (const c of clouds) {
       // How much of each family this moment wants.
       const want = c.kind === 'cumulus' ? (c.rank < .25 + m.cover * .75 ? 1 : 0) * (1 - m.storm * .6) * (1 - m.fire * .55)
