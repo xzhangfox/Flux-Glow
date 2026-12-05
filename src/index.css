@@ -38,10 +38,14 @@ html, body, #root { width: 100%; min-height: 100%; }
   overflow: hidden;
 }
 /* A home-screen app has no browser bars to dodge, so the screen runs to
-   the very bottom edge (under the home indicator) instead of stopping at
-   100dvh, which iOS can report short of the screen. */
+   the very bottom edge, under the home indicator. iOS 26+ can hold the
+   layout viewport ~62pt short of the screen there (WebKit 301994): a fixed
+   box, even inset:0, then stops above the bottom and leaves a bare strip.
+   Ordinary page content still paints into that strip (Nutrition's pages
+   scroll in the document and reach the bottom), so in a home-screen app the
+   screen is an in-flow box the large viewport's height (the full screen). */
 @media (display-mode: standalone), (display-mode: fullscreen) {
-  .fg-app-viewport { inset: 0; height: auto; min-height: 100dvh; }
+  .fg-app-viewport { position: relative; inset: auto; height: 100vh; height: 100lvh; min-height: 0; }
 }
 /* Whatever strip is still left under the app (Safari's translucent bottom
    bar, or the iOS 26 home-screen strip no element can draw into) shows the
