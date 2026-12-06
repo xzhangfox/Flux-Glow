@@ -1,10 +1,10 @@
 import { ImageEmbedder, ImageSegmenter, type FaceLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision'
 import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from 'mediabunny'
-import { closureFrom, createLandmarker, visionFileset } from '../faceLandmarker'
+import { closureFrom, createLandmarker, makeModel, visionFileset } from '../faceLandmarker'
 import { nextTask } from '../schedule'
 import { averagePose, poseOf, type Pose } from './pose'
 import { wornPeople } from './worn'
-import { SAME_ANGLE, WORN_SIZE, area, bodyLinks, boxOf, centreOf, cropOf, fitScore, frameThumb, iou, isCut, pack, personIn, scaleBox, shift, sizeOf, stamp, thumbChange, thumbSpread, underChin, unpack, windowAt, within, type Box, type Region } from './faces'
+import { SAME_ANGLE, WORN_SIZE, area, bodyLinks, boxOf, centreOf, cropOf, fitScore, frameThumb, iou, isCut, jpegUrl, newCanvas, pack, personIn, scaleBox, shift, sizeOf, stamp, thumbChange, thumbSpread, underChin, unpack, windowAt, within, type Box, type Region } from './faces'
 
 // Video analysis for the video editor: who is in the clip, and where each
 // of them is through it — so each person keeps their own retouch and
@@ -68,7 +68,7 @@ const MAX_LOOKS = 48
  *  30 fps), fewer for a long one — identity needs far less than the
  *  per-frame meshes, which are found again when they're needed. */
 const RATE_SHORT = 30
-const RATE_LONG = 15
+const RATE_LONG = 10
 const LONG_CLIP_S = 10 * 60
 /** Videos up to this long can be edited. */
 export const MAX_DURATION_S = 4 * 60 * 60
@@ -157,6 +157,8 @@ export interface VideoAnalysis {
   poseAt(id: number, t: number): { pose: Pose; gap: number } | null
   /** Joins `from` into `into` (the user says they're the same person). */
   merge(from: number, into: number): void
+  /** As it stands now (people merged), as plain data. */
+  data(): AnalysisData
 }
 
 export interface AnalyzeProgress {
@@ -172,6 +174,7 @@ let delegate: 'GPU' | 'CPU' = 'GPU'
 /** Dev tests only (a machine whose GPU is software): run the models on the
  *  CPU. Before anything loads them. */
 export const runModelsOnCpu = () => void (delegate = 'CPU')
+export const modelsOnCpu = () => delegate === 'CPU'
 /** The video editor's models: a landmarker tracking faces through a clip,
  *  one looking at single frames and crops, and the identity embedder. */
 export function loadVideoModels() {
@@ -188,12 +191,13 @@ export function loadVideoModels() {
     ])
     let embedder: ImageEmbedder | null = null
     try {
-      embedder = await ImageEmbedder.createFromOptions(await visionFileset(), {
+      const fileset = await visionFileset()
+      embedder = await makeModel(() => ImageEmbedder.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: EMBEDDER_URL, delegate },
         runningMode: 'IMAGE',
         l2Normalize: true,
         quantize: false,
-      })
+      }))
     } catch {
       // Without it, identity rests on face shape and on position over time.
       embedder = null
@@ -215,12 +219,13 @@ let personSeg: Promise<ImageSegmenter | null> | null = null
 export function loadPersonSegmenter() {
   personSeg ??= (async () => {
     try {
-      return await ImageSegmenter.createFromOptions(await visionFileset(), {
+      const fileset = await visionFileset()
+      return await makeModel(() => ImageSegmenter.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: '/mediapipe/selfie_segmenter.tflite', delegate },
         runningMode: 'IMAGE',
         outputConfidenceMasks: true,
         outputCategoryMask: false,
-      })
+      }))
     } catch (err) {
       console.warn('Person segmenter unavailable', err)
       return null
@@ -258,7 +263,7 @@ let faceCanvas: HTMLCanvasElement | null = null
 function alignedFace(frame: HTMLCanvasElement, lm: Float32Array) {
   const W = frame.width
   const H = frame.height
-  const c = (faceCanvas ??= document.createElement('canvas'))
+  const c = (faceCanvas ??= newCanvas())
   c.width = c.height = 160
   const g = c.getContext('2d')!
   const lx = lm[33 * 3] * W
@@ -293,7 +298,7 @@ function bestView(frame: HTMLCanvasElement, lm: Float32Array, into: HTMLCanvasEl
   const x0 = c0.x - side / 2
   const y0 = c0.y - side / 2 - side * 0.04
   const px = Math.min(BEST_PX, Math.round(side))
-  const c = into ?? document.createElement('canvas')
+  const c = into ?? newCanvas()
   c.width = c.height = px
   const g = c.getContext('2d')!
   g.fillStyle = '#3a3d42'
@@ -347,9 +352,9 @@ function packPose(lm: Float32Array, W: number, H: number): Float32Array {
  *  fractions of the frame — depth as x — the size in fractions of its
  *  width, the turn), in growing typed arrays. */
 class Timeline {
-  idx = new Int32Array(64)
-  box = new Float32Array(256)
-  pose = new Float32Array(64 * POSE_N)
+  idx: Int32Array<ArrayBuffer> = new Int32Array(64)
+  box: Float32Array<ArrayBuffer> = new Float32Array(256)
+  pose: Float32Array<ArrayBuffer> = new Float32Array(64 * POSE_N)
   n = 0
 
   push(i: number, b: Box, pose: ArrayLike<number>) {
@@ -405,6 +410,23 @@ class Timeline {
     return n
   }
 
+  /** Its arrays as they are (`n` used), to send to a worker… */
+  data(): TimelineData {
+    return { idx: this.idx.slice(0, this.n), box: this.box.slice(0, this.n * 4), pose: this.pose.slice(0, this.n * POSE_N), n: this.n }
+  }
+
+  /** …and back. */
+  static from(d: TimelineData): Timeline {
+    const t = new Timeline()
+    if (d.n) {
+      t.idx = d.idx
+      t.box = d.box
+      t.pose = d.pose
+      t.n = d.n
+    }
+    return t
+  }
+
   static merge(parts: Timeline[]): Timeline {
     const out = new Timeline()
     parts = parts.filter((p) => p.n).sort((a, b) => a.first - b.first)
@@ -426,6 +448,13 @@ class Timeline {
     }
     return out
   }
+}
+
+interface TimelineData {
+  idx: Int32Array<ArrayBuffer>
+  box: Float32Array<ArrayBuffer>
+  pose: Float32Array<ArrayBuffer>
+  n: number
 }
 
 // ---- Tracks ------------------------------------------------------------------------
@@ -456,7 +485,7 @@ interface Track {
   embN: number
   sigs: Float32Array[]
   sigSeen: number
-  best: { score: number; canvas: HTMLCanvasElement | null; url: string | null; lm: Float32Array | null }
+  best: { score: number; canvas: HTMLCanvasElement | null; url: string | null; lm: Float32Array | null; px?: number }
 }
 
 interface Det {
@@ -476,8 +505,18 @@ function dedupe(dets: Det[]): Det[] {
 
 // ---- The pass --------------------------------------------------------------------
 
-/** Analyses `file`. Rejects with an AbortError if `signal` aborts. */
+/** Analyses `file`. Rejects with an AbortError if `signal` aborts. The pass
+ *  runs in a worker where the browser allows (videoWorker.ts: the page stays
+ *  responsive, and a tab in the background keeps going), on the page
+ *  otherwise. */
 export async function analyzeVideo(file: Blob, onProgress: (p: AnalyzeProgress) => void, signal?: AbortSignal, opts: { fixed?: boolean } = {}): Promise<VideoAnalysis> {
+  const { analyseInWorker } = await import('./videoWorkerClient')
+  const data = (await analyseInWorker(file, onProgress, signal, { ...opts, cpu: delegate === 'CPU' })) ?? (await analysePass(file, onProgress, signal, opts))
+  return analysisFrom(data)
+}
+
+/** The analysis itself, as plain data (see AnalysisData). */
+export async function analysePass(file: Blob, onProgress: (p: AnalyzeProgress) => void, signal?: AbortSignal, opts: { fixed?: boolean } = {}): Promise<AnalysisData> {
   const fixed = !!opts.fixed
   const models = await loadVideoModels()
   const { image: iLm, embedder } = models
@@ -504,7 +543,7 @@ export async function analyzeVideo(file: Blob, onProgress: (p: AnalyzeProgress) 
     const embedEvery = Math.max(1, Math.min(EMBED_EVERY, Math.round(EMBED_EVERY_S * rate)))
     const minFrames = Math.max(3, Math.round(rate * 0.15))
 
-    const frame = document.createElement('canvas')
+    const frame = newCanvas()
     frame.width = W
     frame.height = H
     const fctx = frame.getContext('2d')!
@@ -546,6 +585,8 @@ export async function analyzeVideo(file: Blob, onProgress: (p: AnalyzeProgress) 
     // (the segmenter, for a moving camera too — loaded once a face is first
     // seen under another's chin)
     let bodySeg: ImageSegmenter | null | undefined = seg ?? undefined
+    // (the best views, as JPEGs: made as tracks end, waited for at the end)
+    const jpegs: Promise<void>[] = []
     const retire = (t: Track) => {
       if (t.tl.n < minFrames || !t.best.canvas) return
       // (never surely a face: kept only if it's been there a good while;
@@ -555,8 +596,10 @@ export async function analyzeVideo(file: Blob, onProgress: (p: AnalyzeProgress) 
       if (sLm && !t.sure && t.tl.n < sureFrames) return
       if (t.person.n >= GHOST_LOOKS && t.person.sum / t.person.n < GHOST_PERSON) return
       if (isWorn(t)) return
-      t.best.url = t.best.canvas.toDataURL('image/jpeg', 0.9)
+      const view = t.best.canvas
       t.best.canvas = null
+      t.best.px = view.width
+      jpegs.push(jpegUrl(view, 0.9).then((url) => void (t.best.url = url)))
       done.push(t)
       if (t.embSum && !knownFace(t)) counted.push(t.embSum)
       if (!t.embSum) faceless++
@@ -836,7 +879,22 @@ export async function analyzeVideo(file: Blob, onProgress: (p: AnalyzeProgress) 
     const people = grouped.filter((_, i) => !worn.has(i))
     people.forEach((p, i) => (p.id = i + 1))
     const shots: Shots = { cuts: Float64Array.from(cuts), first: Int32Array.from(shotFirst), angle: Int32Array.from(shotAngle.length ? shotAngle : [0]) }
-    return await makeAnalysis(people, T, shots, W, H, duration, fps, step / fps, tileEvery, fixed)
+    await Promise.all(jpegs)
+    return {
+      width: W,
+      height: H,
+      duration,
+      fps,
+      interval: step / fps,
+      tileEvery,
+      fixed,
+      times: T,
+      shots,
+      people: people.map((p) => {
+        const t = p.tracks.reduce((a, b) => (b.best.score > a.best.score ? b : a))
+        return { id: p.id, tl: p.tl.data(), best: { score: t.best.score, url: t.best.url!, lm: t.best.lm!, px: t.best.px ?? BEST_PX } }
+      }),
+    }
   } finally {
     input.dispose()
   }
@@ -1030,7 +1088,7 @@ function faceThumb(frame: HTMLCanvasElement, lm: Float32Array) {
   const b = boxOf(lm, W, H)
   const side = sizeOf(b) * 1.45
   const c = centreOf(b)
-  const out = document.createElement('canvas')
+  const out = newCanvas()
   out.width = out.height = 112
   out.getContext('2d')!.drawImage(frame, c.x - side / 2, c.y - side / 2 - side * 0.04, side, side, 0, 0, 112, 112)
   return out.toDataURL('image/jpeg', 0.85)
@@ -1040,7 +1098,7 @@ function loadCanvas(url: string): Promise<HTMLCanvasElement> {
   return new Promise((resolve, reject) => {
     const im = new Image()
     im.onload = () => {
-      const c = document.createElement('canvas')
+      const c = newCanvas()
       c.width = im.naturalWidth
       c.height = im.naturalHeight
       c.getContext('2d')!.drawImage(im, 0, 0)
@@ -1059,6 +1117,48 @@ interface Shots {
   angle: Int32Array
 }
 
+/** A person's clearest view: a JPEG of the square crop round their face,
+ *  their landmarks in it, and how good a view it is. */
+interface Best {
+  score: number
+  url: string
+  lm: Float32Array
+  /** The crop's side, px. */
+  px: number
+}
+
+/** What the analysis found, as plain data: what its worker hands back, and
+ *  what the export's face finding is handed in its own (see
+ *  VideoAnalysis.data). */
+export interface AnalysisData {
+  width: number
+  height: number
+  duration: number
+  fps: number
+  interval: number
+  tileEvery: number
+  fixed: boolean
+  times: Float64Array
+  shots: Shots
+  people: { id: number; tl: TimelineData; best: Best }[]
+}
+
+/** The analysis from its data. `views`: load each person's clearest view
+ *  for the people strip (the page's; a worker finding faces only needs
+ *  their landmarks). */
+export async function analysisFrom(d: AnalysisData, views = true): Promise<VideoAnalysis> {
+  const people = d.people.map((p) => ({ id: p.id, bests: [p.best], tl: Timeline.from(p.tl) }))
+  return makeAnalysis(people, d.times, d.shots, d.width, d.height, d.duration, d.fps, d.interval, d.tileEvery, d.fixed, views)
+}
+
+/** A person as the finished analysis keeps them: their boxes and poses,
+ *  and the clearest view of each of the people merged into them. */
+interface Kept {
+  id: number
+  bests: Best[]
+  tl: Timeline
+}
+
 /** How many of the sorted `v` are at most `x`. */
 function countUpTo(v: ArrayLike<number>, x: number) {
   let lo = 0
@@ -1071,7 +1171,7 @@ function countUpTo(v: ArrayLike<number>, x: number) {
   return lo
 }
 
-async function makeAnalysis(people: Person[], times: Float64Array, shots: Shots, W: number, H: number, duration: number, fps: number, interval: number, tileEvery: number, fixed: boolean): Promise<VideoAnalysis> {
+async function makeAnalysis(people: Kept[], times: Float64Array, shots: Shots, W: number, H: number, duration: number, fps: number, interval: number, tileEvery: number, fixed: boolean, loadViews: boolean): Promise<VideoAnalysis> {
   const byId = new Map(people.map((p) => [p.id, p]))
   const { cuts } = shots
   /** The shot at `t`: the cuts up to it (a frame shown at a cut's time is
@@ -1090,12 +1190,14 @@ async function makeAnalysis(people: Person[], times: Float64Array, shots: Shots,
   const lead = Math.max(reach, tileEvery * interval, fixed ? FIXED_LEAD_S : 0)
   const bridge = fixed ? FIXED_BRIDGE_S : FILL_GAP_S + interval
 
-  const bestOf = (p: Person) => p.tracks.reduce((a, b) => (b.best.score > a.best.score ? b : a))
+  const bestOf = (p: Kept) => p.bests.reduce((a, b) => (b.score > a.score ? b : a))
   // Each person's clearest view, back from its JPEG. (Merging two people
   // keeps the better of their two, so these are all that's ever needed.)
-  const views = new Map<Track, HTMLCanvasElement>()
-  await Promise.all(people.map(async (p) => views.set(bestOf(p), await loadCanvas(bestOf(p).best.url!))))
-  const spansOf = (p: Person): [number, number][] => {
+  // Without them (a worker's copy), only the size of the square crop the
+  // landmarks are in.
+  const views = new Map<Best, HTMLCanvasElement>()
+  if (loadViews) await Promise.all(people.map(async (p) => views.set(bestOf(p), await loadCanvas(bestOf(p).url))))
+  const spansOf = (p: Kept): [number, number][] => {
     // (bridged across gaps within a shot; on across a cut only if they're
     // seen either side of it — and kept to the shots they're seen in)
     const spans: { a: number; b: number; sa: number; sb: number }[] = []
@@ -1110,21 +1212,21 @@ async function makeAnalysis(people: Person[], times: Float64Array, shots: Shots,
     }
     return spans.map(({ a, b, sa, sb }) => [Math.max(0, shotStart(sa), a - reach), Math.min(duration, shotEnd(sb), b + reach)])
   }
-  const thumbs = new Map<Track, string>()
+  const thumbs = new Map<Best, string>()
   const info = (): PersonInfo[] =>
     people.map((p) => {
       const best = bestOf(p)
-      const frame = views.get(best)!
+      const frame = views.get(best) ?? ({ width: best.px, height: best.px } as HTMLCanvasElement)
       let thumb = thumbs.get(best)
-      if (!thumb) thumbs.set(best, (thumb = faceThumb(frame, best.best.lm!)))
+      if (!thumb && loadViews) thumbs.set(best, (thumb = faceThumb(frame, best.lm)))
       const spans = spansOf(p)
       const on = spans.reduce((n, [a, b]) => n + (b - a), 0)
-      return { id: p.id, thumb, spans, best: { frame, landmarks: unpack(best.best.lm!) }, presence: Math.min(1, on / Math.max(1e-3, duration)) }
+      return { id: p.id, thumb: thumb ?? '', spans, best: { frame, landmarks: unpack(best.lm) }, presence: Math.min(1, on / Math.max(1e-3, duration)) }
     })
   let cached = info()
 
   /** Index into `p.tl` of the last analysed frame at or before `t` (-1: none). */
-  const lastAt = (p: Person, t: number) => {
+  const lastAt = (p: Kept, t: number) => {
     let lo = 0
     let hi = p.tl.n - 1
     if (hi < 0 || times[p.tl.idx[0]] > t + 1e-6) return -1
@@ -1135,7 +1237,7 @@ async function makeAnalysis(people: Person[], times: Float64Array, shots: Shots,
     }
     return lo
   }
-  const boxAt = (p: Person, t: number): Box | null => {
+  const boxAt = (p: Kept, t: number): Box | null => {
     // (only from what the analysis saw in this shot: someone in the shot
     // before or after isn't in this one because of it)
     const s = shotAt(t)
@@ -1169,6 +1271,7 @@ async function makeAnalysis(people: Person[], times: Float64Array, shots: Shots,
     get people() {
       return cached
     },
+    data: () => ({ width: W, height: H, duration, fps, interval, tileEvery, fixed, times, shots, people: people.map((p) => ({ id: p.id, tl: p.tl.data(), best: bestOf(p) })) }),
     boxesAt(t) {
       // (a player paused at the very end reports the clip's end, a frame
       // past the last frame's start)
@@ -1218,7 +1321,7 @@ async function makeAnalysis(people: Person[], times: Float64Array, shots: Shots,
       const a = byId.get(from)
       const b = byId.get(into)
       if (!a || !b || a === b) return
-      b.tracks.push(...a.tracks)
+      b.bests.push(...a.bests)
       b.tl = Timeline.merge([b.tl, a.tl])
       people.splice(people.indexOf(a), 1)
       byId.delete(from)

@@ -234,6 +234,13 @@ function watchGlam() {
     .finally(() => readyListeners.forEach((fn) => fn()))
 }
 
+/** Animal heads: they replace the whole head, face and all, so nothing
+ *  done to the face under one shows. */
+const ANIMAL_HEADS = new Set(['foxhead', 'huskyhead', 'shibahead', 'alienhead', 'bearhead'])
+/** Whether `effectId`, ready for face `slot`, hides the face entirely
+ *  (retouching and reshaping it would be work nobody sees). */
+export const hidesFace = (effectId: string, slot = '') => ANIMAL_HEADS.has(effectId) && isEffectReady(effectId, slot)
+
 const THREE_D = new Set(['lavender', 'foxhead', 'huskyhead', 'shibahead', 'alienhead', 'bearhead', 'kitty', 'fox', 'bunny', 'bear', 'spider', 'bat', 'sport', 'wayfarer', 'crown', 'faun', 'angel', 'stars', 'custom'])
 
 // The Custom effect's picture: a square the user cropped from their own
