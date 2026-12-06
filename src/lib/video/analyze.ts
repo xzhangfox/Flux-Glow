@@ -3,7 +3,8 @@ import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from 'mediabunny'
 import { closureFrom, createLandmarker, visionFileset } from '../faceLandmarker'
 import { nextTask } from '../schedule'
 import { averagePose, poseOf, type Pose } from './pose'
-import { SAME_ANGLE, WORN_SIZE, area, bodyLinks, boxOf, centreOf, cropOf, fitScore, frameThumb, iou, isCut, pack, personIn, shift, sizeOf, stamp, thumbChange, thumbSpread, underChin, unpack, windowAt, within, type Box, type Region } from './faces'
+import { wornPeople } from './worn'
+import { SAME_ANGLE, WORN_SIZE, area, bodyLinks, boxOf, centreOf, cropOf, fitScore, frameThumb, iou, isCut, pack, personIn, scaleBox, shift, sizeOf, stamp, thumbChange, thumbSpread, underChin, unpack, windowAt, within, type Box, type Region } from './faces'
 
 // Video analysis for the video editor: who is in the clip, and where each
 // of them is through it — so each person keeps their own retouch and
@@ -821,7 +822,19 @@ export async function analyzeVideo(file: Blob, onProgress: (p: AnalyzeProgress) 
 
     if (!times.length) throw new Error("Couldn't read any frames from this video.")
     const T = Float64Array.from(times)
-    const people = groupIntoPeople(done, T, W, H, fixed)
+    // (and, now tracks are people, anyone on someone else's clothes after
+    // all — a print found in broken pieces, or one printed big: see worn.ts)
+    const grouped = groupIntoPeople(done, T, W, H, fixed)
+    const worn = wornPeople(
+      grouped.map((p) => ({
+        idx: p.tl.idx.subarray(0, p.tl.n),
+        box: (k: number) => scaleBox(p.tl.boxAt(k), W, H),
+        looks: p.tracks.reduce((a, t) => ({ n: a.n + t.worn.n, small: a.small + t.worn.small, near: a.near + t.worn.near }), { n: 0, small: 0, near: 0 }),
+        sure: !sLm || p.tracks.some((t) => t.sure),
+      })),
+    )
+    const people = grouped.filter((_, i) => !worn.has(i))
+    people.forEach((p, i) => (p.id = i + 1))
     const shots: Shots = { cuts: Float64Array.from(cuts), first: Int32Array.from(shotFirst), angle: Int32Array.from(shotAngle.length ? shotAngle : [0]) }
     return await makeAnalysis(people, T, shots, W, H, duration, fps, step / fps, tileEvery, fixed)
   } finally {

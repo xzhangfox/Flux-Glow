@@ -1,5 +1,6 @@
 import type { ImageSegmenter, NormalizedLandmark } from '@mediapipe/tasks-vision'
 import { withEyeClosure, type EyeClosure } from '../faceLandmarker'
+import { onBody } from './worn'
 
 // What the video analysis, the preview and the export share about faces in
 // frames: a face's mesh packed into a flat array, its box, how two boxes
@@ -205,13 +206,9 @@ export function personIn(seg: ImageSegmenter, frame: HTMLCanvasElement, head: Bo
 export const WORN_SIZE = 0.5
 /** Face `b` is where the torso under face `a` is (px boxes): its middle
  *  below a's chin, within 4.5 face heights of it (seated: chest and lap;
- *  standing: down to the waist), and within a's shoulders. */
-export function underChin(a: Box, b: Box) {
-  const ca = centreOf(a)
-  const cb = centreOf(b)
-  const ha = a.y1 - a.y0
-  return cb.y > a.y1 && cb.y < a.y1 + 4.5 * ha && Math.abs(cb.x - ca.x) < 1.6 * (a.x1 - a.x0)
-}
+ *  standing: down to the waist), and within a's shoulders (a print on a
+ *  shoulder too: WORN_REACH face widths either side). */
+export const underChin = onBody
 
 /** Whether faces `a` and `b` (px boxes; b under a's chin) are on one
  *  person, as the segmenter sees them: a is a person's head, b is on a
