@@ -5,6 +5,7 @@ import { outputSink } from './disk'
 import { effectWaiter } from './effectsReady'
 import { unpack } from './faces'
 import { FaceScout } from './follow'
+import { RemoteScout } from './videoWorkerClient'
 import { markShareable, withFrameDurations } from './source'
 
 // Renders the edited video: every frame decoded, the people in it found
@@ -165,12 +166,17 @@ export async function exportVideo(
 
   const input = new Input({ source: new BlobSource(src), formats: ALL_FORMATS })
   const sink = await outputSink(plan.bytes)
-  let scout: FaceScout | null = null
+  let scout: FaceScout | RemoteScout | null = null
   try {
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: sink.onDisk ? false : 'in-memory' }), target: sink.target })
     // Faces are found at up to 1280 px — sharper than the analysis's
-    // working size, so meshes sit right on a 4K frame too.
-    scout = await FaceScout.open(src, analysis, Math.min(1280, Math.max(W, H)))
+    // working size, so meshes sit right on a 4K frame too: in a worker of
+    // their own where the browser allows, reading ahead while this page
+    // renders and encodes; here otherwise. Only for the people with an edit
+    // (none: no faces to find at all).
+    const wanted = analysis.people.filter((p) => paramsFor(p.id)).map((p) => p.id)
+    const workMax = Math.min(1280, Math.max(W, H))
+    if (wanted.length) scout = (await RemoteScout.open(src, analysis, workMax, wanted)) ?? (await FaceScout.open(src, analysis, workMax, wanted))
     const canvas = document.createElement('canvas')
     canvas.width = W
     canvas.height = H
@@ -215,7 +221,7 @@ export async function exportVideo(
           }
           sample.draw(ctx, 0, 0, W, H)
           const faces: FaceEdit[] = []
-          for (const f of await scout!.at(t + startTs)) {
+          for (const f of scout ? await scout.at(t + startTs) : []) {
             const params = paramsFor(f.id)
             if (params) faces.push({ landmarks: unpack(f.lm), params, slot: `p${f.id}` })
           }

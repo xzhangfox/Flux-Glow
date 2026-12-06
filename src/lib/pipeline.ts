@@ -5,7 +5,7 @@ import { applyWhitening, applyAcneRemoval, applyWrinkleRemoval, applyMouthCorner
 import { applyLiveTonePass } from './livePass'
 import { applyReshape } from './reshape'
 import { SHAPE_PARAMS, deformTargets, type ReshapeParams } from './deform'
-import { drawEffect, withEffectBoost } from './effects'
+import { drawEffect, hidesFace, withEffectBoost } from './effects'
 import { LEFT_MOUTH_CORNER, RIGHT_MOUTH_CORNER } from './meshWarp'
 import { applyFilter, findPreset } from './filters'
 import { connectorsToLoop, loopBoundsPx } from './landmarks'
@@ -160,10 +160,13 @@ function* faceSteps(base: HTMLCanvasElement, faces: FaceEdit[], frame: Pick<Edit
   // A face turned well past profile — a video's head held while it's
   // turned away (see video/follow.ts) — has no skin or features in sight to
   // retouch or reshape (they'd land on the hair): its effect alone is drawn.
-  const prepared = faces.map((f) => ({ ...f, params: calibrate(withEffectBoost(f.params)), away: Math.abs(yawOfFace(f.landmarks)) > AWAY_DEG }))
+  // And a face under an animal head (ready to be drawn) is hidden whole: it
+  // isn't retouched or reshaped either — a video's export spent a fifth of
+  // each frame on skin nobody would see.
+  const prepared = faces.map((f) => ({ ...f, params: calibrate(withEffectBoost(f.params)), away: Math.abs(yawOfFace(f.landmarks)) > AWAY_DEG, hidden: hidesFace(f.params.effectId, f.slot) }))
 
-  for (const { landmarks, params, away } of prepared) {
-    if (away) continue
+  for (const { landmarks, params, away, hidden } of prepared) {
+    if (away || hidden) continue
     const mask = buildSkinMask(landmarks, base.width, base.height)
     const bounds = loopBoundsPx(ovalLoop, landmarks, base.width, base.height, Math.max(20, base.width * 0.05))
     if (highQuality) {
@@ -190,7 +193,7 @@ function* faceSteps(base: HTMLCanvasElement, faces: FaceEdit[], frame: Pick<Edit
   }
   yield
   let reshaped = working
-  for (const { landmarks, params, away } of prepared) if (!away) reshaped = applyReshape(reshaped, landmarks, params, params.protectBackground, !highQuality)
+  for (const { landmarks, params, away, hidden } of prepared) if (!away && !hidden) reshaped = applyReshape(reshaped, landmarks, params, params.protectBackground, !highQuality)
   yield
   for (const { landmarks, params, slot, away } of prepared) {
     if (params.effectId === 'none') continue

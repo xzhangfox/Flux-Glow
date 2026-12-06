@@ -7,6 +7,26 @@ import { onBody } from './worn'
 // overlap, windows to look for a face in, and the One Euro filter that
 // steadies a mesh through time.
 
+/** A 2D canvas: on the page, a canvas element; in a worker (the video
+ *  analysis and the export's face finding run in one: see videoWorker.ts),
+ *  an OffscreenCanvas. Typed as the element: everything here draws, reads
+ *  pixels and hands it to the models, which both do alike. */
+export function newCanvas(): HTMLCanvasElement {
+  return typeof document !== 'undefined' ? document.createElement('canvas') : (new OffscreenCanvas(1, 1) as unknown as HTMLCanvasElement)
+}
+
+/** A canvas as a JPEG data URL (an OffscreenCanvas has no toDataURL). */
+export async function jpegUrl(c: HTMLCanvasElement, quality: number): Promise<string> {
+  if (typeof c.toDataURL === 'function') return c.toDataURL('image/jpeg', quality)
+  const blob = await (c as unknown as OffscreenCanvas).convertToBlob({ type: 'image/jpeg', quality })
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(r.result as string)
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(blob)
+  })
+}
+
 /** Landmarks per face (the 468-point mesh and the irises). */
 export const N_LM = 478
 export const STRIDE = N_LM * 3
@@ -105,7 +125,7 @@ let cropCanvas: HTMLCanvasElement | null = null
 /** `r` of `src`, at most `max` px on its long side (one shared canvas:
  *  use it before the next call). */
 export function cropOf(src: HTMLCanvasElement, r: Region, max = 640) {
-  const c = (cropCanvas ??= document.createElement('canvas'))
+  const c = (cropCanvas ??= newCanvas())
   const sw = r.w * src.width
   const sh = r.h * src.height
   const k = Math.min(1, max / Math.max(sw, sh))
@@ -151,7 +171,7 @@ export function personIn(seg: ImageSegmenter, frame: HTMLCanvasElement, head: Bo
   // held up over half of it, can come back with no one in it at all)
   const r = windowAt(c.x, c.y + sizeOf(head) * 0.5, Math.min(Math.min(W, H), Math.max(sizeOf(head) * (wide ? SEG_WIDE : SEG_WINDOW), 64)), W, H)
   const src = cropOf(frame, r, 256)
-  const crop = (segCanvas ??= document.createElement('canvas'))
+  const crop = (segCanvas ??= newCanvas())
   if (crop.width !== src.width || crop.height !== src.height) {
     crop.width = src.width
     crop.height = src.height
@@ -227,7 +247,7 @@ export function bodyLinks(seg: ImageSegmenter, frame: HTMLCanvasElement, a: Box,
   const side = Math.min(Math.min(W, H), Math.max(y1 - y0, x1 - x0, sizeOf(a) * 3.2) * 1.15)
   const r = windowAt((x0 + x1) / 2, (y0 + y1) / 2, side, W, H)
   const src = cropOf(frame, r, 256)
-  const crop = (segCanvas ??= document.createElement('canvas'))
+  const crop = (segCanvas ??= newCanvas())
   if (crop.width !== src.width || crop.height !== src.height) {
     crop.width = src.width
     crop.height = src.height
@@ -296,7 +316,7 @@ let thumbCanvas: HTMLCanvasElement | null = null
  *  frame to frame, it shows a cut to another shot; averaged over a shot, the
  *  camera angle it's from. */
 export function frameThumb(frame: CanvasImageSource | { draw(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void }): Float32Array {
-  const c = (thumbCanvas ??= document.createElement('canvas'))
+  const c = (thumbCanvas ??= newCanvas())
   c.width = THUMB_W
   c.height = THUMB_H
   const g = c.getContext('2d', { willReadFrequently: true })!
@@ -358,7 +378,7 @@ const SIG = 6
 let sigCanvas: HTMLCanvasElement | null = null
 /** That area, shrunk to a few averaged colours. */
 export function bodySig(frame: HTMLCanvasElement, b: Box): Float32Array {
-  const c = (sigCanvas ??= document.createElement('canvas'))
+  const c = (sigCanvas ??= newCanvas())
   c.width = c.height = SIG
   const g = c.getContext('2d', { willReadFrequently: true })!
   g.imageSmoothingQuality = 'high'

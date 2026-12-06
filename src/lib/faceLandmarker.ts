@@ -33,8 +33,23 @@ let landmarkerPromise: Promise<FaceLandmarker> | null = null
 let currentMode: 'IMAGE' | 'VIDEO' = 'IMAGE'
 
 let filesetPromise: ReturnType<typeof FilesetResolver.forVisionTasks> | null = null
+let making: Promise<unknown> = Promise.resolve()
+/** Makes a model with `make`. In a worker (videoWorker.ts), one at a time:
+ *  each is made from a fresh run of the runtime's script, which leaves its
+ *  factory on `self` for the model to take — two made at once could take
+ *  each other's. */
+export function makeModel<T>(make: () => Promise<T>): Promise<T> {
+  if (typeof document !== 'undefined') return make()
+  const p = making.then(make, make)
+  making = p.catch(() => {})
+  return p
+}
+
 /** The vision WASM runtime (loaded once, shared by every task). */
-export const visionFileset = () => (filesetPromise ??= FilesetResolver.forVisionTasks(WASM_BASE_URL))
+// (A module worker — the live tracker's — can only load the runtime's
+// ES-module build; the video editor's is a classic one, which loads the
+// classic build as the page does: see videoWorkerClient.ts.)
+export const visionFileset = () => (filesetPromise ??= FilesetResolver.forVisionTasks(WASM_BASE_URL, typeof document === 'undefined' && typeof (self as { importScripts?: unknown }).importScripts !== 'function'))
 
 /** A landmarker of its own (the video editor's, tracking several faces),
  *  as lenient as the camera's — or more (`conf`: the least a face must
@@ -42,7 +57,8 @@ export const visionFileset = () => (filesetPromise ??= FilesetResolver.forVision
  *  (`delegate`: dev tests on a machine with a software GPU run the model
  *  on the CPU instead.) */
 export async function createLandmarker(runningMode: 'IMAGE' | 'VIDEO', numFaces: number, delegate: 'GPU' | 'CPU' = 'GPU', conf: { detect?: number; presence?: number; track?: number } = {}): Promise<FaceLandmarker> {
-  return FaceLandmarker.createFromOptions(await visionFileset(), {
+  const fileset = await visionFileset()
+  return makeModel(() => FaceLandmarker.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: MODEL_URL, delegate },
     runningMode,
     numFaces,
@@ -50,7 +66,7 @@ export async function createLandmarker(runningMode: 'IMAGE' | 'VIDEO', numFaces:
     minFaceDetectionConfidence: conf.detect ?? 0.35,
     minFacePresenceConfidence: conf.presence ?? 0.4,
     minTrackingConfidence: conf.track ?? 0.35,
-  })
+  }))
 }
 
 function getLandmarker(): Promise<FaceLandmarker> {

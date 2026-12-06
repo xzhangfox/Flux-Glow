@@ -557,7 +557,6 @@ export function renderAR(frame: HTMLCanvasElement, P2: P3[], effectId: string, b
   }
   estimateLight(st, frame, P, rig)
   updateEnvironment(st, frame, !live)
-  st.renderer.render(st.scene, st.camera)
   // Composite over a box around the head (ears, halo and hood included),
   // matched to the photo's tones and grain — see composite.ts.
   const c = new THREE.Vector3(0, 0.4, -0.6).applyMatrix4(rig.matrix)
@@ -567,6 +566,21 @@ export function renderAR(frame: HTMLCanvasElement, P2: P3[], effectId: string, b
   const x1 = Math.min(W, Math.ceil(c.x + r))
   const y1 = Math.min(H, Math.ceil(Math.max(-c.y + r, -new THREE.Vector3(0, -(model.reach ?? 0), -0.6).applyMatrix4(rig.matrix).y + rig.E * 0.3)))
   const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+  // Only that box is ever read back or blended, so only it is drawn: the
+  // rest of the frame (most of it, for a face in a wide shot — and the
+  // render is the bulk of an exported frame) is left alone. (A few pixels
+  // spare all round, for the scaling.)
+  const sx = Math.max(0, Math.floor(box.x * RS) - 2)
+  const sy = Math.max(0, Math.floor(box.y * RS) - 2)
+  const sw = Math.min(rw, Math.ceil((box.x + box.w) * RS) + 2) - sx
+  const sh = Math.min(rh, Math.ceil((box.y + box.h) * RS) + 2) - sy
+  st.renderer.setScissor(sx, rh - sy - sh, Math.max(0, sw), Math.max(0, sh))
+  st.renderer.setScissorTest(true)
+  try {
+    st.renderer.render(st.scene, st.camera)
+  } finally {
+    st.renderer.setScissorTest(false)
+  }
   // A head this big shades the neck and shoulders under it: a soft
   // contact shadow on the photo, below the chin.
   if (model.fullHead) {

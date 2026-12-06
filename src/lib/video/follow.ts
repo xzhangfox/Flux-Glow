@@ -702,15 +702,38 @@ export class FaceScout {
     this.back = new EuroState(an.fixed)
   }
 
-  /** `workMax`: the long side frames are looked at in. */
-  static async open(file: Blob, an: VideoAnalysis, workMax: number): Promise<FaceScout> {
+  /** People with an edit (see open): faces are only looked for in frames
+   *  one of them can be in. */
+  private wanted: Set<number> | null = null
+
+  /** `workMax`: the long side frames are looked at in. `wanted`: the people
+   *  with an edit — a frame none of them can be in (by the analysis, with
+   *  room for everything read round a frame) isn't looked at; its faces
+   *  wouldn't be shown. */
+  static async open(file: Blob, an: VideoAnalysis, workMax: number, wanted?: Iterable<number>): Promise<FaceScout> {
     const finder = await FaceFinder.create(an, false)
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
     const track = await input.getPrimaryVideoTrack()
     if (!track) throw new Error('This file has no video.')
     const k = Math.min(1, workMax / Math.max(track.displayWidth, track.displayHeight))
     const sink = new CanvasSink(track, { width: Math.max(2, Math.round(track.displayWidth * k)), height: Math.max(2, Math.round(track.displayHeight * k)), fit: 'fill', poolSize: 2 })
-    return new FaceScout(input, sink.canvases()[Symbol.asyncIterator](), finder, an)
+    const scout = new FaceScout(input, sink.canvases()[Symbol.asyncIterator](), finder, an)
+    if (wanted) scout.wanted = new Set(wanted)
+    return scout
+  }
+
+  /** Whether any wanted person can be in the frame at `ts`: within reach of
+   *  where the analysis has them on screen — everything a frame's meshes
+   *  are bridged and steadied over, and a second more — or, a fixed camera,
+   *  later in the shot they were last seen in (held in their seat). */
+  private wantedAt(ts: number) {
+    if (!this.wanted) return true
+    const reach = SMOOTH_AHEAD_S + this.gap + this.turnAhead + 1
+    for (const p of this.an.people) {
+      if (!this.wanted.has(p.id)) continue
+      for (const [a, b] of p.spans) if (ts >= a - reach && (ts <= b + reach || (this.an.fixed && this.an.shotAt(ts) === this.an.shotAt(b)))) return true
+    }
+    return false
   }
 
   private async pull() {
@@ -725,8 +748,9 @@ export class FaceScout {
     const prev = this.frames[this.frames.length - 1]
     if (prev && timestamp <= prev.ts) return
     if (prev) this.tol = Math.min(this.tol, Math.max(1e-3, (timestamp - prev.ts) / 2))
-    const found = this.finder.find(canvas as HTMLCanvasElement, timestamp, true)
-    this.frames.push({ ts: timestamp, shot: this.an.shotAt(timestamp), raw: new Map(found.map((f) => [f.id, f.lm])), seated: this.an.fixed ? new Set(this.finder.seated) : undefined })
+    const look = this.wantedAt(timestamp)
+    const found = look ? this.finder.find(canvas as HTMLCanvasElement, timestamp, true) : []
+    this.frames.push({ ts: timestamp, shot: this.an.shotAt(timestamp), raw: new Map(found.map((f) => [f.id, f.lm])), seated: this.an.fixed ? new Set(look ? this.finder.seated : []) : undefined })
   }
 
   /** A fixed camera: is person `id` in their seat in frame `j` — or only
@@ -877,6 +901,19 @@ export class FaceScout {
       out.push({ id, lm: this.an.fixed ? this.steady(id, f, m) : m })
     }
     return out
+  }
+
+  private served = false
+  /** The next source frame's people (its time, and theirs as `at` gives
+   *  them), in order; null at the end. (The export's face finding, run in a
+   *  worker ahead of the frames being rendered: videoWorker.ts.) */
+  async next(): Promise<{ ts: number; found: Found[] } | null> {
+    const k = this.served ? 1 : 0
+    while (!this.ended && this.frames.length <= k) await this.pull()
+    if (this.frames.length <= k) return null
+    this.served = true
+    const ts = this.frames[k].ts
+    return { ts, found: await this.at(ts) }
   }
 
   /** A fixed camera: the head's size and turn in frame `f` (the first in
