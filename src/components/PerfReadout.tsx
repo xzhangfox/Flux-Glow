@@ -19,6 +19,10 @@ export default function PerfReadout({ live }: { live: boolean }) {
       <div>shown {r(s.shownFps)} fps · delay {r(s.delayMs)} ms</div>
       <div>tracker {r(s.trackFps)} fps · {r(s.trackMs)} ms · {s.tracker}</div>
       <div>retouch {r(s.retouchMs)} ms @ {s.working}px</div>
+      <div>
+        {' '}wait {r(s.waitMs)} · skin {r(s.stageMs[0] ?? 0)} · shape {r(s.stageMs[1] ?? 0)} · fx {r(s.stageMs[2] ?? 0)}
+        {s.stageMs.length > 3 ? ` · filter ${r(s.stageMs[3])}` : ''}
+      </div>
       <div>face read {r(s.faceLagMs)} ms before frame</div>
     </div>
   )

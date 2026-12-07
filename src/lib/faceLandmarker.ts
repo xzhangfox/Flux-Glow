@@ -264,6 +264,7 @@ function startWorker(): Promise<boolean> {
         resolve(true)
       } else if (m.type === 'failed') fail()
       else {
+        if (m.delegate) workerDelegate = m.delegate
         waiting.get(m.id!)?.(m.out ?? null)
         waiting.delete(m.id!)
       }

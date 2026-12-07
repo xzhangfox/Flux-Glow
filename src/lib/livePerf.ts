@@ -21,6 +21,11 @@ export interface LivePerfSnapshot {
   /** The camera's frame size, and the retouch's working size. */
   camera: string
   working: number
+  /** ms of the retouch's own work: before it (drawing the frame, waiting
+   *  its turn), then each stage — skin, shape, effect, filter. The rest of
+   *  retouchMs is the page's other work in between. */
+  waitMs: number
+  stageMs: number[]
   tracker: string
 }
 
@@ -58,7 +63,14 @@ export class LivePerf {
   readonly retouchMs = new Avg()
   readonly faceLagMs = new Avg()
   readonly delayMs = new Avg()
+  readonly waitMs = new Avg()
+  private stageAvg: Avg[] = []
   cameraSize = ''
+
+  stages(ms: number[], wait: number) {
+    this.waitMs.add(wait)
+    ms.forEach((m, i) => (this.stageAvg[i] ??= new Avg()).add(m))
+  }
   working = 0
   tracker = ''
 
@@ -73,6 +85,8 @@ export class LivePerf {
       delayMs: this.delayMs.value,
       camera: this.cameraSize,
       working: this.working,
+      waitMs: this.waitMs.value,
+      stageMs: this.stageAvg.map((a) => a.value),
       tracker: this.tracker,
     }
   }

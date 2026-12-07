@@ -522,6 +522,7 @@ export default function Editor({
             (lm) => {
               if (gen !== liveGenRef.current) return
               perf.track.tick()
+              perf.tracker = trackerKind()
               perf.trackMs.add(performance.now() - at)
               liveTrackRef.current = { newest: { lm, at }, before: liveTrackRef.current.newest }
               history.push({ lm, at })
@@ -553,11 +554,12 @@ export default function Editor({
             if (!recRef.current) liveRecRef.current?.push(base, at, landmarks)
             // (after a Live Photo's shutter: the moments after it, for its clip only)
             if (afterShutterRef.current) return
-            await nextTask()
-            if (gen !== liveGenRef.current) return
-            const result = await processFrameInSteps(base, landmarks, paramsRef.current, nextTask)
+            const t1 = performance.now()
+            const stages: number[] = []
+            const result = await processFrameInSteps(base, landmarks, paramsRef.current, nextTask, undefined, stages)
             if (gen !== liveGenRef.current) return
             const now = performance.now()
+            perf.stages(stages, t1 - t0)
             perf.retouchMs.add(now - t0)
             perf.working = size.size
             size.note(now - t0, interval)
@@ -565,7 +567,7 @@ export default function Editor({
             // The delay frames are shown at: about as late as they're ready
             // (one that's later is shown as soon as it is).
             const late = now - at
-            delay += (late - delay) * (late > delay ? 0.1 : 0.05)
+            delay += (late - delay) * (late > delay ? 0.2 : 0.03)
           } catch {
             // (a frame lost; the next one tries again)
           } finally {
@@ -598,15 +600,17 @@ export default function Editor({
         retouch(pick)
       }
 
-      // Shows the newest retouched frame that's due.
+      // Shows the next retouched frame that's due.
       const present = () => {
         if (gen !== liveGenRef.current) return
         rafRef.current = requestAnimationFrame(present)
         if (!done.length) return
         const due = performance.now() - delay
-        let i = -1
-        for (let k = 0; k < done.length; k++) if (done[k].at <= due + 4) i = k
-        if (i < 0) return
+        let n = 0
+        while (n < done.length && done[n].at <= due + 4) n++
+        if (!n) return
+        // (in order, one a paint — skipping ahead only past a backlog)
+        const i = Math.max(0, n - 2)
         const d = done[i]
         done = done.slice(i + 1)
         baseRef.current = d.base
