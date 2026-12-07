@@ -112,6 +112,11 @@ const isFull = (r: Roi) => r.w > 0.98 && r.h > 0.98
 const ROI_MAX = 640
 /** The whole frame is handed to the tracker at up to this size. */
 const FULL_MAX = 1920
+/** …and to the tracker's worker at up to this size: a selfie's face is
+ *  hundreds of px wide at it, more than the landmark model's 192 px — and
+ *  on an iPhone each picture handed over cost by its size. (Small faces
+ *  are tracked in a window around them, at ROI_MAX.) */
+const WORKER_FULL_MAX = 960
 
 /** A square window `side` px wide, centred on (cx, cy) and kept inside
  *  the frame. */
@@ -229,6 +234,9 @@ const waiting = new Map<number, (f: Found) => void>()
 let nextId = 1
 let lastTs = -Infinity
 let workerDelegate = ''
+/** The worker tracker's times (ms, averaged), for the perf readout:
+ *  taking the picture on the page, and the worker's own read of it. */
+export const trackStats = { snapMs: 0, readMs: 0, trial: '' }
 /** Where the live tracker runs (for the perf readout). */
 export const trackerKind = () => (worker ? `worker ${workerDelegate}` : 'page GPU')
 
@@ -255,7 +263,7 @@ function startWorker(): Promise<boolean> {
       resolve(false)
     }
     const timer = setTimeout(fail, 20000)
-    w.onmessage = (e: MessageEvent<{ type: 'ready' | 'failed' | 'result'; id?: number; out?: Found; delegate?: string }>) => {
+    w.onmessage = (e: MessageEvent<{ type: 'ready' | 'failed' | 'result'; id?: number; out?: Found; delegate?: string; readMs?: number; trial?: string }>) => {
       const m = e.data
       if (m.type === 'ready') {
         clearTimeout(timer)
@@ -265,6 +273,8 @@ function startWorker(): Promise<boolean> {
       } else if (m.type === 'failed') fail()
       else {
         if (m.delegate) workerDelegate = m.delegate
+        if (m.readMs !== undefined) trackStats.readMs += (m.readMs - trackStats.readMs) * 0.1
+        if (m.trial) trackStats.trial = m.trial
         waiting.get(m.id!)?.(m.out ?? null)
         waiting.delete(m.id!)
       }
@@ -345,7 +355,10 @@ export class LiveFaceTracker {
     let found: Found
     const w = worker
     if (w) {
-      found = await detectInWorker(w, snapshot(video, W, H, roi, isFull(roi) ? FULL_MAX : ROI_MAX), timestampMs)
+      const s0 = performance.now()
+      const pic = snapshot(video, W, H, roi, isFull(roi) ? WORKER_FULL_MAX : ROI_MAX)
+      trackStats.snapMs += (performance.now() - s0 - trackStats.snapMs) * 0.1
+      found = await detectInWorker(w, pic, timestampMs)
     } else {
       // (A copy, taken now: the frame the caller drew at this moment —
       // by the time the landmarker's ready, the video may have moved on.)

@@ -9,6 +9,9 @@ import { closureFrom, LIVE_OPTIONS, MODEL_URL, WASM_BASE_URL } from './landmarke
 let landmarker: FaceLandmarker | null = null
 let delegate: 'GPU' | 'CPU' = 'CPU'
 let first = true
+let readMs = 0
+/** How the trial went, for the perf readout. */
+let trialNote = ''
 const post = (m: unknown) => (self as unknown as Worker).postMessage(m)
 
 type Make = (delegate: 'GPU' | 'CPU') => Promise<FaceLandmarker>
@@ -59,6 +62,7 @@ function timed(ms: number) {
   if (trial === 'cpu') {
     cpuMs = m
     if (m <= CPU_FAST_MS) {
+      trialNote = `CPU ${Math.round(m)}`
       trial = 'done'
       return
     }
@@ -72,13 +76,15 @@ function timed(ms: number) {
         trial = 'gpu'
         switching = false
       },
-      () => {
+      (e) => {
+        trialNote = `CPU ${Math.round(cpuMs)}, GPU failed: ${String(e).slice(0, 40)}`
         trial = 'done'
         switching = false
       },
     )
   } else {
     trial = 'done'
+    trialNote = `CPU ${Math.round(cpuMs)} / GPU ${Math.round(m)}`
     if (m < cpuMs * 0.85) cpuLandmarker?.close()
     else {
       landmarker?.close()
@@ -105,9 +111,10 @@ self.onmessage = async (e: MessageEvent<{ type: 'init' } | { type: 'detect'; id:
   try {
     const t0 = performance.now()
     const res = landmarker!.detectForVideo(m.image, m.ts)
+    readMs = performance.now() - t0
     const f = res.faceLandmarks[0]
     // (the first read on a new delegate sets it up: not timed)
-    if (f && !first) timed(performance.now() - t0)
+    if (f && !first) timed(readMs)
     first = false
     if (f) out = { lm: f.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility })), eyes: closureFrom(res.faceBlendshapes, 0) }
   } catch {
@@ -115,5 +122,5 @@ self.onmessage = async (e: MessageEvent<{ type: 'init' } | { type: 'detect'; id:
   } finally {
     m.image.close()
   }
-  post({ type: 'result', id: m.id, out, delegate: trial === 'done' ? delegate : `${delegate} (trying)` })
+  post({ type: 'result', id: m.id, out, delegate: trial === 'done' ? delegate : `${delegate} (trying)`, readMs, trial: trialNote })
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { trackStats } from '../lib/faceLandmarker'
 import { perfWanted, type LivePerf, type LivePerfSnapshot } from '../lib/livePerf'
 
 // The live camera's numbers over the preview (?perf=1): what a phone's
@@ -18,6 +19,10 @@ export default function PerfReadout({ live }: { live: boolean }) {
       <div>camera {r(s.cameraFps)} fps · {s.camera}</div>
       <div>shown {r(s.shownFps)} fps · delay {r(s.delayMs)} ms</div>
       <div>tracker {r(s.trackFps)} fps · {r(s.trackMs)} ms · {s.tracker}</div>
+      <div>
+        {' '}picture {r(trackStats.snapMs)} · read {r(trackStats.readMs)}
+        {trackStats.trial ? ` · trial ${trackStats.trial}` : ''}
+      </div>
       <div>retouch {r(s.retouchMs)} ms @ {s.working}px</div>
       <div>
         {' '}wait {r(s.waitMs)} · skin {r(s.stageMs[0] ?? 0)} · shape {r(s.stageMs[1] ?? 0)} · fx {r(s.stageMs[2] ?? 0)}
