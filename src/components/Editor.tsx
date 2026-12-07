@@ -576,17 +576,24 @@ export default function Editor({
       }
 
       // Retouches the next frame whose face is known: the oldest, while the
-      // retouch keeps up with the camera (so every frame is shown); the
-      // newest, once it can't (frames it can't get to are skipped, rather
-      // than the preview falling behind).
+      // retouch keeps up with the camera (so every frame is shown); once it
+      // can't, frames spaced as far apart as a retouch takes. Never one
+      // more than a tracker's read (or a few frames) behind the newest
+      // known: older ones are skipped rather than the preview falling
+      // behind.
       const pump = () => {
         if (retouching || gen !== liveGenRef.current) return
         const known = history.length ? history[history.length - 1].at : -Infinity
         const ready = shots.filter((s) => s.at <= known)
         if (!ready.length) return
         const newest = ready[ready.length - 1]
-        let pick = afterShutterRef.current ? ready[0] : perf.retouchMs.value > interval * 0.8 ? newest : ready.find((s) => s.at > lastRetouched) ?? newest
-        if (newest.at - pick.at > interval * 2.5 && !afterShutterRef.current) pick = newest
+        let pick: Shot
+        if (afterShutterRef.current) pick = ready[0]
+        else {
+          const window = Math.max(interval * 2.5, Math.min(250, perf.trackMs.value))
+          const gap = perf.retouchMs.value > interval * 0.8 ? perf.retouchMs.value * 0.9 : 0
+          pick = ready.find((s) => s.at >= newest.at - window && s.at >= lastRetouched + gap) ?? newest
+        }
         shots = shots.filter((s) => s.at > pick.at)
         retouch(pick)
       }
