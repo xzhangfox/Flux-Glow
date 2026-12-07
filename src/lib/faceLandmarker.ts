@@ -228,6 +228,9 @@ let workerStart: Promise<boolean> | null = null
 const waiting = new Map<number, (f: Found) => void>()
 let nextId = 1
 let lastTs = -Infinity
+let workerDelegate = ''
+/** Where the live tracker runs (for the perf readout). */
+export const trackerKind = () => (worker ? `worker ${workerDelegate}` : 'page GPU')
 
 function dropWorker(w: Worker) {
   w.terminate()
@@ -252,10 +255,11 @@ function startWorker(): Promise<boolean> {
       resolve(false)
     }
     const timer = setTimeout(fail, 20000)
-    w.onmessage = (e: MessageEvent<{ type: 'ready' | 'failed' | 'result'; id?: number; out?: Found }>) => {
+    w.onmessage = (e: MessageEvent<{ type: 'ready' | 'failed' | 'result'; id?: number; out?: Found; delegate?: string }>) => {
       const m = e.data
       if (m.type === 'ready') {
         clearTimeout(timer)
+        workerDelegate = m.delegate ?? ''
         worker = w
         resolve(true)
       } else if (m.type === 'failed') fail()
@@ -342,10 +346,10 @@ export class LiveFaceTracker {
     if (w) {
       found = await detectInWorker(w, snapshot(video, W, H, roi, isFull(roi) ? FULL_MAX : ROI_MAX), timestampMs)
     } else {
+      // (A copy, taken now: the frame the caller drew at this moment —
+      // by the time the landmarker's ready, the video may have moved on.)
+      const input = cropOf(video, W, H, roi, isFull(roi) ? FULL_MAX : ROI_MAX)
       const landmarker = await inMode('VIDEO')
-      // (The whole frame as it comes, unless the camera's is a photo-sized
-      // one: then a copy at a size the models gain nothing beyond.)
-      const input = !isFull(roi) ? cropOf(video, W, H, roi) : Math.max(W, H) > FULL_MAX ? cropOf(video, W, H, FULL, FULL_MAX) : video
       const res = landmarker.detectForVideo(input, timestampMs)
       found = res.faceLandmarks[0] ? { lm: res.faceLandmarks[0], eyes: closureFrom(res.faceBlendshapes, 0) } : null
     }

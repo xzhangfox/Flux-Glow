@@ -7,6 +7,7 @@ import { FaceLandmarker, FilesetResolver, type NormalizedLandmark } from '@media
 import { closureFrom, LIVE_OPTIONS, MODEL_URL, WASM_BASE_URL } from './landmarkerConfig'
 
 let landmarker: FaceLandmarker | null = null
+let delegate: 'GPU' | 'CPU' = 'CPU'
 const post = (m: unknown) => (self as unknown as Worker).postMessage(m)
 
 async function init() {
@@ -21,6 +22,7 @@ async function init() {
     landmarker = await make('CPU')
   } catch {
     landmarker = await make('GPU')
+    delegate = 'GPU'
   }
 }
 
@@ -29,7 +31,7 @@ self.onmessage = async (e: MessageEvent<{ type: 'init' } | { type: 'detect'; id:
   if (m.type === 'init') {
     try {
       await init()
-      post({ type: 'ready' })
+      post({ type: 'ready', delegate })
     } catch (err) {
       post({ type: 'failed', error: String(err) })
     }
