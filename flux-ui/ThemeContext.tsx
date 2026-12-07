@@ -4,7 +4,7 @@ export type ThemeName = 'sky' | 'dark' | 'nature' | 'attention';
 export type Theme = ThemeName;
 export const THEMES: {id:ThemeName;label:string;swatch:string}[] = [
   {id:'sky',label:'Depends',swatch:'#8bc7ef'}, {id:'dark',label:'Dark Luxury',swatch:'#cba35c'},
-  {id:'nature',label:'Zen Nature',swatch:'#59c0ab'}, {id:'attention',label:'Attention',swatch:'#ef8fc9'},
+  {id:'nature',label:'Zen Nature',swatch:'#59c0ab'}, {id:'attention',label:'Attention',swatch:'#9be04a'},
 ];
 export function readTheme(): ThemeName {
   try { const value = localStorage.getItem('flux_theme'); return THEMES.some(t=>t.id===value) ? value as ThemeName : 'sky'; }
@@ -14,7 +14,7 @@ export function applyTheme(theme: ThemeName) {
   if(typeof document==='undefined')return;
   if(theme==='dark')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.dataset.theme=theme;
-  const color={sky:'#4589c2',dark:'#19150e',nature:'#284b43',attention:'#483454'}[theme];
+  const color={sky:'#4589c2',dark:'#19150e',nature:'#284b43',attention:'#1c2a6e'}[theme];
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',color);
 }
 export function useStoredTheme() {

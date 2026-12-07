@@ -6,7 +6,7 @@ import { LOGOS } from './logos';
 import './settings.css';
 
 export type Theme = 'sky' | 'dark' | 'nature' | 'attention';
-export const THEMES = [{ id: 'sky', name: 'Depends', color: '#8bc7ef' }, { id: 'dark', name: 'Dark Luxury', color: '#cba35c' }, { id: 'nature', name: 'Zen Nature', color: '#59c0ab' }, { id: 'attention', name: 'Attention', color: '#ef8fc9' }] as const;
+export const THEMES = [{ id: 'sky', name: 'Depends', color: '#8bc7ef' }, { id: 'dark', name: 'Dark Luxury', color: '#cba35c' }, { id: 'nature', name: 'Zen Nature', color: '#59c0ab' }, { id: 'attention', name: 'Attention', color: '#9be04a' }] as const;
 export const APPS = [
   ['portfolio', 'Portfolio Website', 'https://xzhangfox.github.io/'], ['nutrition', 'Flux Nutrition', 'https://flux-fox-1121.vercel.app/'],
   ['career', 'Flux Career', 'https://flux-career-cyan.vercel.app/'], ['finance', 'Flux Finance', 'https://flux-finance-ivory.vercel.app/'],
