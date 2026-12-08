@@ -422,3 +422,50 @@ export function IconRedo(props: IconProps) {
     </svg>
   )
 }
+
+export function IconScissors(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="6" cy="6" r="2.6" />
+      <circle cx="6" cy="18" r="2.6" />
+      <path d="M8.2 7.5 20 17M8.2 16.5 20 7" />
+    </svg>
+  )
+}
+
+export function IconVolume(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" strokeLinejoin="round" />
+      <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+    </svg>
+  )
+}
+
+export function IconVolumeOff(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" strokeLinejoin="round" />
+      <path d="m16 9.5 5 5M21 9.5l-5 5" />
+    </svg>
+  )
+}
+
+export function IconComment(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4 3.5V17h0A2 2 0 0 1 4 15z" strokeLinejoin="round" />
+      <path d="M8 9h8M8 12.5h5" />
+    </svg>
+  )
+}
+
+export function IconMusic(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M9 18V6l10-2v12" strokeLinejoin="round" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="16.5" cy="16" r="2.5" />
+    </svg>
+  )
+}

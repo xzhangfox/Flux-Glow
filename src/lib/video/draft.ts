@@ -1,5 +1,8 @@
 import type { EditParams } from '../pipeline'
 import type { SavedOverlay } from './overlays'
+import type { Range } from './cuts'
+import type { Danmaku } from './danmaku'
+import type { SoundClip } from './sounds'
 
 // The video being edited, kept on this device as it's edited: the clip
 // itself (so it can be opened again from the welcome screen) and every
@@ -13,6 +16,11 @@ export interface DraftEdits {
   overlays: SavedOverlay[]
   trim: { start: number; end: number | null }
   fixedCam: boolean
+  // (later additions: absent from older drafts)
+  cuts?: Range[]
+  danmaku?: Danmaku[]
+  sounds?: SoundClip[]
+  volume?: number
 }
 
 export interface Draft {

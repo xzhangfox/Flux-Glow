@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MIN_LEN, lanesOf, overlayLabel, type Overlay } from '../../lib/video/overlays'
+import type { Range } from '../../lib/video/cuts'
 
 // The video editor's timeline, laid out as phone video editors do: the clip
 // as a strip of pictures that scrolls under a fixed playhead in the middle
@@ -19,8 +20,20 @@ const HANDLE_W = 14
 /** Snapping distance, px. */
 const SNAP_PX = 8
 
+/** A row of other things on the timeline (sounds, comments): picked by a
+ *  tap, moved by dragging a picked one. */
+export interface TimelineRow {
+  key: string
+  items: { id: number; start: number; end: number; label: string; className: string }[]
+  selected: number | null
+  onSelect: (id: number | null) => void
+  onMove: (id: number, start: number) => void
+}
+
 type Drag =
   | { kind: 'trim'; which: 'start' | 'end'; x0: number; t0: number; moved: boolean }
+  | { kind: 'item'; row: string; id: number; x0: number; s0: number; len: number; moved: boolean }
+  | { kind: 'cut'; i: number; which: 'start' | 'end'; x0: number; t0: number; moved: boolean }
   | { kind: 'move'; id: number; x0: number; s0: number; e0: number; moved: boolean }
   | { kind: 'edge'; id: number; which: 'start' | 'end'; x0: number; t0: number; moved: boolean }
 
@@ -40,6 +53,12 @@ export interface TimelineProps {
   onOverlay: (id: number, patch: Partial<Overlay>) => void
   /** A drag finished (one step to undo). */
   onDragEnd?: () => void
+  rows?: TimelineRow[]
+  /** Parts cut out of the middle. */
+  cuts?: Range[]
+  selectedCut?: number | null
+  onSelectCut?: (i: number | null) => void
+  onCut?: (i: number, a: number, b: number) => void
 }
 
 const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, ref) {
@@ -173,6 +192,19 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
     if (d.kind === 'trim') {
       if (d.which === 'start') p.onTrim(Math.min(p.trim.end - MIN_LEN * 2, Math.max(0, snap(d.t0 + dt))), p.trim.end, 'start')
       else p.onTrim(p.trim.start, Math.max(p.trim.start + MIN_LEN * 2, Math.min(duration, snap(d.t0 + dt))), 'end')
+    } else if (d.kind === 'item') {
+      const row = p.rows?.find((r) => r.key === d.row)
+      if (!row) return
+      let s0 = Math.min(duration - Math.min(d.len, 0.05), Math.max(0, d.s0 + dt))
+      const sn = snap(s0, d.id)
+      if (sn !== s0) s0 = sn
+      row.onMove(d.id, Math.max(0, s0))
+    } else if (d.kind === 'cut') {
+      const c = p.cuts?.[d.i]
+      if (!c) return
+      const v = snap(d.t0 + dt)
+      if (d.which === 'start') p.onCut?.(d.i, Math.max(0, Math.min(c[1] - 0.1, v)), c[1])
+      else p.onCut?.(d.i, c[0], Math.min(duration, Math.max(c[0] + 0.1, v)))
     } else if (d.kind === 'move') {
       const len = d.e0 - d.s0
       let s = Math.min(duration - len, Math.max(0, d.s0 + dt))
@@ -201,8 +233,10 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
   }
 
   const nLanes = Math.max(1, lanes.count)
-  const lanesH = Math.min(nLanes, 3.5) * LANE_H
+  const rows = (p.rows ?? []).filter((r) => r.items.length)
+  const lanesH = (p.overlays.length || !rows.length ? Math.min(nLanes, 3.5) * LANE_H : 0)
   const peopleShown = p.people.slice(0, 4)
+  const rowsTop = STRIP_H + 6 + peopleShown.length * 4 + lanesH + (lanesH ? 2 : 0)
 
   return (
     <div className={`relative select-none ${p.disabled ? 'opacity-40 pointer-events-none' : ''}`}>
@@ -220,7 +254,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
         className="overflow-x-auto overflow-y-hidden no-scrollbar"
         style={{ touchAction: 'pan-x', overscrollBehaviorX: 'contain' }}
       >
-        <div className="relative" style={{ width, height: STRIP_H + 8 + peopleShown.length * 4 + lanesH + 4 }}>
+        <div className="relative" style={{ width, height: rowsTop + rows.length * LANE_H + 4 }}>
           {/* The clip */}
           <div className="absolute top-0 rounded-md overflow-hidden flex bg-white/[0.06]" style={{ left: x(0), width: duration * pps, height: STRIP_H }}>
             {p.frames.map((u, i) => (
@@ -252,6 +286,43 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
               ))}
             </>
           )}
+          {/* Parts cut out of the middle */}
+          {(p.cuts ?? []).map(([a, b], i) => {
+            const on = p.selectedCut === i
+            return (
+              <div key={`cut${i}`}>
+                <div
+                  data-tl-grab
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (!dragged.current) p.onSelectCut?.(on ? null : i)
+                  }}
+                  aria-label="Part cut out"
+                  className={`absolute top-0 flex items-center justify-center ${on ? 'ring-2 ring-danger' : ''}`}
+                  style={{ left: x(a), width: Math.max(4, (b - a) * pps), height: STRIP_H, background: 'repeating-linear-gradient(135deg, rgba(0,0,0,0.78) 0 6px, rgba(255,80,80,0.45) 6px 9px)', touchAction: 'pan-x' }}
+                >
+                  <span className="text-[13px] font-bold text-white/90 drop-shadow">✕</span>
+                </div>
+                {on &&
+                  (['start', 'end'] as const).map((which) => (
+                    <div
+                      key={which}
+                      data-tl-grab
+                      role="slider"
+                      aria-label={which === 'start' ? 'Start of the part cut out' : 'End of the part cut out'}
+                      onPointerDown={(e) => begin(e, { kind: 'cut', i, which, x0: e.clientX, t0: which === 'start' ? a : b, moved: false })}
+                      onPointerMove={onMove}
+                      onPointerUp={onUp}
+                      onPointerCancel={onUp}
+                      className="absolute top-0 bg-danger flex items-center justify-center rounded-sm"
+                      style={{ left: which === 'start' ? x(a) - 10 : x(b), width: 10, height: STRIP_H, touchAction: 'none' }}
+                    >
+                      <span className="w-[2px] h-3 rounded-full bg-white/80" />
+                    </div>
+                  ))}
+              </div>
+            )
+          })}
           {/* Where each person is on screen */}
           {peopleShown.map((pe, i) => (
             <div key={pe.id} className="absolute h-[2px]" style={{ top: STRIP_H + 4 + i * 4, left: x(0), width: duration * pps }}>
@@ -314,13 +385,39 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                   </div>
                 )
               })}
-              {!p.overlays.length && (
+              {!p.overlays.length && !rows.length && (
                 <div className="absolute rounded-md border border-dashed border-white/15 text-white/35 text-[10.5px] flex items-center px-2" style={{ top: 2, height: LANE_H - 4, left: x(0), width: Math.max(40, duration * pps) }}>
-                  Text and stickers show here
+                  Text, stickers, comments and sounds show here
                 </div>
               )}
             </div>
           </div>
+          {/* Sounds, comments */}
+          {rows.map((r, ri) => (
+            <div key={r.key} className="absolute inset-x-0" style={{ top: rowsTop + ri * LANE_H, height: LANE_H }}>
+              {r.items.map((it) => {
+                const on = it.id === r.selected
+                return (
+                  <div
+                    key={it.id}
+                    data-tl-grab={on ? '' : undefined}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      if (!dragged.current) r.onSelect(on ? null : it.id)
+                    }}
+                    onPointerDown={on ? (e) => begin(e, { kind: 'item', row: r.key, id: it.id, x0: e.clientX, s0: it.start, len: it.end - it.start, moved: false }) : undefined}
+                    onPointerMove={on ? onMove : undefined}
+                    onPointerUp={on ? onUp : undefined}
+                    onPointerCancel={on ? onUp : undefined}
+                    className={`absolute rounded-md flex items-center overflow-hidden text-[10.5px] font-semibold whitespace-nowrap px-1.5 ${it.className} ${on ? 'ring-2 ring-white z-10' : ''}`}
+                    style={{ top: 2, height: LANE_H - 4, left: x(it.start), width: Math.max(8, (it.end - it.start) * pps), touchAction: on ? 'none' : 'pan-x' }}
+                  >
+                    <span className="truncate">{it.label}</span>
+                  </div>
+                )
+              })}
+            </div>
+          ))}
         </div>
       </div>
       {/* The playhead */}

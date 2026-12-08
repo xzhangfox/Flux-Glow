@@ -14,6 +14,12 @@ import { useHistory } from '../lib/history'
 import { ART, hitSticker } from '../lib/stickers'
 import Timeline, { type TimelineHandle } from './video/Timeline'
 import OverlayPanel from './video/OverlayPanel'
+import DanmakuPanel, { type DanmakuStyle } from './video/DanmakuPanel'
+import { OriginalSoundPanel, SoundClipPanel, SoundLibraryPanel } from './video/SoundPanels'
+import { cutAt, cutBefore, cutBetween, tidy, type Range } from '../lib/video/cuts'
+import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
+import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type SoundClip, type SoundSource } from '../lib/video/sounds'
+import { PreviewAudio } from '../lib/video/previewAudio'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
 import { EFFECTS, EFFECT_THUMBS, effectsChanged, findEffect, onEffectReady, prepareEffect } from '../lib/effects'
@@ -33,6 +39,7 @@ import { BEAUTY_KEYS, SHAPE_KEYS, beautyItems, changedFrom, shapeItems } from '.
 import {
   IconCheck,
   IconClose,
+  IconComment,
   IconCompare,
   IconEars,
   IconError,
@@ -40,17 +47,21 @@ import {
   IconFaceOutline,
   IconInfo,
   IconMerge,
+  IconMusic,
   IconPalette,
   IconPause,
   IconPeople,
   IconPlay,
   IconRedo,
   IconRefresh,
+  IconScissors,
   IconSparkle,
   IconSpinner,
   IconSticker,
   IconText,
   IconUndo,
+  IconVolume,
+  IconVolumeOff,
   IconWand,
 } from './icons'
 
@@ -74,7 +85,9 @@ const colorOf = (id: number) => PERSON_COLORS[(id - 1) % PERSON_COLORS.length]
 const STRIP_FRAMES = 24
 
 type Phase = 'preparing' | 'analyzing' | 'ready' | 'error'
-type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay'
+type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut'
+/** Panels about the clip's timeline, not the people in it. */
+const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut'])
 type Target = 'all' | number
 
 function fmt(s: number) {
@@ -220,6 +233,17 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const [overlays, setOverlays] = useState<Overlay[]>([])
   const [selOv, setSelOv] = useState<number | null>(null)
   const [frames, setFrames] = useState<(string | undefined)[]>([])
+  // Parts cut out of the middle; bullet comments; sound effects and the
+  // clip's own volume.
+  const [cuts, setCuts] = useState<Range[]>([])
+  const [selCut, setSelCut] = useState<number | null>(null)
+  const [danmaku, setDanmaku] = useState<Danmaku[]>([])
+  const [selDm, setSelDm] = useState<number | null>(null)
+  const [dmStyle, setDmStyle] = useState<DanmakuStyle>({ mode: 'scroll', color: '#ffffff', size: 'normal' })
+  const [sounds, setSounds] = useState<SoundClip[]>([])
+  const [selSound, setSelSound] = useState<number | null>(null)
+  const [volume, setVolume] = useState(1)
+  const audioRef = useRef<PreviewAudio | null>(null)
   const timelineRef = useRef<TimelineHandle>(null)
   // A draft of this clip saved earlier: put back once it's analysed.
   const draftRef = useRef<DraftEdits | null>(null)
@@ -253,8 +277,9 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const previewRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
-  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv })
-  state.current = { all, per, off, showBefore, overlays, trim, selOv }
+  const placed = useMemo<Placed[]>(() => layoutDanmaku(danmaku, aspect), [danmaku, aspect])
+  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku })
+  state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku }
 
   const previewBox = useElementSize(previewRef)
   const bottomBox = useElementSize(bottomRef)
@@ -368,6 +393,12 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
           setPer(Object.fromEntries(an.people.map((p) => [p.id, d.per[p.id] ?? { ...d.all }])))
           setOff(Object.fromEntries(Object.entries(d.off).filter(([id]) => ids.has(Number(id)))))
           setTrim(d.trim)
+          setCuts(d.cuts ?? [])
+          setDanmaku(d.danmaku ?? [])
+          reserveDanmakuIds((d.danmaku ?? []).map((x) => x.id))
+          setSounds(d.sounds ?? [])
+          reserveSoundIds((d.sounds ?? []).map((x) => x.id))
+          setVolume(d.volume ?? 1)
           const ov = await loadOverlays(d.overlays)
           if (ac.signal.aborted) return
           setOverlays(ov)
@@ -484,6 +515,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
       }
       const oc = out.getContext('2d')!
       oc.drawImage(result, 0, 0)
+      if (!s.showBefore && s.placed.length) drawDanmaku(oc, s.placed, time, w, h, analysisRef.current?.boxesAt(time).map((b) => b.box) ?? [])
       if (!s.showBefore && s.overlays.length) drawOverlays(oc, s.overlays, time, w, h, v.paused ? s.selOv : null)
       if (v.paused) updateTags(time)
     },
@@ -512,6 +544,16 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     return () => { cancelled = true }
   }, [previewEffects, phase, renderNow])
 
+  // Sound effects while it plays (from `t`, source seconds).
+  const startSounds = (t: number) => {
+    const v = videoRef.current
+    if (!v) return
+    audioRef.current ??= new PreviewAudio(v)
+    const cs = state.current.cuts
+    void audioRef.current.start(state.current.sounds, t, (x) => cutBefore(cs, x))
+  }
+  useEffect(() => () => audioRef.current?.dispose(), [])
+
   // Playback: retouch each frame as the video presents it.
   useEffect(() => {
     const v = videoRef.current
@@ -530,12 +572,19 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         v.currentTime = end
         return
       }
-      renderNow(t)
-      timelineRef.current?.follow(t)
-      const n = performance.now()
-      if (n - lastUi > 120) {
-        lastUi = n
-        setTime(v.currentTime)
+      // (a part cut out: on past it)
+      const c = cutAt(state.current.cuts, t)
+      if (c) {
+        v.currentTime = Math.min(c[1], end)
+        startSounds(Math.min(c[1], end))
+      } else {
+        renderNow(t)
+        timelineRef.current?.follow(t)
+        const n = performance.now()
+        if (n - lastUi > 120) {
+          lastUi = n
+          setTime(v.currentTime)
+        }
       }
       handle = rvfc ? v.requestVideoFrameCallback(tick) : requestAnimationFrame((x) => tick(x))
     }
@@ -552,7 +601,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     if (playing) return
     const t = setTimeout(() => renderNow(), 16)
     return () => clearTimeout(t)
-  }, [all, per, off, showBefore, overlays, selOv, playing, phase, renderNow])
+  }, [all, per, off, showBefore, overlays, selOv, placed, playing, phase, renderNow])
 
   const togglePlay = () => {
     const v = videoRef.current
@@ -561,6 +610,9 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
       setTags([])
       const { start, end } = state.current.trim
       if (v.ended || v.currentTime < start - 0.01 || v.currentTime >= (end ?? v.duration) - 0.05) v.currentTime = start
+      // (sound is set up within the tap: an iPhone only starts it then)
+      audioRef.current ??= new PreviewAudio(v)
+      audioRef.current.setVolume(state.current.volume)
       v.play().catch(() => {})
     } else v.pause()
   }
@@ -666,7 +718,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const customised = (id: number) => !!per[id] && !sameParams(per[id], all)
 
   // ---- Undo, and the draft kept on this device ----
-  const histValue = useMemo(() => ({ all, per, off, overlays, trim }), [all, per, off, overlays, trim])
+  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume])
   const applyHist = useCallback((v: typeof histValue) => {
     dirty.current = true
     setAll(v.all)
@@ -674,7 +726,13 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     setOff(v.off)
     setOverlays(v.overlays)
     setTrim(v.trim)
+    setCuts(v.cuts)
+    setDanmaku(v.danmaku)
+    setSounds(v.sounds)
+    setVolume(v.volume)
+    audioRef.current?.setVolume(v.volume)
     setSelOv((id) => (id !== null && v.overlays.some((o) => o.id === id) ? id : null))
+    setSelCut(null)
   }, [])
   const history = useHistory(histValue, applyHist)
   // (once analysed: nothing before it to go back to)
@@ -709,10 +767,12 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         c.getContext('2d')!.drawImage(d, 0, 0, c.width, c.height)
         thumbRef.current = c.toDataURL('image/jpeg', 0.7)
       }
-      void saveDraft(source, { all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam }, thumbRef.current)
+      void saveDraft(source, draftEdits(), thumbRef.current)
     }, 800)
     return () => clearTimeout(t)
-  }, [histValue, phase, source, fixedCam, all, per, off, overlays, trim])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [histValue, phase, source, fixedCam])
+  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume })
 
   // ---- Scrubbing and the cut ----
   const end = trim.end ?? duration
@@ -819,6 +879,88 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     if (panel !== 'overlay') setSelOv(null)
   }, [panel])
   const onVideo = overlays.filter((o) => poseAt(o, time))
+  useEffect(() => {
+    if (panel !== 'sound') setSelSound(null)
+    if (panel !== 'comments') setSelDm(null)
+    if (panel !== 'cut') setSelCut(null)
+  }, [panel])
+
+  // ---- Parts cut out ----
+  const addCut = () => {
+    const a = Math.max(trim.start, Math.min(time, end - 0.3))
+    const b = Math.min(end, a + Math.min(2, Math.max(0.3, (end - trim.start) * 0.15)))
+    const next = tidy([...cuts, [a, b]], trim.start, end)
+    dirty.current = true
+    setCuts(next)
+    setSelCut(next.findIndex(([x, y]) => a >= x && a < y))
+    setPanel('cut')
+    videoRef.current?.pause()
+  }
+  const changeCut = (i: number, a: number, b: number) => {
+    dirty.current = true
+    setCuts((l) => l.map((c, j) => (j === i ? ([a, b] as Range) : c)))
+    seek(Math.abs(a - (cuts[i]?.[0] ?? a)) > 1e-4 ? a : b)
+  }
+  const restoreCut = (i: number) => {
+    dirty.current = true
+    setCuts((l) => l.filter((_, j) => j !== i))
+    setSelCut(null)
+    setPanel(null)
+  }
+  // (overlapping after a drag: merged once it's let go)
+  const settleCuts = () => setCuts((l) => {
+    const t = tidy(l, trim.start, end)
+    return t.length === l.length && t.every((c, i) => c[0] === l[i][0] && c[1] === l[i][1]) ? l : t
+  })
+
+  // ---- Comments ----
+  const addComments = (lines: string[]) => {
+    const start = Math.max(trim.start, Math.min(time, end - 0.5))
+    const times = spreadTimes(lines.length, start, 1)
+    const list = lines.map((text, i) => ({ id: newDanmakuId(), text, start: Math.min(times[i], Math.max(start, end - 0.3)), ...dmStyle }))
+    dirty.current = true
+    setDanmaku((l) => [...l, ...list])
+    renderSoon()
+  }
+  const updateComment = (id: number, patch: Partial<Danmaku>) => {
+    dirty.current = true
+    setDanmaku((l) => l.map((d) => (d.id === id ? { ...d, ...patch } : d)))
+  }
+  const selComment = danmaku.find((d) => d.id === selDm) ?? null
+
+  // ---- Sounds ----
+  const addSound = async (src: SoundSource) => {
+    let buf: AudioBuffer
+    try {
+      buf = await soundBuffer(src)
+    } catch {
+      showToast("Couldn't read that sound")
+      return
+    }
+    const c: SoundClip = { id: newSoundId(), src, start: Math.max(trim.start, Math.min(time, end - 0.1)), length: buf.duration, volume: 1 }
+    dirty.current = true
+    setSounds((l) => [...l, c])
+    setSelSound(c.id)
+    setPanel('sound')
+  }
+  const updateSound = (id: number, patch: Partial<SoundClip>) => {
+    dirty.current = true
+    setSounds((l) => l.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+  }
+  const selSoundClip = sounds.find((c) => c.id === selSound) ?? null
+  const changeVolume = (v: number) => {
+    dirty.current = true
+    setVolume(v)
+    audioRef.current ??= videoRef.current ? new PreviewAudio(videoRef.current) : null
+    audioRef.current?.setVolume(v)
+  }
+  // (sound effects changed while playing: heard as they are now)
+  useEffect(() => {
+    const v = videoRef.current
+    if (v && !v.paused) startSounds(v.currentTime)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sounds])
+  const renderSoon = () => setTimeout(() => videoRef.current?.paused && renderNow(), 30)
 
   // ---- Export ----
   // The last export stays on disk (a long one is gigabytes) until the next
@@ -830,7 +972,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     freeSpace().then(setSpace, () => setSpace(null))
   }
   // (what the cut keeps)
-  const cutInfo = srcInfo ? { ...srcInfo, duration: Math.max(0.05, (trim.end ?? srcInfo.duration) - trim.start) } : null
+  const cutInfo = srcInfo ? { ...srcInfo, duration: Math.max(0.05, (trim.end ?? srcInfo.duration) - trim.start - cutBetween(cuts, trim.start, trim.end ?? srcInfo.duration)) } : null
   const plan = cutInfo ? planExport(cutInfo, { size: outSize, fps: outFps, bitrate: outRate }) : null
 
   const startExport = async () => {
@@ -848,6 +990,15 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     exportAbort.current = ac
     setExporting({ progress: 0, started: performance.now() })
     const snapshot = { ...state.current }
+    // The sounds, ready to mix in.
+    const soundBufs: { clip: SoundClip; buf: AudioBuffer }[] = []
+    for (const clip of snapshot.sounds) {
+      try {
+        soundBufs.push({ clip, buf: await soundBuffer(clip.src) })
+      } catch {
+        // (a sound that can't be read is left out)
+      }
+    }
     const release = holdScreenOn()
     await removeTemp(lastExport.current)
     lastExport.current = null
@@ -859,7 +1010,13 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         shown = now
         setExporting((e) => (e ? { ...e, progress: p } : e))
       }
-      const res = await exportVideo(source, an, (id) => paramsFor(id, snapshot), snapshot.all, { size: outSize, fps: outFps, bitrate: outRate, quality }, onProgress, ac.signal, { trim: snapshot.trim, overlays: snapshot.overlays })
+      const res = await exportVideo(source, an, (id) => paramsFor(id, snapshot), snapshot.all, { size: outSize, fps: outFps, bitrate: outRate, quality }, onProgress, ac.signal, {
+        trim: snapshot.trim,
+        overlays: snapshot.overlays,
+        cuts: snapshot.cuts,
+        danmaku: snapshot.placed,
+        audio: { volume: snapshot.volume, sounds: soundBufs, cuts: snapshot.cuts },
+      })
       lastExport.current = res.blob
       if (res.frames.written !== null && res.frames.written !== res.frames.expected) console.warn(`Export: ${res.frames.expected} frames sent, ${res.frames.written} in the file`)
       setExported(res)
@@ -877,7 +1034,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   // (the edits are kept on this device: saved now, in case the last change
   // hasn't been yet)
   const leave = () => {
-    if (dirty.current && source && phase === 'ready') void saveDraft(source, { all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam }, thumbRef.current)
+    if (dirty.current && source && phase === 'ready') void saveDraft(source, draftEdits(), thumbRef.current)
     onClose()
   }
 
@@ -923,8 +1080,12 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
             setTime(e.currentTarget.currentTime)
             renderNow()
           }}
-          onPlay={() => setPlaying(true)}
+          onPlay={(e) => {
+            setPlaying(true)
+            startSounds(e.currentTarget.currentTime)
+          }}
           onPause={(e) => {
+            audioRef.current?.stop()
             setPlaying(false)
             setTime(e.currentTarget.currentTime)
             renderNow()
@@ -1117,6 +1278,74 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
               dirty.current = true
               setOverlays([])
             }} />}
+            {panel === 'comments' && (
+              <DanmakuPanel
+                key={selDm ?? 'new'}
+                count={danmaku.length}
+                selected={selComment}
+                style={dmStyle}
+                onStyle={(st) => setDmStyle((x) => ({ ...x, ...st }))}
+                onAdd={addComments}
+                onChange={(patch) => selComment && updateComment(selComment.id, patch)}
+                onDelete={() => {
+                  dirty.current = true
+                  setDanmaku((l) => l.filter((d) => d.id !== selDm))
+                  setSelDm(null)
+                }}
+                onClearAll={() => {
+                  dirty.current = true
+                  setDanmaku([])
+                }}
+                onDone={() => setSelDm(null)}
+              />
+            )}
+            {panel === 'sounds' && (
+              <SoundLibraryPanel
+                count={sounds.length}
+                onAdd={(src) => void addSound(src)}
+                onClearAll={() => {
+                  dirty.current = true
+                  setSounds([])
+                }}
+              />
+            )}
+            {panel === 'sound' && selSoundClip && (
+              <SoundClipPanel
+                clip={selSoundClip}
+                onVolume={(v) => updateSound(selSoundClip.id, { volume: v })}
+                onDuplicate={() => {
+                  const c = { ...selSoundClip, id: newSoundId(), start: Math.min(selSoundClip.start + selSoundClip.length, Math.max(0, end - 0.1)) }
+                  dirty.current = true
+                  setSounds((l) => [...l, c])
+                  setSelSound(c.id)
+                }}
+                onDelete={() => {
+                  dirty.current = true
+                  setSounds((l) => l.filter((c) => c.id !== selSoundClip.id))
+                  setPanel(null)
+                }}
+                onDone={() => setPanel(null)}
+              />
+            )}
+            {panel === 'audio' && <OriginalSoundPanel volume={volume} onVolume={changeVolume} />}
+            {panel === 'cut' && selCut !== null && cuts[selCut] && (
+              <div>
+                <div className="flex items-center justify-between h-7 mb-2">
+                  <span className="text-[13px] font-semibold text-white">
+                    Cut out <span className="text-white/45 font-medium">· {(cuts[selCut][1] - cuts[selCut][0]).toFixed(1)} s</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={() => restoreCut(selCut)} className="h-7 px-3 rounded-full bg-white/[0.08] text-[11px] font-semibold text-white/85">
+                      Put back
+                    </button>
+                    <button onClick={() => setPanel(null)} aria-label="Done" className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
+                      <IconClose className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-white/55 pb-1">Drag the red handles on the timeline to choose the part to leave out. The video plays on without it.</p>
+              </div>
+            )}
             {panel === 'overlay' && sel && (
               <OverlayPanel
                 key={sel.id}
@@ -1128,7 +1357,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
                 onDone={() => setPanel(null)}
               />
             )}
-            {panel !== 'filter' && panel !== 'text' && panel !== 'stickers' && panel !== 'overlay' && (
+            {panel !== 'filter' && !CLIP_PANELS.has(panel) && (
               <div className="flex items-center gap-1.5 mb-1.5 text-[11px] text-white/60">
                 {target === 'all' ? <IconPeople className="w-3.5 h-3.5" /> : <span className="w-2.5 h-2.5 rounded-full" style={{ background: colorOf(target) }} />}
                 Editing <span className="text-white font-semibold">{targetName}</span>
@@ -1234,15 +1463,21 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
 
         <div ref={bottomRef} className="bg-black/60 backdrop-blur-2xl border-t border-white/10 px-3 pt-2.5" style={{ paddingBottom: 'max(0.7rem, env(safe-area-inset-bottom))' }}>
           {/* Play, time, undo; the timeline */}
-          <div className="flex items-center gap-2 mb-1.5">
+          <div className="relative flex items-center gap-2 mb-1.5 h-9">
             <span className="text-[10.5px] text-white/65 tabular-nums flex-1">
               {fmt(time)} <span className="text-white/35">/ {fmt(duration)}</span>
               {(trim.start > 0 || trim.end !== null) && <span className="text-primary/90"> · cut {fmt(end - trim.start)}</span>}
             </span>
-            <button aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={togglePlay} className="w-9 h-9 rounded-full bg-white/10 text-white flex items-center justify-center disabled:opacity-40">
+            <button aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={togglePlay} className="absolute left-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-white/10 text-white flex items-center justify-center disabled:opacity-40">
               {playing ? <IconPause className="w-[18px] h-[18px]" /> : <IconPlay className="w-[18px] h-[18px] ml-0.5" />}
             </button>
-            <div className="flex-1 flex justify-end gap-1.5">
+            <div className="flex justify-end gap-1.5">
+              <button aria-label="Cut out a part" title="Cut out a part" disabled={!ready} onClick={addCut} data-panel-toggle="" className={`w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30 ${panel === 'cut' ? 'bg-primary text-black' : 'bg-white/[0.07] text-white'}`}>
+                <IconScissors className="w-4 h-4" />
+              </button>
+              <button aria-label="Original sound" disabled={!ready} onClick={() => setPanel((p) => (p === 'audio' ? null : 'audio'))} data-panel-toggle="" className={`w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30 ${panel === 'audio' ? 'bg-primary text-black' : 'bg-white/[0.07] text-white'}`}>
+                {volume === 0 ? <IconVolumeOff className="w-4 h-4" /> : <IconVolume className="w-4 h-4" />}
+              </button>
               <button aria-label="Undo" disabled={!ready || !history.canUndo} onClick={history.undo} className="w-8 h-8 rounded-full bg-white/[0.07] text-white flex items-center justify-center disabled:opacity-30">
                 <IconUndo className="w-4 h-4" />
               </button>
@@ -1267,6 +1502,36 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
               onTrim={setCut}
               onSelect={pickOverlay}
               onOverlay={updateOverlay}
+              cuts={cuts}
+              selectedCut={selCut}
+              onSelectCut={(i) => {
+                setSelCut(i)
+                setPanel(i === null ? null : 'cut')
+              }}
+              onCut={changeCut}
+              onDragEnd={settleCuts}
+              rows={[
+                {
+                  key: 'comments',
+                  items: placed.map((p) => ({ id: p.d.id, start: p.d.start, end: p.d.start + p.life, label: p.d.text, className: 'bg-white/20 text-white opacity-80' })),
+                  selected: selDm,
+                  onSelect: (id) => {
+                    setSelDm(id)
+                    setPanel(id === null ? null : 'comments')
+                  },
+                  onMove: (id, start) => updateComment(id, { start }),
+                },
+                {
+                  key: 'sounds',
+                  items: sounds.map((c) => ({ id: c.id, start: c.start, end: c.start + c.length, label: `♪ ${soundLabel(c.src)}`, className: 'bg-[#2fbf71]/85 text-black' })),
+                  selected: selSound,
+                  onSelect: (id) => {
+                    setSelSound(id)
+                    setPanel(id === null ? null : 'sound')
+                  },
+                  onMove: (id, start) => updateSound(id, { start }),
+                },
+              ]}
             />
           </div>
 
@@ -1353,6 +1618,8 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
           <div className="flex items-center justify-between gap-0.5 mt-2 overflow-x-auto no-scrollbar -mx-1 px-1">
             <TrayButton icon={IconText} label="Text" active={panel === 'text'} dot={overlays.some((o) => o.src.type === 'text')} onClick={() => setPanel((v) => (v === 'text' ? null : 'text'))} />
             <TrayButton icon={IconSticker} label="Stickers" active={panel === 'stickers'} dot={overlays.some((o) => o.src.type !== 'text')} onClick={() => setPanel((v) => (v === 'stickers' ? null : 'stickers'))} />
+            <TrayButton icon={IconComment} label="Comments" active={panel === 'comments'} dot={danmaku.length > 0} onClick={() => setPanel((v) => (v === 'comments' ? null : 'comments'))} />
+            <TrayButton icon={IconMusic} label="Sounds" active={panel === 'sounds' || panel === 'sound'} dot={sounds.length > 0} onClick={() => setPanel((v) => (v === 'sounds' ? null : 'sounds'))} />
             <TrayButton icon={IconWand} label="Looks" active={panel === 'looks'} dot={!!look.id} onClick={() => setPanel((v) => (v === 'looks' ? null : 'looks'))} />
             <TrayButton icon={IconSparkle} label="Beauty" active={panel === 'beauty'} dot={changedFrom(current, BEAUTY_KEYS)} onClick={() => setPanel((v) => (v === 'beauty' ? null : 'beauty'))} />
             <TrayButton icon={IconFaceOutline} label="Shape" active={panel === 'shape'} dot={changedFrom(current, SHAPE_KEYS)} onClick={() => setPanel((v) => (v === 'shape' ? null : 'shape'))} />
