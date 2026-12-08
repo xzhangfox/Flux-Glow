@@ -125,18 +125,35 @@ export function processFaces(base: HTMLCanvasElement, faces: FaceEdit[], frame: 
   return r.value
 }
 
+/** How long the live retouch works before letting the page in (ms). */
+const SLICE_MS = 12
+
 /** processFrame for the live camera, with `pause` awaited between its
- *  stages (tone, reshape, effects, filter): each is a task of its own, so
+ *  stages (tone, reshape, effects, filter) once they've run SLICE_MS, so
  *  a tap or a slider move waiting to be handled doesn't wait for the
  *  whole frame. Every stage makes its own output, so whatever runs in
  *  between can't disturb it. `t`: the frame's moment (s), for a frame
  *  rendered after it was taken (a Live Photo's). */
-export async function processFrameInSteps(base: HTMLCanvasElement, landmarks: NormalizedLandmark[] | null, params: EditParams, pause: () => Promise<void>, t?: number): Promise<HTMLCanvasElement> {
+export async function processFrameInSteps(base: HTMLCanvasElement, landmarks: NormalizedLandmark[] | null, params: EditParams, pause: () => Promise<void>, t?: number, stageMs?: number[]): Promise<HTMLCanvasElement> {
   const steps = faceSteps(base, landmarks ? [{ landmarks, params }] : [], params, false, t)
+  // (`stageMs`: each stage's time, for the live camera's perf readout —
+  // skin, shape, effect, filter)
+  // A pause only once the work since the last one is long enough to hold
+  // up a tap: each pause waits its turn behind whatever else the page has
+  // queued (on an iPhone, often a whole paint), and pausing after every
+  // stage made a 10 ms frame take 50.
+  let slice = performance.now()
+  let t0 = slice
   let r = steps.next()
+  stageMs?.push(performance.now() - t0)
   while (!r.done) {
-    await pause()
+    if (performance.now() - slice > SLICE_MS) {
+      await pause()
+      slice = performance.now()
+    }
+    t0 = performance.now()
     r = steps.next()
+    stageMs?.push(performance.now() - t0)
   }
   return r.value
 }
