@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode, type RefObject, type SVGProps } from 'react'
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision'
-import { detectFaceLandmarks, LiveFaceTracker } from '../lib/faceLandmarker'
+import { detectFaceLandmarks, LiveFaceTracker, trackerKind } from '../lib/faceLandmarker'
 import { processFrame, processFrameInSteps, DEFAULT_PARAMS, faceFocus, type EditParams, type NumericParam } from '../lib/pipeline'
 import { renderFilterThumbnails } from '../lib/filters'
 import { ASPECT_MODES, aspectRatioFor, cropRectFor, drawFrame, remapLandmarks, type AspectMode } from '../lib/frame'
 import { STILL_MAX, cameraConstraints, previewCopy, settlePhotoMode, switchCamera } from '../lib/camera'
 import { nextTask } from '../lib/schedule'
-import { LiveSize, landmarksAt, type Tracked } from '../lib/liveTrack'
+import { faceAt, LiveSize, landmarksAt, type Tracked } from '../lib/liveTrack'
+import { LivePerf } from '../lib/livePerf'
+import PerfReadout from './PerfReadout'
 import { LiveRecorder, canRecordLive, loadLivePhoto, motionPhoto, renderLive, saveLivePhoto, type LiveClip, type LiveTake } from '../lib/livePhoto'
 import BgProtectToggle from './BgProtectToggle'
 import { loadBgProtect, saveBgProtect } from '../lib/bgProtect'
@@ -477,76 +479,150 @@ export default function Editor({
       await tracker.ready()
       if (gen !== liveGenRef.current) return
 
-      // Every frame the camera gives is drawn, retouched and shown, at the
-      // camera's own rate (requestVideoFrameCallback); the tracker, in a
-      // worker of its own where it has one, takes the newest frame each
-      // time it's free. A frame is retouched with the newest face found,
-      // carried on by the face's motion to the frame's moment (liveTrack.ts)
-      // — so a phone whose tracker manages half the camera's rate still
-      // shows every frame, not every other one. The retouch runs in tasks
-      // of its own, broken up between stages, so taps and slider moves are
-      // handled — and painted — in between; and at a size the phone keeps up
-      // with at the camera's rate.
+      // The tracker, in a worker of its own where it has one, takes the
+      // newest frame each time it's free; the retouch runs in tasks of its
+      // own, broken up between stages, so taps and slider moves are handled
+      // — and painted — in between, at a size the phone keeps up with.
       liveTrackRef.current = { newest: null, before: null }
       liveRecRef.current = livePhotoRef.current && typeof VideoEncoder !== 'undefined' ? new LiveRecorder() : null
       const size = new LiveSize()
+      const perf = new LivePerf()
+      ;(window as unknown as { __livePerf?: LivePerf }).__livePerf = perf
+      perf.tracker = trackerKind()
       const viewCrop = () =>
         // (hardware zoom already zoomed the sensor output — cropping again on
         // top of it would double-zoom)
         cropRectFor(video.videoWidth, video.videoHeight, aspectRatioFor(aspectRef.current), cropZoom(zoomRef.current, zoomRangeRef.current))
+      // Each camera frame is drawn as it comes, and waits for its face: the
+      // tracker's landmarks for that very frame — or, for a frame taken
+      // between two the tracker read, the face moved between the two. So an
+      // effect sits where the face was in the frame it's drawn on, however
+      // long the tracker takes (carrying an older face on to a newer frame,
+      // as before, left heads trailing a face that moved). Frames are
+      // retouched in order, as fast as the phone manages, and shown at an
+      // even delay after they were taken, so the preview keeps the camera's
+      // rhythm a moment behind it.
+      type Shot = { base: HTMLCanvasElement; at: number; crop: ReturnType<typeof viewCrop>; mirror: boolean }
+      type Done = { at: number; base: HTMLCanvasElement; landmarks: NormalizedLandmark[] | null; result: HTMLCanvasElement }
+      let shots: Shot[] = []
+      let done: Done[] = []
+      const history: Tracked[] = []
+      let delay = 0
+      let lastRetouched = -Infinity
+
       let tracking = false
-      const trackNewest = () => {
+      const trackNewest = (at: number) => {
         if (tracking) return
         tracking = true
-        const at = performance.now()
         const crop = viewCrop()
+        // (the picture is taken now, synchronously: this frame's)
         tracker
           .detect(video, at, { x: crop.x0, y: crop.y0, w: crop.fw, h: crop.fh })
           .then(
             (lm) => {
-              if (gen === liveGenRef.current) liveTrackRef.current = { newest: { lm, at }, before: liveTrackRef.current.newest }
+              if (gen !== liveGenRef.current) return
+              perf.track.tick()
+              perf.tracker = trackerKind()
+              perf.trackMs.add(performance.now() - at)
+              liveTrackRef.current = { newest: { lm, at }, before: liveTrackRef.current.newest }
+              history.push({ lm, at })
+              if (history.length > 8) history.shift()
             },
             () => {},
           )
-          .finally(() => (tracking = false))
+          .finally(() => {
+            tracking = false
+            pump()
+          })
       }
 
       let retouching = false
       let interval = LIVE_FRAME_INTERVAL_MS
-      const retouch = () => {
+      const retouch = (shot: Shot) => {
         retouching = true
+        lastRetouched = shot.at
         const t0 = performance.now()
         void (async () => {
           try {
-            await nextTask()
-            if (gen !== liveGenRef.current) return
-            const mirror = facingModeRef.current === 'user'
-            const crop = viewCrop()
-            const { newest, before } = liveTrackRef.current
-            const at = performance.now()
-            const base = drawFrame(video, size.size, crop, mirror)
-            const landmarks = remapLandmarks(landmarksAt(newest, before, at), crop, mirror)
+            const { base, at, crop, mirror } = shot
+            const landmarks = remapLandmarks(faceAt(history, at), crop, mirror)
+            const read = history.filter((h) => h.at <= at).pop()
+            if (read) perf.faceLagMs.add(at - read.at)
             // (the frame as it came, for a Live Photo: its clip gets the
             // photo's edit — not while a video's being recorded, that's its
             // own clip)
             if (!recRef.current) liveRecRef.current?.push(base, at, landmarks)
             // (after a Live Photo's shutter: the moments after it, for its clip only)
             if (afterShutterRef.current) return
-            const result = await processFrameInSteps(base, landmarks, paramsRef.current, nextTask)
+            const t1 = performance.now()
+            const stages: number[] = []
+            const result = await processFrameInSteps(base, landmarks, paramsRef.current, nextTask, undefined, stages)
             if (gen !== liveGenRef.current) return
-            baseRef.current = base
-            landmarksRef.current = landmarks
-            resultRef.current = result
-            setStatus(landmarks ? 'ready' : 'no-face')
-            render()
-            size.note(performance.now() - t0, interval)
+            const now = performance.now()
+            perf.stages(stages, t1 - t0)
+            perf.retouchMs.add(now - t0)
+            perf.working = size.size
+            size.note(now - t0, interval)
+            done.push({ at, base, landmarks, result })
+            // The delay frames are shown at: about as late as they're ready
+            // (one that's later is shown as soon as it is).
+            const late = now - at
+            delay += (late - delay) * (late > delay ? 0.2 : 0.03)
           } catch {
             // (a frame lost; the next one tries again)
           } finally {
             retouching = false
+            pump()
           }
         })()
       }
+
+      // Retouches the next frame whose face is known: the oldest, while the
+      // retouch keeps up with the camera (so every frame is shown); once it
+      // can't, frames spaced as far apart as a retouch takes. Never one
+      // more than a tracker's read (or a few frames) behind the newest
+      // known: older ones are skipped rather than the preview falling
+      // behind.
+      const pump = () => {
+        if (retouching || gen !== liveGenRef.current) return
+        const known = history.length ? history[history.length - 1].at : -Infinity
+        const ready = shots.filter((s) => s.at <= known)
+        if (!ready.length) return
+        const newest = ready[ready.length - 1]
+        let pick: Shot
+        if (afterShutterRef.current) pick = ready[0]
+        else {
+          const window = Math.max(interval * 2.5, Math.min(250, perf.trackMs.value))
+          const gap = perf.retouchMs.value > interval * 0.8 ? perf.retouchMs.value * 0.9 : 0
+          pick = ready.find((s) => s.at >= newest.at - window && s.at >= lastRetouched + gap) ?? newest
+        }
+        shots = shots.filter((s) => s.at > pick.at)
+        retouch(pick)
+      }
+
+      // Shows the next retouched frame that's due.
+      const present = () => {
+        if (gen !== liveGenRef.current) return
+        rafRef.current = requestAnimationFrame(present)
+        if (!done.length) return
+        const due = performance.now() - delay
+        let n = 0
+        while (n < done.length && done[n].at <= due + 4) n++
+        if (!n) return
+        // (in order, one a paint — skipping ahead only past a backlog)
+        const i = Math.max(0, n - 2)
+        const d = done[i]
+        done = done.slice(i + 1)
+        baseRef.current = d.base
+        landmarksRef.current = d.landmarks
+        resultRef.current = d.result
+        setStatus(d.landmarks ? 'ready' : 'no-face')
+        render()
+        perf.shown.tick()
+        perf.delayMs.add(performance.now() - d.at)
+        perf.cameraSize = `${video.videoWidth}x${video.videoHeight}`
+      }
+      rafRef.current = requestAnimationFrame(present)
 
       let lastMedia = 0
       const frame = (meta?: VideoFrameCallbackMetadata) => {
@@ -562,13 +638,19 @@ export default function Editor({
           lastFrameRef.current = now
         }
         if (video.readyState < 2) return
-        trackNewest()
-        // (the first frame waits for the first look for a face)
-        if (!retouching && liveTrackRef.current.newest) retouch()
+        perf.camera.tick()
+        const at = performance.now()
+        trackNewest(at)
+        const crop = viewCrop()
+        const mirror = facingModeRef.current === 'user'
+        shots.push({ base: drawFrame(video, size.size, crop, mirror), at, crop, mirror })
+        // (frames the tracker will never catch up with)
+        if (shots.length > 12) shots = shots.slice(-12)
+        pump()
       }
       const next = () => {
         if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback((_, meta) => frame(meta))
-        else rafRef.current = requestAnimationFrame(() => frame())
+        else requestAnimationFrame(() => frame())
       }
       next()
     } catch {
@@ -590,10 +672,12 @@ export default function Editor({
       render()
       await nextPaint()
       try {
-        // A captured frame keeps the live tracker's landmarks — the face fit
-        // the viewfinder showed (they're relative to the same crop) — and
-        // only detects afresh if there were none.
-        landmarksRef.current = capturedRef.current && liveLandmarks ? liveLandmarks : ((await detectFaceLandmarks(base, liveLandmarks)) ?? liveLandmarks)
+        // The face is found afresh on the photo itself: the live tracker's
+        // newest is of a frame a moment before the shutter's, carried on
+        // by guesswork — on a moving face, enough to put an effect beside
+        // it. (Its landmarks show where to look, and stand in where
+        // nothing's found.)
+        landmarksRef.current = (await detectFaceLandmarks(base, liveLandmarks)) ?? liveLandmarks
       } catch {
         landmarksRef.current = liveLandmarks
       }
@@ -1365,6 +1449,7 @@ export default function Editor({
         <div className="relative" style={{ width: fit.width, height: fit.height }}>
           <canvas ref={displayRef} className="block w-full h-full" />
           {grid && live && <GridOverlay />}
+          <PerfReadout live={live} />
           {!live && !showBefore && status !== 'loading' && (stickers.length > 0 || panel === 'stickers') && (
             <div data-keep-panel className="absolute inset-0">
               <StickerLayer

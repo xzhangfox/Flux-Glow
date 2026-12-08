@@ -1,11 +1,13 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision'
 import { eyeClosureOf, withEyeClosure } from './faceLandmarker'
 
-// The live preview shows every frame the camera gives, at the camera's own
-// rate, while the face tracker (in its worker) keeps up as it can — on a
-// slower phone it finishes every other frame or so. Each frame is drawn
-// with the newest tracked face, moved on to where it will have got by then,
-// and is retouched at a size the phone keeps up with.
+// The live preview shows the frames the camera gives, while the face
+// tracker (in its worker) keeps up as it can — on a slower phone it reads
+// every other frame or so. Each frame is drawn with its own face (faceAt):
+// the tracker's for that frame, or the face moved between the two read
+// either side of it; and retouched at a size the phone keeps up with.
+// (landmarksAt, carrying the newest face on to a moment after it, is left
+// for the shutter, whose frame is the camera's newest.)
 
 /** A tracking result: the face's landmarks in the camera frame (null when
  *  there's none), and when that frame was taken (performance.now()). */
@@ -80,4 +82,36 @@ export class LiveSize {
       }
     } else this.easy = 0
   }
+}
+
+/** The face in the frame taken at `t`, from the tracker's results (oldest
+ *  first): that frame's own, where the tracker read it, or else the face
+ *  moved between the results either side of it. */
+export function faceAt(results: readonly Tracked[], t: number): NormalizedLandmark[] | null {
+  if (!results.length) return null
+  let i = 0
+  while (i < results.length && results[i].at < t) i++
+  if (i >= results.length) return results[results.length - 1].lm
+  const b = results[i]
+  if (b.at === t || i === 0) return b.lm
+  const a = results[i - 1]
+  const la = a.lm
+  const lb = b.lm
+  const span = b.at - a.at
+  // (no face on one side, or too long between them to say: the nearer one)
+  if (!la || !lb || la === lb || la.length !== lb.length || span > 250) return t - a.at < b.at - t ? la : lb
+  const k = (t - a.at) / span
+  let dx = 0
+  let dy = 0
+  for (let j = 0; j < la.length; j++) {
+    dx += lb[j].x - la[j].x
+    dy += lb[j].y - la[j].y
+  }
+  // (a jump — the face found again elsewhere, or misread — isn't motion)
+  if (Math.hypot(dx, dy) / la.length > 0.08) return k < 0.5 ? la : lb
+  const near = k < 0.5 ? la : lb
+  return withEyeClosure(
+    la.map((p, j) => ({ ...p, x: p.x + (lb[j].x - p.x) * k, y: p.y + (lb[j].y - p.y) * k, z: p.z + (lb[j].z - p.z) * k })),
+    eyeClosureOf(near),
+  )
 }
