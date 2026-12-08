@@ -91,6 +91,8 @@ export interface Overlay {
   /** Keyframes: where it is at given times (source seconds), eased in
    *  between. With none, it stays where x, y, w, rot put it. */
   keys?: Key[]
+  /** Made by auto captions (removed together, made again together). */
+  caption?: boolean
 }
 
 export interface Key {

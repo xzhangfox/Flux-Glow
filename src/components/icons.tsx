@@ -480,6 +480,15 @@ export function IconDisc(props: IconProps) {
   )
 }
 
+export function IconCaptions(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="3" />
+      <path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 export function IconFx(props: IconProps) {
   return (
     <svg {...base} {...props}>

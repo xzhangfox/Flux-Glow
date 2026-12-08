@@ -20,6 +20,8 @@ import { cutAt, tidy, type Range } from '../lib/video/cuts'
 import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpeeds, type Freeze, type Seg, type Speed } from '../lib/video/timemap'
 import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
+import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
+import { captionLines, speechAudio, transcribe } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
 import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
@@ -56,6 +58,7 @@ import {
   IconFaceOutline,
   IconInfo,
   IconMerge,
+  IconCaptions,
   IconMusic,
   IconDisc,
   IconTimer,
@@ -96,9 +99,9 @@ const colorOf = (id: number) => PERSON_COLORS[(id - 1) % PERSON_COLORS.length]
 const STRIP_FRAMES = 24
 
 type Phase = 'preparing' | 'analyzing' | 'ready' | 'error'
-type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed'
+type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed' | 'captions'
 /** Panels about the clip's timeline, not the people in it. */
-const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut', 'scenes', 'scene', 'music', 'speed'])
+const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut', 'scenes', 'scene', 'music', 'speed', 'captions'])
 type Target = 'all' | number
 
 /** The music as a sound under the finished video: from its start, for as
@@ -227,6 +230,8 @@ function Sheet({ children, onDismiss }: { children: ReactNode; onDismiss: () => 
 
 export default function VideoEditor({ file, startParams, onClose, onReplace }: { file: Blob; startParams?: EditParams; onClose: () => void; onReplace?: (joined: Blob) => void }) {
   const [joining, setJoining] = useState(false)
+  const [capLang, setCapLang] = useState<string | null>(null)
+  const [capStatus, setCapStatus] = useState<CaptionStatus>({ kind: 'idle' })
   const initial = useMemo(() => ({ ...(startParams ?? { ...DEFAULT_PARAMS, protectBackground: loadBgProtect() }) }), [startParams])
   const [phase, setPhase] = useState<Phase>('preparing')
   const [error, setError] = useState('')
@@ -1041,6 +1046,36 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     else if (req.kind === 'art') void addOverlay({ type: 'art', id: ART.find((a) => a.svg === req.svg)?.id ?? ART[0].id })
     else void addOverlay({ type: 'photo', blob: req.file })
   }
+  // ---- Auto captions (computer only) ----
+  const makeCaptions = async () => {
+    if (!source) return
+    setCapStatus({ kind: 'audio' })
+    try {
+      const audio = await speechAudio(source, trim.start, end)
+      if (!audio) throw new Error('this clip has no sound')
+      // (a mock for trying the panel without the model: ?captions=mock)
+      const chunks = new URLSearchParams(location.search).get('captions') === 'mock'
+        ? [{ text: '大家好，欢迎来到我的频道，今天我们一起去海边看日落', timestamp: [0.2, 3.4] as [number, number] }, { text: 'Hello everyone and welcome back', timestamp: [3.6, 5.5] as [number, number] }]
+        : await transcribe(audio, capLang, (m) => {
+            if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
+            else if (m.type === 'listening') setCapStatus({ kind: 'listening' })
+          })
+      const lines = captionLines(chunks, trim.start, end - trim.start)
+      const made: Overlay[] = []
+      for (const l of lines) {
+        const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle' }
+        const im = await overlayImage(src)
+        made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true })
+      }
+      dirty.current = true
+      setOverlays((list) => [...list.filter((o) => !o.caption), ...made])
+      setCapStatus({ kind: 'idle' })
+      showToast(made.length ? `${made.length} captions added — tap one to fix a word` : 'No speech found')
+      renderSoon()
+    } catch (e) {
+      setCapStatus({ kind: 'error', message: (e as Error).message })
+    }
+  }
   const setOverlayText = async (id: number, text: string, style: string) => {
     const o = overlays.find((x) => x.id === id)
     if (!o) return
@@ -1669,6 +1704,20 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onDone={() => setPanel(null)}
               />
             )}
+            {panel === 'captions' && (
+              <CaptionPanel
+                lang={capLang}
+                onLang={setCapLang}
+                status={capStatus}
+                count={overlays.filter((o) => o.caption).length}
+                onMake={() => void makeCaptions()}
+                onClear={() => {
+                  dirty.current = true
+                  setOverlays((l) => l.filter((o) => !o.caption))
+                  renderSoon()
+                }}
+              />
+            )}
             {panel === 'speed' && (
               <SpeedPanel
                 speed={selSpeed}
@@ -2050,6 +2099,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             <TrayButton icon={IconFx} label="Scene" active={panel === 'scenes' || panel === 'scene'} dot={scenes.length > 0} onClick={() => setPanel((v) => (v === 'scenes' ? null : 'scenes'))} />
             <TrayButton icon={IconComment} label="Comments" active={panel === 'comments'} dot={danmaku.length > 0} onClick={() => setPanel((v) => (v === 'comments' ? null : 'comments'))} />
             <TrayButton icon={IconMusic} label="Sounds" active={panel === 'sounds' || panel === 'sound'} dot={sounds.length > 0} onClick={() => setPanel((v) => (v === 'sounds' ? null : 'sounds'))} />
+            {isDesktop && <TrayButton icon={IconCaptions} label="Captions" active={panel === 'captions'} dot={overlays.some((o) => o.caption)} onClick={() => setPanel((v) => (v === 'captions' ? null : 'captions'))} />}
             {onReplace && <TrayButton icon={IconMerge} label="Join" onClick={() => setJoining(true)} />}
             <TrayButton icon={IconTimer} label="Speed" active={panel === 'speed'} dot={speeds.length + freezes.length > 0} onClick={() => setPanel((v) => (v === 'speed' ? null : 'speed'))} />
             <TrayButton icon={IconDisc} label="Music" active={panel === 'music'} dot={!!music} onClick={() => setPanel((v) => (v === 'music' ? null : 'music'))} />
