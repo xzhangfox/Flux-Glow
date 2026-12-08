@@ -92,7 +92,18 @@ function Slides({ onShow }: { onShow: (i: number) => void }) {
   )
 }
 
-export default function Welcome({ onCamera, onEdit, onSample }: { onCamera: (start?: EditorStart) => void; onEdit: (file: File, start?: EditorStart) => void; onSample: () => void }) {
+export default function Welcome({
+  onCamera,
+  onEdit,
+  onSample,
+  resume,
+}: {
+  onCamera: (start?: EditorStart) => void
+  onEdit: (file: File, start?: EditorStart) => void
+  onSample: () => void
+  /** The video edited last (kept on this device), to carry on with. */
+  resume?: { thumb: string | null; open: () => void } | null
+}) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [webgl] = useState(hasWebGL2)
   const [front, setFront] = useState(0)
@@ -185,6 +196,16 @@ export default function Welcome({ onCamera, onEdit, onSample }: { onCamera: (sta
           <ModeButton primary icon={IconCamera} title="Camera" hint="Live retouch" hintLong="Shoot with live retouch" delay={260} onClick={() => onCamera()} />
           <ModeButton icon={IconImage} title="Edit" hint="Photo or video" hintLong="Retouch a photo or video" delay={360} onClick={pick} />
         </div>
+        {resume && (
+          <button onClick={resume.open} className="fg-rise mt-2.5 flex w-full items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.06] px-2.5 py-2 text-left transition active:scale-[0.99] lg:mt-3.5" style={{ animationDelay: '420ms' }}>
+            {resume.thumb ? <img src={resume.thumb} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" /> : <span className="h-9 w-9 shrink-0 rounded-lg bg-white/10" />}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[12.5px] font-semibold text-white">Continue editing your video</span>
+              <span className="block truncate text-[10.5px] text-white/50">Your cut, text and stickers are kept on this device</span>
+            </span>
+            <span className="text-[12px] font-semibold text-primary">Open</span>
+          </button>
+        )}
         <p className="fg-rise mt-3.5 text-center text-[11px] text-white/55 lg:mt-6 lg:text-left lg:text-xs" style={{ animationDelay: '460ms' }}>
           Nothing leaves this device.{' '}
           <button onClick={onSample} className="font-semibold text-primary underline-offset-2 hover:underline">

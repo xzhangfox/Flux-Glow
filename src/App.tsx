@@ -3,6 +3,7 @@ import Editor, { type EditorStart, type Source } from './components/Editor'
 import Welcome from './components/Welcome'
 import type { EditParams } from './lib/pipeline'
 import { isVideoFile } from './lib/save'
+import { loadDraft } from './lib/video/draft'
 
 // The video editor (and the video toolkit under it) loads only when a
 // video is opened.
@@ -21,7 +22,21 @@ export default function App() {
   const [editing, setEditing] = useState<Editing | null>(() =>
     new URLSearchParams(location.search).get('mode') === 'camera' ? { source: { kind: 'live' }, backHome: false, key: 0 } : null,
   )
-  const [video, setVideo] = useState<{ file: Blob; params?: EditParams; backHome: boolean } | null>(null)
+  const [video, setVideo] = useState<{ file: Blob; params?: EditParams; backHome: boolean; key?: number } | null>(null)
+  // The video edited last, kept on this device: offered on the welcome
+  // screen to carry on with.
+  const [resume, setResume] = useState<{ file: File; thumb: string | null } | null>(null)
+  const onWelcome = !video && !editing
+  useEffect(() => {
+    if (!onWelcome) return
+    let gone = false
+    void loadDraft().then((d) => {
+      if (!gone && d?.source) setResume({ file: new File([d.source], d.name, { type: d.source.type }), thumb: d.thumb })
+    })
+    return () => {
+      gone = true
+    }
+  }, [onWelcome])
 
   useEffect(() => {
     const onPop = () => {
@@ -62,10 +77,24 @@ export default function App() {
   if (video)
     return (
       <Suspense fallback={<div className="fixed inset-0 bg-black" />}>
-        <VideoEditor file={video.file} startParams={video.params} onClose={() => (video.backHome ? home() : setVideo(null))} />
+        <VideoEditor
+          key={video.key ?? 0}
+          file={video.file}
+          startParams={video.params}
+          onClose={() => (video.backHome ? home() : setVideo(null))}
+          onReplace={(joined) => setVideo((v) => v && { ...v, file: new File([joined], 'joined.mp4', { type: 'video/mp4' }), key: Date.now() })}
+        />
       </Suspense>
     )
-  if (!editing) return <Welcome onCamera={openCamera} onEdit={openFile} onSample={() => void sampleFile().then((f) => openFile(f))} />
+  if (!editing)
+    return (
+      <Welcome
+        onCamera={openCamera}
+        onEdit={openFile}
+        onSample={() => void sampleFile().then((f) => openFile(f))}
+        resume={resume ? { thumb: resume.thumb, open: () => openFile(resume.file) } : null}
+      />
+    )
   return (
     <Editor
       key={editing.key}

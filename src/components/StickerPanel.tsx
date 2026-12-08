@@ -18,8 +18,8 @@ const artUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIC
 // Two-row horizontally scrolling grids keep the panel short enough to leave
 // the photo visible while picking. Tapping adds the sticker to the middle
 // of the photo, selected, ready to drag/pinch into place.
-export default function StickerPanel({ count, onAdd, onClearAll }: { count: number; onAdd: (req: StickerRequest) => void; onClearAll: () => void }) {
-  const [tab, setTab] = useState<Tab>('art')
+export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'art', title = 'Stickers' }: { count: number; onAdd: (req: StickerRequest) => void; onClearAll: () => void; initialTab?: Tab; title?: string }) {
+  const [tab, setTab] = useState<Tab>(initialTab)
   const [text, setText] = useState('')
   const [style, setStyle] = useState(TEXT_STYLES[0].id)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -27,7 +27,7 @@ export default function StickerPanel({ count, onAdd, onClearAll }: { count: numb
   return (
     <div>
       <div className="flex items-center justify-between h-7 mb-3">
-        <span className="text-[13px] font-semibold text-white">Stickers</span>
+        <span className="text-[13px] font-semibold text-white">{title}</span>
         <button onClick={onClearAll} disabled={!count} className="text-[11px] font-medium text-white/70 hover:text-white disabled:opacity-30 transition">
           Clear all
         </button>

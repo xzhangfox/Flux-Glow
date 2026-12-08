@@ -1,4 +1,4 @@
-import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, Quality, VideoSample, canEncodeAudio, getFirstEncodableVideoCodec } from 'mediabunny'
+import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, Quality, VideoSample, canEncodeAudio, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
 import { processFaces, type EditParams, type FaceEdit } from '../pipeline'
 import type { VideoAnalysis } from './analyze'
 import { outputSink } from './disk'
@@ -7,6 +7,12 @@ import { unpack } from './faces'
 import { FaceScout } from './follow'
 import { RemoteScout } from './videoWorkerClient'
 import { markShareable, withFrameDurations } from './source'
+import { drawOverlays, poseAt, type FaceAt, type Overlay } from './overlays'
+import { drawScenes, sceneAt, type SceneClip } from './scene'
+import { tidy, type Range } from './cuts'
+import { TimeMap, type Freeze, type Seg, type Speed } from './timemap'
+import { drawDanmaku, type Placed } from './danmaku'
+import { audioProcessor, plainAudio, type AudioEdit } from './mix'
 
 // Renders the edited video: every frame decoded, the people in it found
 // again (FaceScout: exact for that frame, steadied with the frames either
@@ -31,6 +37,26 @@ export interface ExportOptions {
   /** Full-quality retouching (edge-aware, as for photos) or the faster
    *  preview-grade pass. */
   quality: 'high' | 'fast'
+}
+
+/** The cut and what's laid over it: the part of the clip to keep (source
+ *  seconds; end null: to the end), and text and stickers. */
+export interface ExportEdit {
+  trim?: { start: number; end: number | null }
+  overlays?: Overlay[]
+  /** Parts cut out of the middle (source seconds). */
+  cuts?: Range[]
+  /** Bullet comments, laid out for the frame's shape. */
+  danmaku?: Placed[]
+  /** The sound: the clip's own volume, and sound effects. */
+  audio?: AudioEdit
+  /** Scene effects. */
+  scenes?: SceneClip[]
+  /** Where each person's face is (text and stickers that follow one). */
+  faceAt?: FaceAt
+  /** Parts sped up, slowed down or reversed; frames held still. */
+  speeds?: Speed[]
+  freezes?: Freeze[]
 }
 
 export interface ExportResult {
@@ -152,13 +178,22 @@ export async function exportVideo(
   opts: ExportOptions,
   onProgress: (p: number) => void,
   signal?: AbortSignal,
+  edit: ExportEdit = {},
 ): Promise<ExportResult> {
   if (!canExportVideo()) throw new Error('Exporting video needs a newer browser (WebCodecs).')
   // (a recording's WebM has frames without durations, which re-encoding
   // would drop)
   const src = await withFrameDurations(file)
-  const info = await probeSource(src)
+  const full = await probeSource(src)
+  const cut = trimOf(edit.trim, full.duration)
+  const span = cut ?? { start: 0, end: full.duration }
+  // (only what's inside the trim counts)
+  const cuts = tidy(edit.cuts ?? [], span.start, span.end)
+  const info = { ...full, duration: new TimeMap(span, cuts, edit.speeds, edit.freezes).duration }
   const plan = planExport(info, opts)
+  const overlays = edit.overlays ?? []
+  const danmaku = edit.danmaku ?? []
+  const scenes = edit.scenes ?? []
   const { width: W, height: H } = plan
   const F = opts.fps && opts.fps < info.fps - 0.01 ? opts.fps : null
   const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: W, height: H, bitrate: plan.bitrate })
@@ -176,7 +211,7 @@ export async function exportVideo(
     // (none: no faces to find at all).
     const wanted = analysis.people.filter((p) => paramsFor(p.id)).map((p) => p.id)
     const workMax = Math.min(1280, Math.max(W, H))
-    if (wanted.length) scout = (await RemoteScout.open(src, analysis, workMax, wanted)) ?? (await FaceScout.open(src, analysis, workMax, wanted))
+    if (wanted.length) scout = (await RemoteScout.open(src, analysis, workMax, wanted, cut?.start)) ?? (await FaceScout.open(src, analysis, workMax, wanted, cut?.start))
     const canvas = document.createElement('canvas')
     canvas.width = W
     canvas.height = H
@@ -187,17 +222,62 @@ export async function exportVideo(
     const effectsReady = effectWaiter()
     // The converter starts its output at the first frame (or sound): source
     // times are this much later.
-    const startTs = Math.max(0, await input.getFirstTimestamp())
+    // (with a cut, they start at its start)
+    const startTs = cut ? cut.start : Math.max(0, await input.getFirstTimestamp())
+    let compose: HTMLCanvasElement | null = null
     let expected = 0
+    // Output time of each moment (from the first frame out).
+    const map = new TimeMap({ start: startTs, end: span.end }, cuts, edit.speeds, edit.freezes)
+    // Frames ticking at a steady rate out (a lower rate chosen, or parts
+    // faster or slower): each output frame shows the source frame on
+    // screen then.
+    const G = F ?? (map.simple ? null : info.fps)
+    const ticksIn = (a: number, b: number) => {
+      const ks: number[] = []
+      for (let k = Math.ceil(a * G! - 1e-6); k / G! < b - 1e-6; k++) ks.push(k)
+      return ks
+    }
+    // A part played backwards: its frames (kept small, as JPEGs) wait for
+    // its end, then go out last first.
+    let back: { seg: Seg; frames: { img: Blob; ticks: number[] }[] } | null = null
+    const keep = document.createElement('canvas')
+    keep.width = W
+    keep.height = H
+    const flushBack = async () => {
+      const list = back?.frames ?? []
+      back = null
+      const outs: VideoSample[] = []
+      const kc = keep.getContext('2d')!
+      for (const f of list) {
+        const bmp = await createImageBitmap(f.img)
+        kc.drawImage(bmp, 0, 0, W, H)
+        bmp.close()
+        for (const k of f.ticks) outs.push(new VideoSample(keep, { timestamp: k / G!, duration: 1 / G! }))
+      }
+      expected += outs.length
+      return outs
+    }
 
     // AAC sound where this browser can encode it (a recording's Opus is
     // carried over otherwise): chat apps only play MP4s with AAC inline.
     const at = await input.getPrimaryAudioTrack()
-    const aac = !!at && at.codec !== 'aac' && (await canEncodeAudio('aac'))
+    const mixing = !!at && !!edit.audio && !plainAudio({ ...edit.audio, cuts }, map)
+    const aac = !!at && (at.codec !== 'aac' || mixing) && (await canEncodeAudio('aac'))
+    // (sound mixed here has to be encoded here: AAC, or Opus where only
+    // that can be)
+    const mixCodec = mixing ? (aac ? 'aac' : await getFirstEncodableAudioCodec(['opus'])) : null
+    const audio = mixing
+      ? mixCodec
+        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor({ ...edit.audio!, cuts }, startTs, map) }
+        : { discard: true as const }
+      : aac
+        ? { codec: 'aac' as const }
+        : null
     const conversion = await Conversion.init({
       input,
       output,
-      ...(aac ? { audio: { codec: 'aac' as const } } : {}),
+      ...(audio ? { audio } : {}),
+      ...(cut ? { trim: cut } : {}),
       video: {
         // Phone videos are often stored sideways with a "rotate" flag; bake
         // the rotation into the frames so each one comes to `process`
@@ -209,35 +289,74 @@ export async function exportVideo(
         processedWidth: W,
         processedHeight: H,
         process: async (sample) => {
-          const t = sample.timestamp
           const d = sample.duration > 0 ? sample.duration : 1 / info.fps
-          // A lower frame rate: the frame on screen at each tick of the new
-          // rate (none, here, if this frame falls between two ticks).
+          // (the time in the clip, and where it goes out: nowhere, in a
+          // part cut out)
+          const st = sample.timestamp + startTs
+          const spans = map.spans(st, st + d)
+          // (a part played backwards just ended: out it goes)
+          const before = back && !spans.some((x) => x.seg === back!.seg) ? await flushBack() : []
           let ticks: number[] | null = null
-          if (F) {
+          let rev = null as { seg: Seg; ticks: number[] } | null
+          let t = 0
+          if (G) {
             ticks = []
-            for (let k = Math.ceil(t * F - 1e-6); k / F < t + d - 1e-6; k++) ticks.push(k)
-            if (!ticks.length) return null
+            for (const x of spans) {
+              const ks = ticksIn(x.o0, x.o1)
+              if (x.seg.rev) rev = { seg: x.seg, ticks: [...(rev?.ticks ?? []), ...ks] }
+              else ticks.push(...ks)
+            }
+            if (!ticks.length && !rev?.ticks.length) return before.length ? before : null
+          } else {
+            // (a frame mostly in a part cut out: dropped)
+            if (!map.segAt(st + d / 2)) return null
+            t = Math.max(0, map.out(st + d / 2) - d / 2)
           }
           sample.draw(ctx, 0, 0, W, H)
           const faces: FaceEdit[] = []
-          for (const f of scout ? await scout.at(t + startTs) : []) {
+          for (const f of scout ? await scout.at(st) : []) {
             const params = paramsFor(f.id)
             if (params) faces.push({ landmarks: unpack(f.lm), params, slot: `p${f.id}` })
           }
           await effectsReady(faces)
-          const out = processFaces(canvas, faces, frame, hq, t)
+          let out = processFaces(canvas, faces, frame, hq, st)
+          // Text, stickers and comments on top, at this frame's time in the
+          // clip (comments kept off the faces there).
+          const ov = overlays.some((o) => poseAt(o, st))
+          const dm = danmaku.some((p) => st >= p.d.start && st < p.d.start + p.life)
+          const sc = sceneAt(scenes, st)
+          if (ov || dm || sc) {
+            compose ??= Object.assign(document.createElement('canvas'), { width: W, height: H })
+            const cc = compose.getContext('2d')!
+            cc.imageSmoothingQuality = 'high'
+            cc.drawImage(out, 0, 0, W, H)
+            if (sc) drawScenes(cc, scenes, st, W, H)
+            if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
+            if (ov) drawOverlays(cc, overlays, st, W, H, null, edit.faceAt)
+            out = compose
+          }
           if (!ticks) {
             expected++
-            return out
+            return map.segs.length > 1 || t !== sample.timestamp ? new VideoSample(out, { timestamp: t, duration: d }) : out
           }
           expected += ticks.length
-          return ticks.map((k) => new VideoSample(out, { timestamp: k / F!, duration: 1 / F! }))
+          const outs = [...before, ...ticks.map((k) => new VideoSample(out, { timestamp: k / G!, duration: 1 / G! }))]
+          if (rev) {
+            const kc = keep.getContext('2d')!
+            kc.drawImage(out, 0, 0, W, H)
+            const img = await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92))
+            back ??= { seg: rev.seg, frames: [] }
+            back.frames.push({ img, ticks: rev.ticks })
+            // (its last frame: out they go)
+            if (st + d * 1.5 >= rev.seg.s1) outs.push(...(await flushBack()))
+          }
+          outs.sort((x, y) => x.timestamp - y.timestamp)
+          return outs.length ? outs : null
         },
       },
     })
     if (!conversion.isValid) throw new Error("This video can't be converted in this browser.")
-    const droppedAudio = conversion.discardedTracks.some((d) => d.track.type === 'audio')
+    const droppedAudio = conversion.discardedTracks.some((d) => d.track.type === 'audio') || (mixing && !mixCodec)
     conversion.onProgress = (p) => onProgress(p)
     const abort = () => void conversion.cancel()
     if (signal?.aborted) throw new DOMException('Canceled', 'AbortError')
@@ -249,7 +368,7 @@ export async function exportVideo(
     }
     const blob = await sink.finish('video/mp4')
     // H.264 + AAC already: no need to rewrite it before it's shared.
-    if (codec === 'avc' && (!at || at.codec === 'aac' || aac)) markShareable(blob)
+    if (codec === 'avc' && (!at || (at.codec === 'aac' && !mixing) || aac)) markShareable(blob)
     return { blob, droppedAudio, frames: { expected, written: await countFrames(blob) }, width: W, height: H }
   } catch (e) {
     await sink.discard()
@@ -259,6 +378,15 @@ export async function exportVideo(
     scout?.dispose()
     input.dispose()
   }
+}
+
+/** A cut worth making (null: the whole clip). */
+function trimOf(trim: ExportEdit['trim'], duration: number): { start: number; end: number } | null {
+  if (!trim) return null
+  const start = Math.max(0, trim.start)
+  const end = Math.min(duration, trim.end ?? duration)
+  if (start < 0.01 && end > duration - 0.01) return null
+  return end - start > 0.05 ? { start, end } : null
 }
 
 /** Video frames in a finished file (from its index), or null if it can't

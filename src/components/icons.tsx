@@ -404,3 +404,96 @@ export function IconLive({ off, ...props }: IconProps & { off?: boolean }) {
     </svg>
   )
 }
+
+export function IconUndo(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M9 14 4 9l5-5" strokeLinejoin="round" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </svg>
+  )
+}
+
+export function IconRedo(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m15 14 5-5-5-5" strokeLinejoin="round" />
+      <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+    </svg>
+  )
+}
+
+export function IconScissors(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="6" cy="6" r="2.6" />
+      <circle cx="6" cy="18" r="2.6" />
+      <path d="M8.2 7.5 20 17M8.2 16.5 20 7" />
+    </svg>
+  )
+}
+
+export function IconVolume(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" strokeLinejoin="round" />
+      <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+    </svg>
+  )
+}
+
+export function IconVolumeOff(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" strokeLinejoin="round" />
+      <path d="m16 9.5 5 5M21 9.5l-5 5" />
+    </svg>
+  )
+}
+
+export function IconComment(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4 3.5V17h0A2 2 0 0 1 4 15z" strokeLinejoin="round" />
+      <path d="M8 9h8M8 12.5h5" />
+    </svg>
+  )
+}
+
+export function IconMusic(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M9 18V6l10-2v12" strokeLinejoin="round" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="16.5" cy="16" r="2.5" />
+    </svg>
+  )
+}
+
+export function IconDisc(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M12 6.5a5.5 5.5 0 0 0-5.5 5.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function IconCaptions(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="3" />
+      <path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function IconFx(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 3.5 13.6 8l4.4 1.6-4.4 1.6L12 15.7l-1.6-4.5L6 9.6 10.4 8z" strokeLinejoin="round" />
+      <path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8zM5.5 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" strokeLinejoin="round" />
+    </svg>
+  )
+}

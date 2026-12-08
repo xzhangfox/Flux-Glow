@@ -659,6 +659,9 @@ interface Scouted {
  * frames in order (`at`, by source timestamp); this keeps about a second of
  * meshes in hand, never the frames themselves.
  */
+/** A cut clip's face finding starts this long before the cut. */
+const SCOUT_LEAD_S = 2
+
 export class FaceScout {
   private frames: Scouted[] = []
   private filledTo = 0
@@ -710,14 +713,16 @@ export class FaceScout {
    *  with an edit — a frame none of them can be in (by the analysis, with
    *  room for everything read round a frame) isn't looked at; its faces
    *  wouldn't be shown. */
-  static async open(file: Blob, an: VideoAnalysis, workMax: number, wanted?: Iterable<number>): Promise<FaceScout> {
+  static async open(file: Blob, an: VideoAnalysis, workMax: number, wanted?: Iterable<number>, from = 0): Promise<FaceScout> {
     const finder = await FaceFinder.create(an, false)
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
     const track = await input.getPrimaryVideoTrack()
     if (!track) throw new Error('This file has no video.')
     const k = Math.min(1, workMax / Math.max(track.displayWidth, track.displayHeight))
     const sink = new CanvasSink(track, { width: Math.max(2, Math.round(track.displayWidth * k)), height: Math.max(2, Math.round(track.displayHeight * k)), fit: 'fill', poolSize: 2 })
-    const scout = new FaceScout(input, sink.canvases()[Symbol.asyncIterator](), finder, an)
+    // (a cut clip: from a little before its start, enough for meshes there
+    // to settle)
+    const scout = new FaceScout(input, sink.canvases(from > 0 ? Math.max(0, from - SCOUT_LEAD_S) : undefined)[Symbol.asyncIterator](), finder, an)
     if (wanted) scout.wanted = new Set(wanted)
     return scout
   }
