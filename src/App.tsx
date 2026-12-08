@@ -22,7 +22,7 @@ export default function App() {
   const [editing, setEditing] = useState<Editing | null>(() =>
     new URLSearchParams(location.search).get('mode') === 'camera' ? { source: { kind: 'live' }, backHome: false, key: 0 } : null,
   )
-  const [video, setVideo] = useState<{ file: Blob; params?: EditParams; backHome: boolean } | null>(null)
+  const [video, setVideo] = useState<{ file: Blob; params?: EditParams; backHome: boolean; key?: number } | null>(null)
   // The video edited last, kept on this device: offered on the welcome
   // screen to carry on with.
   const [resume, setResume] = useState<{ file: File; thumb: string | null } | null>(null)
@@ -77,7 +77,13 @@ export default function App() {
   if (video)
     return (
       <Suspense fallback={<div className="fixed inset-0 bg-black" />}>
-        <VideoEditor file={video.file} startParams={video.params} onClose={() => (video.backHome ? home() : setVideo(null))} />
+        <VideoEditor
+          key={video.key ?? 0}
+          file={video.file}
+          startParams={video.params}
+          onClose={() => (video.backHome ? home() : setVideo(null))}
+          onReplace={(joined) => setVideo((v) => v && { ...v, file: new File([joined], 'joined.mp4', { type: 'video/mp4' }), key: Date.now() })}
+        />
       </Suspense>
     )
   if (!editing)

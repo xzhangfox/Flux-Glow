@@ -19,6 +19,7 @@ import { OriginalSoundPanel, SoundClipPanel, SoundLibraryPanel } from './video/S
 import { cutAt, tidy, type Range } from '../lib/video/cuts'
 import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpeeds, type Freeze, type Seg, type Speed } from '../lib/video/timemap'
 import SpeedPanel from './video/SpeedPanel'
+import JoinSheet from './video/JoinSheet'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
 import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
@@ -224,7 +225,8 @@ function Sheet({ children, onDismiss }: { children: ReactNode; onDismiss: () => 
   )
 }
 
-export default function VideoEditor({ file, startParams, onClose }: { file: Blob; startParams?: EditParams; onClose: () => void }) {
+export default function VideoEditor({ file, startParams, onClose, onReplace }: { file: Blob; startParams?: EditParams; onClose: () => void; onReplace?: (joined: Blob) => void }) {
+  const [joining, setJoining] = useState(false)
   const initial = useMemo(() => ({ ...(startParams ?? { ...DEFAULT_PARAMS, protectBackground: loadBgProtect() }) }), [startParams])
   const [phase, setPhase] = useState<Phase>('preparing')
   const [error, setError] = useState('')
@@ -2048,6 +2050,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
             <TrayButton icon={IconFx} label="Scene" active={panel === 'scenes' || panel === 'scene'} dot={scenes.length > 0} onClick={() => setPanel((v) => (v === 'scenes' ? null : 'scenes'))} />
             <TrayButton icon={IconComment} label="Comments" active={panel === 'comments'} dot={danmaku.length > 0} onClick={() => setPanel((v) => (v === 'comments' ? null : 'comments'))} />
             <TrayButton icon={IconMusic} label="Sounds" active={panel === 'sounds' || panel === 'sound'} dot={sounds.length > 0} onClick={() => setPanel((v) => (v === 'sounds' ? null : 'sounds'))} />
+            {onReplace && <TrayButton icon={IconMerge} label="Join" onClick={() => setJoining(true)} />}
             <TrayButton icon={IconTimer} label="Speed" active={panel === 'speed'} dot={speeds.length + freezes.length > 0} onClick={() => setPanel((v) => (v === 'speed' ? null : 'speed'))} />
             <TrayButton icon={IconDisc} label="Music" active={panel === 'music'} dot={!!music} onClick={() => setPanel((v) => (v === 'music' ? null : 'music'))} />
             <TrayButton icon={IconWand} label="Looks" active={panel === 'looks'} dot={!!look.id} onClick={() => setPanel((v) => (v === 'looks' ? null : 'looks'))} />
@@ -2059,6 +2062,17 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         </div>
       </div>
 
+      {joining && source && onReplace && (
+        <JoinSheet
+          first={source}
+          onClose={() => setJoining(false)}
+          onJoined={(b) => {
+            setJoining(false)
+            videoRef.current?.pause()
+            onReplace(b)
+          }}
+        />
+      )}
       {exportSheet && (
         <Sheet onDismiss={() => setExportSheet(false)}>
           <p className="text-white text-[15px] font-semibold mb-1">Export video</p>
