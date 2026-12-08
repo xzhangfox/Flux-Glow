@@ -33,6 +33,8 @@ export default function OverlayPanel({
   onDuplicate,
   onDelete,
   onDone,
+  people = [],
+  onFollow,
 }: {
   overlay: Overlay
   onChange: (patch: Partial<Overlay>) => void
@@ -40,6 +42,9 @@ export default function OverlayPanel({
   onDuplicate: () => void
   onDelete: () => void
   onDone: () => void
+  /** People in the clip (to follow one's face). */
+  people?: { id: number; color: string }[]
+  onFollow?: (person: number | null) => void
 }) {
   const src = overlay.src
   const [text, setText] = useState(src.type === 'text' ? src.text : '')
@@ -87,6 +92,23 @@ export default function OverlayPanel({
               </button>
             ))}
           </div>
+        </div>
+      )}
+      {people.length > 0 && onFollow && (
+        <div className="flex items-center gap-1.5 mb-2.5 overflow-x-auto no-scrollbar -mx-1 px-1">
+          <span className="text-white/55 text-[10.5px] font-medium flex-shrink-0 mr-0.5">Follow a face</span>
+          <button onClick={() => onFollow(null)} aria-pressed={!overlay.follow} className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0 ${!overlay.follow ? 'bg-white text-black' : 'bg-white/[0.07] text-white/75'}`}>
+            Off
+          </button>
+          {people.map((p) => {
+            const on = overlay.follow?.id === p.id
+            return (
+              <button key={p.id} onClick={() => onFollow(p.id)} aria-pressed={on} className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0 flex items-center gap-1.5 ${on ? 'bg-white text-black' : 'bg-white/[0.07] text-white/75'}`}>
+                <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
+                Person {p.id}
+              </button>
+            )
+          })}
         </div>
       )}
       <div className="flex items-center gap-3 mb-1.5" role="tablist">

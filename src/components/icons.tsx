@@ -469,3 +469,12 @@ export function IconMusic(props: IconProps) {
     </svg>
   )
 }
+
+export function IconFx(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 3.5 13.6 8l4.4 1.6-4.4 1.6L12 15.7l-1.6-4.5L6 9.6 10.4 8z" strokeLinejoin="round" />
+      <path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8zM5.5 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" strokeLinejoin="round" />
+    </svg>
+  )
+}

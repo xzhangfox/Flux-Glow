@@ -28,11 +28,14 @@ export interface TimelineRow {
   selected: number | null
   onSelect: (id: number | null) => void
   onMove: (id: number, start: number) => void
+  /** Its ends can be dragged too. */
+  onResize?: (id: number, start: number, end: number) => void
 }
 
 type Drag =
   | { kind: 'trim'; which: 'start' | 'end'; x0: number; t0: number; moved: boolean }
   | { kind: 'item'; row: string; id: number; x0: number; s0: number; len: number; moved: boolean }
+  | { kind: 'itemedge'; row: string; id: number; which: 'start' | 'end'; x0: number; s0: number; e0: number; moved: boolean }
   | { kind: 'cut'; i: number; which: 'start' | 'end'; x0: number; t0: number; moved: boolean }
   | { kind: 'move'; id: number; x0: number; s0: number; e0: number; moved: boolean }
   | { kind: 'edge'; id: number; which: 'start' | 'end'; x0: number; t0: number; moved: boolean }
@@ -199,6 +202,12 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
       const sn = snap(s0, d.id)
       if (sn !== s0) s0 = sn
       row.onMove(d.id, Math.max(0, s0))
+    } else if (d.kind === 'itemedge') {
+      const row = p.rows?.find((r) => r.key === d.row)
+      if (!row?.onResize) return
+      const v = snap(d.which === 'start' ? d.s0 + dt : d.e0 + dt, d.id)
+      if (d.which === 'start') row.onResize(d.id, Math.max(0, Math.min(d.e0 - MIN_LEN, v)), d.e0)
+      else row.onResize(d.id, d.s0, Math.min(duration, Math.max(d.s0 + MIN_LEN, v)))
     } else if (d.kind === 'cut') {
       const c = p.cuts?.[d.i]
       if (!c) return
@@ -409,10 +418,38 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                     onPointerMove={on ? onMove : undefined}
                     onPointerUp={on ? onUp : undefined}
                     onPointerCancel={on ? onUp : undefined}
-                    className={`absolute rounded-md flex items-center overflow-hidden text-[10.5px] font-semibold whitespace-nowrap px-1.5 ${it.className} ${on ? 'ring-2 ring-white z-10' : ''}`}
+                    className={`absolute rounded-md flex items-center overflow-hidden text-[10.5px] font-semibold whitespace-nowrap ${on && r.onResize ? '' : 'px-1.5'} ${it.className} ${on ? 'ring-2 ring-white z-10' : ''}`}
                     style={{ top: 2, height: LANE_H - 4, left: x(it.start), width: Math.max(8, (it.end - it.start) * pps), touchAction: on ? 'none' : 'pan-x' }}
                   >
-                    <span className="truncate">{it.label}</span>
+                    {on && r.onResize && (
+                      <span
+                        data-tl-grab
+                        aria-label="Change when it starts"
+                        onPointerDown={(e) => begin(e, { kind: 'itemedge', row: r.key, id: it.id, which: 'start', x0: e.clientX, s0: it.start, e0: it.end, moved: false })}
+                        onPointerMove={onMove}
+                        onPointerUp={onUp}
+                        onPointerCancel={onUp}
+                        className="h-full w-3 flex-shrink-0 bg-white flex items-center justify-center"
+                        style={{ touchAction: 'none' }}
+                      >
+                        <span className="w-[2px] h-2.5 bg-black/60 rounded-full" />
+                      </span>
+                    )}
+                    <span className={`truncate flex-1 min-w-0 ${on && r.onResize ? 'px-1.5' : ''}`}>{it.label}</span>
+                    {on && r.onResize && (
+                      <span
+                        data-tl-grab
+                        aria-label="Change when it stops"
+                        onPointerDown={(e) => begin(e, { kind: 'itemedge', row: r.key, id: it.id, which: 'end', x0: e.clientX, s0: it.start, e0: it.end, moved: false })}
+                        onPointerMove={onMove}
+                        onPointerUp={onUp}
+                        onPointerCancel={onUp}
+                        className="h-full w-3 flex-shrink-0 bg-white flex items-center justify-center"
+                        style={{ touchAction: 'none' }}
+                      >
+                        <span className="w-[2px] h-2.5 bg-black/60 rounded-full" />
+                      </span>
+                    )}
                   </div>
                 )
               })}

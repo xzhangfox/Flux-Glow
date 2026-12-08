@@ -7,7 +7,8 @@ import { unpack } from './faces'
 import { FaceScout } from './follow'
 import { RemoteScout } from './videoWorkerClient'
 import { markShareable, withFrameDurations } from './source'
-import { drawOverlays, poseAt, type Overlay } from './overlays'
+import { drawOverlays, poseAt, type FaceAt, type Overlay } from './overlays'
+import { drawScenes, sceneAt, type SceneClip } from './scene'
 import { cutAt, cutBefore, cutBetween, tidy, type Range } from './cuts'
 import { drawDanmaku, type Placed } from './danmaku'
 import { audioProcessor, plainAudio, type AudioEdit } from './mix'
@@ -48,6 +49,10 @@ export interface ExportEdit {
   danmaku?: Placed[]
   /** The sound: the clip's own volume, and sound effects. */
   audio?: AudioEdit
+  /** Scene effects. */
+  scenes?: SceneClip[]
+  /** Where each person's face is (text and stickers that follow one). */
+  faceAt?: FaceAt
 }
 
 export interface ExportResult {
@@ -184,6 +189,7 @@ export async function exportVideo(
   const plan = planExport(info, opts)
   const overlays = edit.overlays ?? []
   const danmaku = edit.danmaku ?? []
+  const scenes = edit.scenes ?? []
   const { width: W, height: H } = plan
   const F = opts.fps && opts.fps < info.fps - 0.01 ? opts.fps : null
   const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: W, height: H, bitrate: plan.bitrate })
@@ -273,13 +279,15 @@ export async function exportVideo(
           // clip (comments kept off the faces there).
           const ov = overlays.some((o) => poseAt(o, st))
           const dm = danmaku.some((p) => st >= p.d.start && st < p.d.start + p.life)
-          if (ov || dm) {
+          const sc = sceneAt(scenes, st)
+          if (ov || dm || sc) {
             compose ??= Object.assign(document.createElement('canvas'), { width: W, height: H })
             const cc = compose.getContext('2d')!
             cc.imageSmoothingQuality = 'high'
             cc.drawImage(out, 0, 0, W, H)
+            if (sc) drawScenes(cc, scenes, st, W, H)
             if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
-            if (ov) drawOverlays(cc, overlays, st, W, H)
+            if (ov) drawOverlays(cc, overlays, st, W, H, null, edit.faceAt)
             out = compose
           }
           if (!ticks) {

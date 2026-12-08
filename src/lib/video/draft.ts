@@ -3,6 +3,7 @@ import type { SavedOverlay } from './overlays'
 import type { Range } from './cuts'
 import type { Danmaku } from './danmaku'
 import type { SoundClip } from './sounds'
+import type { SceneClip } from './scene'
 
 // The video being edited, kept on this device as it's edited: the clip
 // itself (so it can be opened again from the welcome screen) and every
@@ -21,6 +22,7 @@ export interface DraftEdits {
   danmaku?: Danmaku[]
   sounds?: SoundClip[]
   volume?: number
+  scenes?: SceneClip[]
 }
 
 export interface Draft {

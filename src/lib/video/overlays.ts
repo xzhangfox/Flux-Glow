@@ -8,7 +8,7 @@ import { ART, artImage, emojiCanvas, photoSticker, textCanvas } from '../sticker
 
 export type InAnim = 'none' | 'fade' | 'pop' | 'slide' | 'drop' | 'zoom' | 'wipe'
 export type OutAnim = 'none' | 'fade' | 'pop' | 'slide' | 'wipe'
-export type LoopAnim = 'none' | 'pulse' | 'wiggle' | 'float'
+export type LoopAnim = 'none' | 'pulse' | 'wiggle' | 'float' | 'beat' | 'spin' | 'swing' | 'flicker' | 'bounce'
 
 export const IN_ANIMS: { id: InAnim; label: string }[] = [
   { id: 'none', label: 'None' },
@@ -31,7 +31,37 @@ export const LOOP_ANIMS: { id: LoopAnim; label: string }[] = [
   { id: 'pulse', label: 'Pulse' },
   { id: 'wiggle', label: 'Wiggle' },
   { id: 'float', label: 'Float' },
+  { id: 'beat', label: 'Heartbeat' },
+  { id: 'bounce', label: 'Bounce' },
+  { id: 'swing', label: 'Swing' },
+  { id: 'spin', label: 'Spin' },
+  { id: 'flicker', label: 'Twinkle' },
 ]
+
+/** Stickers that move on their own while they're on (the art's own
+ *  motion): added with this loop. */
+export const ART_LOOP: Record<string, LoopAnim> = {
+  heart: 'beat',
+  sparkle: 'flicker',
+  star: 'spin',
+  crown: 'swing',
+  bow: 'swing',
+  flower: 'spin',
+  cloud: 'float',
+  bolt: 'flicker',
+  rainbow: 'pulse',
+  cherry: 'swing',
+  butterfly: 'float',
+  paw: 'bounce',
+  fire: 'flicker',
+  note: 'bounce',
+  shades: 'bounce',
+  lips: 'beat',
+  wow: 'wiggle',
+  love: 'beat',
+  omg: 'wiggle',
+  cute: 'bounce',
+}
 
 /** What an overlay was made from: enough to make it again (a saved draft
  *  keeps this, not the bitmap). */
@@ -55,6 +85,40 @@ export interface Overlay {
   animIn: InAnim
   animOut: OutAnim
   loop: LoopAnim
+  /** Following a person's face: their id, and where it sits from the
+   *  face's centre and how wide (in face widths / heights). */
+  follow?: Follow | null
+}
+
+export interface Follow {
+  id: number
+  ox: number
+  oy: number
+  fw: number
+}
+
+/** A face box (normalized to the frame). */
+export type FaceBox = { x0: number; y0: number; x1: number; y1: number }
+/** Where person `id`'s face is at `t` (null: not on screen). */
+export type FaceAt = (id: number, t: number) => FaceBox | null
+
+/** Where an overlay is at `t`: its own place, or — following a face —
+ *  that face's, kept at the same offset and size to it. null: the face
+ *  isn't there. */
+export function placeAt(o: Overlay, t: number, faceAt?: FaceAt): { x: number; y: number; w: number } | null {
+  if (!o.follow || !faceAt) return o
+  const b = faceAt(o.follow.id, t)
+  if (!b) return null
+  const fw = b.x1 - b.x0
+  const fh = b.y1 - b.y0
+  return { x: (b.x0 + b.x1) / 2 + o.follow.ox * fw, y: (b.y0 + b.y1) / 2 + o.follow.oy * fh, w: o.follow.fw * fw }
+}
+
+/** Ties an overlay at (x, y, w) to the face in `b`. */
+export function followFrom(id: number, x: number, y: number, w: number, b: FaceBox): Follow {
+  const fw = Math.max(1e-3, b.x1 - b.x0)
+  const fh = Math.max(1e-3, b.y1 - b.y0)
+  return { id, ox: (x - (b.x0 + b.x1) / 2) / fw, oy: (y - (b.y0 + b.y1) / 2) / fh, fw: w / fw }
 }
 
 /** Shortest an overlay can be, seconds. */
@@ -198,6 +262,25 @@ export function poseAt(o: Overlay, t: number) {
     case 'float':
       dy += 0.012 * Math.sin(k * Math.PI * 2 * 0.7)
       break
+    case 'beat': {
+      // (two quick beats, then a rest)
+      const ph = (k * 1.1) % 1
+      scale *= 1 + 0.12 * (Math.exp(-(((ph - 0.1) / 0.05) ** 2)) + 0.7 * Math.exp(-(((ph - 0.3) / 0.05) ** 2)))
+      break
+    }
+    case 'spin':
+      rot += k * Math.PI * 0.9
+      break
+    case 'swing':
+      rot += 0.22 * Math.sin(k * Math.PI * 2 * 0.9)
+      break
+    case 'flicker':
+      alpha *= 0.65 + 0.35 * Math.abs(Math.sin(k * 7.3) * Math.sin(k * 3.1 + 1))
+      scale *= 1 + 0.05 * Math.sin(k * 9)
+      break
+    case 'bounce':
+      dy -= 0.025 * Math.abs(Math.sin(k * Math.PI * 1.6))
+      break
   }
   return { alpha, scale, dx, dy, rot, reveal, hide }
 }
@@ -207,15 +290,17 @@ const STILL = { alpha: 1, scale: 1, dx: 0, dy: 0, rot: 0, reveal: 1, hide: 0 }
 /** Draws every overlay on at `t`, in order (last on top), on a frame
  *  W × H. `still`: one shown as it is, without its animation (being placed
  *  in the editor). */
-export function drawOverlays(ctx: CanvasRenderingContext2D, list: Overlay[], t: number, W: number, H: number, still: number | null = null) {
+export function drawOverlays(ctx: CanvasRenderingContext2D, list: Overlay[], t: number, W: number, H: number, still: number | null = null, faceAt?: FaceAt) {
   for (const o of list) {
     const p = o.id === still ? (t >= o.start && t < o.end ? STILL : null) : poseAt(o, t)
     if (!p || p.alpha <= 0.001 || p.reveal <= 0 || p.hide >= 1) continue
-    const w = o.w * W * p.scale
-    const h = o.w * W * o.ratio * p.scale
+    const at = placeAt(o, t, faceAt)
+    if (!at) continue
+    const w = at.w * W * p.scale
+    const h = at.w * W * o.ratio * p.scale
     ctx.save()
     ctx.globalAlpha = p.alpha
-    ctx.translate((o.x + p.dx) * W, (o.y + p.dy) * H)
+    ctx.translate((at.x + p.dx) * W, (at.y + p.dy) * H)
     ctx.rotate(o.rot + p.rot)
     if (p.reveal < 1 || p.hide > 0) {
       ctx.beginPath()
