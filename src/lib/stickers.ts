@@ -122,6 +122,8 @@ export const TEXT_STYLES: TextStyle[] = [
   { id: 'neon', label: 'Neon' },
   { id: 'tag', label: 'Tag' },
   { id: 'script', label: 'Script' },
+  { id: 'subtitle', label: 'Caption' },
+  { id: 'candy', label: 'Candy' },
 ]
 
 /** Renders text in one of the styles above to a tightly-cropped canvas. */
@@ -194,6 +196,27 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
         ctx.fillStyle = '#e8feff'
         ctx.fillText(line, cx, y)
         break
+      case 'subtitle':
+        ctx.lineWidth = 9
+        ctx.lineJoin = 'round'
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+        ctx.strokeText(line, cx, y)
+        ctx.fillStyle = '#fff'
+        ctx.fillText(line, cx, y)
+        break
+      case 'candy': {
+        const g = ctx.createLinearGradient(0, y - size / 2, c.width, y + size / 2)
+        g.addColorStop(0, '#ff6ec4')
+        g.addColorStop(0.5, '#ffd36b')
+        g.addColorStop(1, '#5ad1ff')
+        ctx.lineWidth = 16
+        ctx.lineJoin = 'round'
+        ctx.strokeStyle = '#fff'
+        ctx.strokeText(line, cx, y)
+        ctx.fillStyle = g
+        ctx.fillText(line, cx, y)
+        break
+      }
       case 'script':
         ctx.shadowColor = 'rgba(0,0,0,0.45)'
         ctx.shadowBlur = 12

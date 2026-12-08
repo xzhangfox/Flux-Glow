@@ -1,0 +1,247 @@
+import { ART, artImage, emojiCanvas, photoSticker, textCanvas } from '../stickers'
+
+// Text and stickers laid over a video, each for a stretch of time: where it
+// sits (a center, a width as a fraction of the frame's width, a rotation —
+// as photo stickers), when it shows, and how it comes in, moves while it's
+// on, and goes out. The same drawing serves the preview and the export, so
+// what's seen while editing is what's written.
+
+export type InAnim = 'none' | 'fade' | 'pop' | 'slide' | 'drop' | 'zoom' | 'wipe'
+export type OutAnim = 'none' | 'fade' | 'pop' | 'slide' | 'wipe'
+export type LoopAnim = 'none' | 'pulse' | 'wiggle' | 'float'
+
+export const IN_ANIMS: { id: InAnim; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'fade', label: 'Fade' },
+  { id: 'pop', label: 'Pop' },
+  { id: 'slide', label: 'Slide up' },
+  { id: 'drop', label: 'Drop' },
+  { id: 'zoom', label: 'Zoom' },
+  { id: 'wipe', label: 'Typewriter' },
+]
+export const OUT_ANIMS: { id: OutAnim; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'fade', label: 'Fade' },
+  { id: 'pop', label: 'Pop' },
+  { id: 'slide', label: 'Slide down' },
+  { id: 'wipe', label: 'Wipe' },
+]
+export const LOOP_ANIMS: { id: LoopAnim; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'pulse', label: 'Pulse' },
+  { id: 'wiggle', label: 'Wiggle' },
+  { id: 'float', label: 'Float' },
+]
+
+/** What an overlay was made from: enough to make it again (a saved draft
+ *  keeps this, not the bitmap). */
+export type OverlaySource = { type: 'text'; text: string; style: string } | { type: 'art'; id: string } | { type: 'emoji'; char: string } | { type: 'photo'; blob: Blob }
+
+export interface Overlay {
+  id: number
+  src: OverlaySource
+  img: CanvasImageSource
+  /** height / width of the bitmap */
+  ratio: number
+  /** center, normalized to the frame */
+  x: number
+  y: number
+  /** width as a fraction of the frame width */
+  w: number
+  rot: number
+  /** seconds, in the source video's own time */
+  start: number
+  end: number
+  animIn: InAnim
+  animOut: OutAnim
+  loop: LoopAnim
+}
+
+/** Shortest an overlay can be, seconds. */
+export const MIN_LEN = 0.2
+/** A new overlay's length, seconds. */
+export const NEW_LEN = 3
+
+let nextId = 1
+export const newOverlayId = () => nextId++
+/** (after restoring a draft: new ids carry on past the restored ones) */
+export const reserveOverlayIds = (ids: number[]) => void (nextId = Math.max(nextId, ...ids.map((i) => i + 1)))
+
+/** The bitmap for an overlay's source. */
+export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasImageSource; ratio: number }> {
+  let img: CanvasImageSource
+  let ratio: number
+  if (src.type === 'text') {
+    const c = textCanvas(src.text, src.style)
+    img = c
+    ratio = c.height / c.width
+  } else if (src.type === 'emoji') {
+    img = emojiCanvas(src.char)
+    ratio = 1
+  } else if (src.type === 'art') {
+    const a = ART.find((x) => x.id === src.id) ?? ART[0]
+    const im = await artImage(a.svg)
+    img = im
+    ratio = im.naturalHeight / im.naturalWidth || 1
+  } else {
+    const c = await photoSticker(src.blob instanceof File ? src.blob : new File([src.blob], 'photo', { type: src.blob.type }))
+    img = c
+    ratio = c.height / c.width
+  }
+  return { img, ratio }
+}
+
+/** A label for the timeline. */
+export function overlayLabel(o: Pick<Overlay, 'src'>) {
+  const s = o.src
+  return s.type === 'text' ? s.text : s.type === 'emoji' ? s.char : s.type === 'art' ? (ART.find((a) => a.id === s.id)?.label ?? 'Sticker') : 'Photo'
+}
+
+/** Rows for the timeline: overlays that overlap in time go on separate
+ *  rows (the first row each fits in, in start order). */
+export function lanesOf(list: Overlay[]): { lane: Map<number, number>; count: number } {
+  const ends: number[] = []
+  const lane = new Map<number, number>()
+  for (const o of [...list].sort((a, b) => a.start - b.start || a.id - b.id)) {
+    let i = ends.findIndex((e) => e <= o.start + 1e-6)
+    if (i < 0) i = ends.length
+    ends[i] = o.end
+    lane.set(o.id, i)
+  }
+  return { lane, count: ends.length }
+}
+
+const easeOut = (x: number) => 1 - Math.pow(1 - x, 3)
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+function backOut(x: number) {
+  const c1 = 1.70158
+  const c3 = c1 + 1
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2)
+}
+function bounceOut(x: number) {
+  const n1 = 7.5625
+  const d1 = 2.75
+  if (x < 1 / d1) return n1 * x * x
+  if (x < 2 / d1) return n1 * (x -= 1.5 / d1) * x + 0.75
+  if (x < 2.5 / d1) return n1 * (x -= 2.25 / d1) * x + 0.9375
+  return n1 * (x -= 2.625 / d1) * x + 0.984375
+}
+
+/** How an overlay looks at time `t`: null when it isn't on. */
+export function poseAt(o: Overlay, t: number) {
+  if (t < o.start || t >= o.end) return null
+  const len = o.end - o.start
+  const dIn = o.animIn === 'wipe' ? Math.min(len * 0.6, 0.12 * Math.max(4, o.src.type === 'text' ? o.src.text.length : 4)) : Math.min(0.45, len / 2)
+  const dOut = Math.min(0.35, len / 2)
+  const pi = clamp01((t - o.start) / dIn)
+  const po = clamp01((o.end - t) / dOut)
+  let alpha = 1
+  let scale = 1
+  let dx = 0
+  let dy = 0
+  let rot = 0
+  /** 0..1 of the width shown, from the left */
+  let reveal = 1
+  /** 0..1 of the width hidden, from the left */
+  let hide = 0
+  if (pi < 1) {
+    switch (o.animIn) {
+      case 'fade':
+        alpha *= easeOut(pi)
+        break
+      case 'pop':
+        scale *= Math.max(0.01, backOut(pi))
+        alpha *= clamp01(pi * 3)
+        break
+      case 'slide':
+        dy += (1 - easeOut(pi)) * 0.08
+        alpha *= easeOut(pi)
+        break
+      case 'drop':
+        dy -= (1 - bounceOut(pi)) * 0.25
+        alpha *= clamp01(pi * 4)
+        break
+      case 'zoom':
+        scale *= 1 + (1 - easeOut(pi)) * 1.5
+        alpha *= easeOut(pi)
+        break
+      case 'wipe':
+        reveal = pi
+        break
+    }
+  }
+  if (po < 1) {
+    switch (o.animOut) {
+      case 'fade':
+        alpha *= easeOut(po)
+        break
+      case 'pop':
+        scale *= Math.max(0.01, easeOut(po))
+        break
+      case 'slide':
+        dy += (1 - easeOut(po)) * 0.08
+        alpha *= easeOut(po)
+        break
+      case 'wipe':
+        hide = 1 - po
+        break
+    }
+  }
+  const k = t - o.start
+  switch (o.loop) {
+    case 'pulse':
+      scale *= 1 + 0.06 * Math.sin(k * Math.PI * 2 * 1.2)
+      break
+    case 'wiggle':
+      rot += 0.07 * Math.sin(k * Math.PI * 2 * 2.2)
+      break
+    case 'float':
+      dy += 0.012 * Math.sin(k * Math.PI * 2 * 0.7)
+      break
+  }
+  return { alpha, scale, dx, dy, rot, reveal, hide }
+}
+
+const STILL = { alpha: 1, scale: 1, dx: 0, dy: 0, rot: 0, reveal: 1, hide: 0 }
+
+/** Draws every overlay on at `t`, in order (last on top), on a frame
+ *  W × H. `still`: one shown as it is, without its animation (being placed
+ *  in the editor). */
+export function drawOverlays(ctx: CanvasRenderingContext2D, list: Overlay[], t: number, W: number, H: number, still: number | null = null) {
+  for (const o of list) {
+    const p = o.id === still ? (t >= o.start && t < o.end ? STILL : null) : poseAt(o, t)
+    if (!p || p.alpha <= 0.001 || p.reveal <= 0 || p.hide >= 1) continue
+    const w = o.w * W * p.scale
+    const h = o.w * W * o.ratio * p.scale
+    ctx.save()
+    ctx.globalAlpha = p.alpha
+    ctx.translate((o.x + p.dx) * W, (o.y + p.dy) * H)
+    ctx.rotate(o.rot + p.rot)
+    if (p.reveal < 1 || p.hide > 0) {
+      ctx.beginPath()
+      ctx.rect(-w / 2 + w * p.hide, -h / 2, w * (p.reveal - p.hide), h)
+      ctx.clip()
+    }
+    ctx.drawImage(o.img, -w / 2, -h / 2, w, h)
+    ctx.restore()
+  }
+}
+
+// ---- Saving --------------------------------------------------------------------------
+
+export type SavedOverlay = Omit<Overlay, 'img' | 'ratio'>
+
+export const saveOverlay = ({ img: _img, ratio: _ratio, ...rest }: Overlay): SavedOverlay => rest
+
+export async function loadOverlays(list: SavedOverlay[]): Promise<Overlay[]> {
+  const out: Overlay[] = []
+  for (const s of list) {
+    try {
+      out.push({ ...s, ...(await overlayImage(s.src)) })
+    } catch {
+      // (a sticker that can't be made again is left out)
+    }
+  }
+  reserveOverlayIds(out.map((o) => o.id))
+  return out
+}

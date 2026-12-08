@@ -404,3 +404,21 @@ export function IconLive({ off, ...props }: IconProps & { off?: boolean }) {
     </svg>
   )
 }
+
+export function IconUndo(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M9 14 4 9l5-5" strokeLinejoin="round" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </svg>
+  )
+}
+
+export function IconRedo(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m15 14 5-5-5-5" strokeLinejoin="round" />
+      <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+    </svg>
+  )
+}

@@ -7,6 +7,15 @@ import { boxOf, unpack } from '../lib/video/faces'
 import { freeSpace, removeTemp, sweepTemp } from '../lib/video/disk'
 import { ensureSeekable } from '../lib/video/source'
 import { holdScreenOn } from '../lib/wakeLock'
+import { NEW_LEN, drawOverlays, loadOverlays, newOverlayId, overlayImage, poseAt, saveOverlay, type Overlay, type OverlaySource } from '../lib/video/overlays'
+import { loadDraft, saveDraft, sigOf, type DraftEdits } from '../lib/video/draft'
+import { stripFrames } from '../lib/video/strip'
+import { useHistory } from '../lib/history'
+import { ART, hitSticker } from '../lib/stickers'
+import Timeline, { type TimelineHandle } from './video/Timeline'
+import OverlayPanel from './video/OverlayPanel'
+import StickerPanel, { type StickerRequest } from './StickerPanel'
+import StickerLayer from './StickerLayer'
 import { EFFECTS, EFFECT_THUMBS, effectsChanged, findEffect, onEffectReady, prepareEffect } from '../lib/effects'
 import { effectsBlink, setEffectsBlink } from '../lib/effectPrefs'
 import { LOOKS, applyLook, findLook } from '../lib/looks'
@@ -35,9 +44,13 @@ import {
   IconPause,
   IconPeople,
   IconPlay,
+  IconRedo,
   IconRefresh,
   IconSparkle,
   IconSpinner,
+  IconSticker,
+  IconText,
+  IconUndo,
   IconWand,
 } from './icons'
 
@@ -57,9 +70,11 @@ const PREVIEW_MAX = 720
 /** Tag and lane colours, one per person (cycled). */
 const PERSON_COLORS = ['#f5c542', '#4fd1c5', '#f687b3', '#90cdf4', '#b794f4', '#f6ad55', '#68d391', '#fc8181']
 const colorOf = (id: number) => PERSON_COLORS[(id - 1) % PERSON_COLORS.length]
+/** Pictures along the timeline. */
+const STRIP_FRAMES = 24
 
 type Phase = 'preparing' | 'analyzing' | 'ready' | 'error'
-type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter'
+type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay'
 type Target = 'all' | number
 
 function fmt(s: number) {
@@ -146,7 +161,7 @@ const sameParams = (a: EditParams, b: EditParams) =>
 
 function TrayButton({ icon: Icon, label, onClick, active, dot }: { icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; onClick: () => void; active?: boolean; dot?: boolean }) {
   return (
-    <button onClick={onClick} aria-label={label} aria-pressed={active} data-panel-toggle="" className="flex flex-col items-center gap-1 w-[3.4rem] text-white/85">
+    <button onClick={onClick} aria-label={label} aria-pressed={active} data-panel-toggle="" className="flex flex-col items-center gap-1 w-[3.1rem] flex-shrink-0 text-white/85">
       <span className={`relative w-10 h-10 rounded-full flex items-center justify-center border transition ${active ? 'bg-primary text-black border-primary' : 'bg-white/[0.06] border-white/15'}`}>
         <Icon className="w-[18px] h-[18px]" />
         {dot && !active && <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-primary ring-2 ring-black/60" />}
@@ -199,6 +214,17 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const [panel, setPanel] = useState<Panel | null>(null)
   const [accFor, setAccFor] = useState<string | null>(null)
   const [mergeFrom, setMergeFrom] = useState<number | null>(null)
+  // The cut (source seconds; end null: to the end), and the text and
+  // stickers laid over the clip.
+  const [trim, setTrim] = useState<{ start: number; end: number | null }>({ start: 0, end: null })
+  const [overlays, setOverlays] = useState<Overlay[]>([])
+  const [selOv, setSelOv] = useState<number | null>(null)
+  const [frames, setFrames] = useState<(string | undefined)[]>([])
+  const timelineRef = useRef<TimelineHandle>(null)
+  // A draft of this clip saved earlier: put back once it's analysed.
+  const draftRef = useRef<DraftEdits | null>(null)
+  // (a tap on a sticker on the video isn't a tap to play)
+  const layerTouched = useRef(false)
 
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
@@ -219,7 +245,6 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const [exporting, setExporting] = useState<{ progress: number; started: number } | null>(null)
   const exportAbort = useRef<AbortController | null>(null)
   const [exported, setExported] = useState<ExportResult | null>(null)
-  const [askLeave, setAskLeave] = useState(false)
   const dirty = useRef(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -228,8 +253,8 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const previewRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
-  const state = useRef({ all, per, off, showBefore })
-  state.current = { all, per, off, showBefore }
+  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv })
+  state.current = { all, per, off, showBefore, overlays, trim, selOv }
 
   const previewBox = useElementSize(previewRef)
   const bottomBox = useElementSize(bottomRef)
@@ -262,6 +287,17 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
       try {
         preloadVideoModels().catch(() => {})
         void sweepTemp()
+        // Edited before? Carry on from there (with the camera kind it was
+        // analysed for, so it's the same people).
+        const d = await loadDraft()
+        if (ac.signal.aborted) return
+        if (d && d.sig === sigOf(file)) {
+          draftRef.current = d.edits
+          if (d.edits.fixedCam !== loadFixedCamera()) {
+            saveFixedCamera(d.edits.fixedCam)
+            setFixedCam(d.edits.fixedCam)
+          }
+        }
         const src = await ensureSeekable(file)
         if (ac.signal.aborted) return
         objectUrl = URL.createObjectURL(src)
@@ -324,6 +360,21 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         setPeople(an.people)
         setPer(Object.fromEntries(an.people.map((p) => [p.id, { ...initial }])))
         setOff({})
+        const d = draftRef.current
+        draftRef.current = null
+        if (d) {
+          const ids = new Set(an.people.map((p) => p.id))
+          setAll(d.all)
+          setPer(Object.fromEntries(an.people.map((p) => [p.id, d.per[p.id] ?? { ...d.all }])))
+          setOff(Object.fromEntries(Object.entries(d.off).filter(([id]) => ids.has(Number(id)))))
+          setTrim(d.trim)
+          const ov = await loadOverlays(d.overlays)
+          if (ac.signal.aborted) return
+          setOverlays(ov)
+          dirty.current = true
+          showToast('Picked up where you left off')
+        }
+        freshHistory.current = true
         setProgress(1)
         setPhase('ready')
       } catch (e) {
@@ -339,6 +390,32 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
       release()
     }
   }, [source, fixedCam, initial])
+  // The pictures along the timeline.
+  useEffect(() => {
+    if (!source) return
+    const ac = new AbortController()
+    const urls: string[] = []
+    setFrames([])
+    void stripFrames(
+      source,
+      STRIP_FRAMES,
+      72,
+      (i, u) => {
+        urls.push(u)
+        setFrames((f) => {
+          const n = f.length ? [...f] : new Array<string | undefined>(STRIP_FRAMES)
+          n[i] = u
+          return n
+        })
+      },
+      ac.signal,
+    )
+    return () => {
+      ac.abort()
+      urls.forEach((u) => URL.revokeObjectURL(u))
+    }
+  }, [source])
+
   const chooseFixedCam = (on: boolean) => {
     saveFixedCamera(on)
     setFixedCam(on)
@@ -405,7 +482,9 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         out.width = w
         out.height = h
       }
-      out.getContext('2d')!.drawImage(result, 0, 0)
+      const oc = out.getContext('2d')!
+      oc.drawImage(result, 0, 0)
+      if (!s.showBefore && s.overlays.length) drawOverlays(oc, s.overlays, time, w, h, v.paused ? s.selOv : null)
       if (v.paused) updateTags(time)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -443,7 +522,16 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     const rvfc = typeof v.requestVideoFrameCallback === 'function'
     const tick = (_now: number, meta?: VideoFrameCallbackMetadata) => {
       if (stop) return
-      renderNow(meta?.mediaTime ?? v.currentTime)
+      const t = meta?.mediaTime ?? v.currentTime
+      // (the end of the cut: stop there)
+      const end = state.current.trim.end ?? v.duration
+      if (t >= end - 0.01) {
+        v.pause()
+        v.currentTime = end
+        return
+      }
+      renderNow(t)
+      timelineRef.current?.follow(t)
       const n = performance.now()
       if (n - lastUi > 120) {
         lastUi = n
@@ -464,14 +552,15 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     if (playing) return
     const t = setTimeout(() => renderNow(), 16)
     return () => clearTimeout(t)
-  }, [all, per, off, showBefore, playing, phase, renderNow])
+  }, [all, per, off, showBefore, overlays, selOv, playing, phase, renderNow])
 
   const togglePlay = () => {
     const v = videoRef.current
     if (!v || phase !== 'ready') return
     if (v.paused) {
       setTags([])
-      if (v.ended || v.currentTime >= v.duration - 0.05) v.currentTime = 0
+      const { start, end } = state.current.trim
+      if (v.ended || v.currentTime < start - 0.01 || v.currentTime >= (end ?? v.duration) - 0.05) v.currentTime = start
       v.play().catch(() => {})
     } else v.pause()
   }
@@ -576,6 +665,161 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
 
   const customised = (id: number) => !!per[id] && !sameParams(per[id], all)
 
+  // ---- Undo, and the draft kept on this device ----
+  const histValue = useMemo(() => ({ all, per, off, overlays, trim }), [all, per, off, overlays, trim])
+  const applyHist = useCallback((v: typeof histValue) => {
+    dirty.current = true
+    setAll(v.all)
+    setPer(v.per)
+    setOff(v.off)
+    setOverlays(v.overlays)
+    setTrim(v.trim)
+    setSelOv((id) => (id !== null && v.overlays.some((o) => o.id === id) ? id : null))
+  }, [])
+  const history = useHistory(histValue, applyHist)
+  // (once analysed: nothing before it to go back to)
+  const freshHistory = useRef(false)
+  useEffect(() => {
+    if (phase !== 'ready' || !freshHistory.current) return
+    freshHistory.current = false
+    history.reset(histValue)
+  }, [phase, histValue, history])
+  // Undo / redo from a keyboard.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || (e.target as Element).closest?.('input, textarea')) return
+      e.preventDefault()
+      if (e.shiftKey) history.redo()
+      else history.undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [history])
+
+  const thumbRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (phase !== 'ready' || !source || !dirty.current) return
+    const t = setTimeout(() => {
+      if (!thumbRef.current && displayRef.current?.width) {
+        const c = document.createElement('canvas')
+        const d = displayRef.current
+        const k = 120 / Math.max(d.width, d.height)
+        c.width = Math.round(d.width * k)
+        c.height = Math.round(d.height * k)
+        c.getContext('2d')!.drawImage(d, 0, 0, c.width, c.height)
+        thumbRef.current = c.toDataURL('image/jpeg', 0.7)
+      }
+      void saveDraft(source, { all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam }, thumbRef.current)
+    }, 800)
+    return () => clearTimeout(t)
+  }, [histValue, phase, source, fixedCam, all, per, off, overlays, trim])
+
+  // ---- Scrubbing and the cut ----
+  const end = trim.end ?? duration
+  const seekRaf = useRef(0)
+  const seekTo = useRef(0)
+  const seek = (t: number) => {
+    setTime(t)
+    seekTo.current = t
+    if (seekRaf.current) return
+    seekRaf.current = requestAnimationFrame(() => {
+      seekRaf.current = 0
+      const v = videoRef.current
+      if (v && Math.abs(v.currentTime - seekTo.current) > 1e-3) v.currentTime = seekTo.current
+    })
+  }
+  const setCut = (start: number, e: number, which: 'start' | 'end') => {
+    dirty.current = true
+    setTrim({ start: start < 0.01 ? 0 : start, end: e >= duration - 0.01 ? null : e })
+    seek(which === 'start' ? start : Math.max(start, e - 0.03))
+  }
+
+  // ---- Text and stickers ----
+  const sel = overlays.find((o) => o.id === selOv) ?? null
+  const updateOverlay = (id: number, patch: Partial<Overlay>) => {
+    dirty.current = true
+    setOverlays((l) => l.map((o) => (o.id === id ? { ...o, ...patch } : o)))
+  }
+  const pickOverlay = (id: number | null) => {
+    setSelOv(id)
+    setPanel(id === null ? null : 'overlay')
+    const o = overlays.find((x) => x.id === id)
+    // (one not on at the playhead: go to it, so it can be moved on the video)
+    if (o && (time < o.start || time >= o.end)) {
+      videoRef.current?.pause()
+      seek(o.start + Math.min(0.5, (o.end - o.start) / 2))
+    }
+  }
+  const addOverlay = async (src: OverlaySource) => {
+    let made
+    try {
+      made = await overlayImage(src)
+    } catch {
+      showToast("Couldn't add that")
+      return
+    }
+    videoRef.current?.pause()
+    const dur = duration || 1
+    const start = Math.min(Math.max(time, trim.start), Math.max(trim.start, end - 0.5))
+    const fw = src.type === 'text' ? 0.62 : src.type === 'emoji' ? 0.26 : src.type === 'art' ? 0.32 : 0.42
+    const w = Math.min(fw, (0.6 * aspect) / made.ratio)
+    const k = overlays.filter((o) => o.start < start + NEW_LEN && o.end > start).length % 4
+    const o: Overlay = {
+      id: newOverlayId(),
+      src,
+      ...made,
+      x: 0.5,
+      y: (src.type === 'text' ? 0.5 : 0.4) + k * 0.07,
+      w,
+      rot: 0,
+      start,
+      end: Math.min(dur, Math.max(start + 0.5, Math.min(end, start + NEW_LEN))),
+      animIn: 'pop',
+      animOut: 'fade',
+      loop: 'none',
+    }
+    dirty.current = true
+    setOverlays((l) => [...l, o])
+    setSelOv(o.id)
+    setPanel('overlay')
+  }
+  const addFromPanel = (req: StickerRequest) => {
+    if (req.kind === 'text') void addOverlay({ type: 'text', text: req.text, style: req.style })
+    else if (req.kind === 'emoji') void addOverlay({ type: 'emoji', char: req.char })
+    else if (req.kind === 'art') void addOverlay({ type: 'art', id: ART.find((a) => a.svg === req.svg)?.id ?? ART[0].id })
+    else void addOverlay({ type: 'photo', blob: req.file })
+  }
+  const setOverlayText = async (id: number, text: string, style: string) => {
+    const o = overlays.find((x) => x.id === id)
+    if (!o) return
+    const made = await overlayImage({ type: 'text', text, style })
+    // (the same height of letters, however long the words get)
+    setOverlays((l) => l.map((x) => (x.id === id ? { ...x, src: { type: 'text', text, style }, ...made, w: Math.min(1.6, (x.w * x.ratio) / made.ratio) } : x)))
+    dirty.current = true
+  }
+  const duplicateOverlay = (id: number) => {
+    const o = overlays.find((x) => x.id === id)
+    if (!o) return
+    const len = o.end - o.start
+    const s0 = o.end + len <= (duration || 0) ? o.end : o.start
+    const c: Overlay = { ...o, id: newOverlayId(), start: s0, end: s0 + len, y: s0 === o.start ? o.y + 0.06 : o.y }
+    dirty.current = true
+    setOverlays((l) => [...l, c])
+    setSelOv(c.id)
+    if (s0 !== o.start) seek(c.start + Math.min(0.5, len / 2))
+  }
+  const deleteOverlay = (id: number) => {
+    dirty.current = true
+    setOverlays((l) => l.filter((o) => o.id !== id))
+    setSelOv(null)
+    setPanel(null)
+  }
+  // (a panel closed: nothing picked any more)
+  useEffect(() => {
+    if (panel !== 'overlay') setSelOv(null)
+  }, [panel])
+  const onVideo = overlays.filter((o) => poseAt(o, time))
+
   // ---- Export ----
   // The last export stays on disk (a long one is gigabytes) until the next
   // one starts, or the editor closes.
@@ -585,7 +829,9 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     setExportSheet(true)
     freeSpace().then(setSpace, () => setSpace(null))
   }
-  const plan = srcInfo ? planExport(srcInfo, { size: outSize, fps: outFps, bitrate: outRate }) : null
+  // (what the cut keeps)
+  const cutInfo = srcInfo ? { ...srcInfo, duration: Math.max(0.05, (trim.end ?? srcInfo.duration) - trim.start) } : null
+  const plan = cutInfo ? planExport(cutInfo, { size: outSize, fps: outFps, bitrate: outRate }) : null
 
   const startExport = async () => {
     const an = analysisRef.current
@@ -613,7 +859,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         shown = now
         setExporting((e) => (e ? { ...e, progress: p } : e))
       }
-      const res = await exportVideo(source, an, (id) => paramsFor(id, snapshot), snapshot.all, { size: outSize, fps: outFps, bitrate: outRate, quality }, onProgress, ac.signal)
+      const res = await exportVideo(source, an, (id) => paramsFor(id, snapshot), snapshot.all, { size: outSize, fps: outFps, bitrate: outRate, quality }, onProgress, ac.signal, { trim: snapshot.trim, overlays: snapshot.overlays })
       lastExport.current = res.blob
       if (res.frames.written !== null && res.frames.written !== res.frames.expected) console.warn(`Export: ${res.frames.expected} frames sent, ${res.frames.written} in the file`)
       setExported(res)
@@ -628,7 +874,12 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     }
   }
 
-  const leave = () => (dirty.current ? setAskLeave(true) : onClose())
+  // (the edits are kept on this device: saved now, in case the last change
+  // hasn't been yet)
+  const leave = () => {
+    if (dirty.current && source && phase === 'ready') void saveDraft(source, { all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam }, thumbRef.current)
+    onClose()
+  }
 
   // ---- Layout ----
   const topInset = 'max(0.75rem, env(safe-area-inset-top))'
@@ -684,7 +935,22 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
 
       {/* Preview */}
       <div ref={previewRef} className="absolute inset-x-0 flex items-center justify-center" style={{ top: `calc(${topInset} + 3.25rem)`, bottom: bottomH.current || bottomBox.height }}>
-        <div className="relative" style={{ width: fit.width, height: fit.height }} onClick={() => ready && !panel && togglePlay()}>
+        <div
+          className="relative"
+          style={{ width: fit.width, height: fit.height }}
+          onClick={(e) => {
+            if (layerTouched.current) {
+              layerTouched.current = false
+              return
+            }
+            if (!ready || panel) return
+            // (a tap on text or a sticker picks it)
+            const r = e.currentTarget.getBoundingClientRect()
+            const hit = !playing && hitSticker(onVideo, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, r.width, r.height)
+            if (hit) pickOverlay(hit.id)
+            else togglePlay()
+          }}
+        >
           <canvas ref={displayRef} className="block w-full h-full rounded-md" />
           {ready && !playing && !showBefore && (
             <div className="absolute inset-0">
@@ -720,6 +986,27 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
                   </button>
                 )
               })}
+            </div>
+          )}
+          {ready && !playing && !showBefore && onVideo.length > 0 && (panel === 'overlay' || panel === 'text' || panel === 'stickers') && (
+            <div data-keep-panel className="absolute inset-0">
+              <StickerLayer
+                stickers={onVideo}
+                selectedId={selOv}
+                width={fit.width}
+                height={fit.height}
+                onSelect={(id) => {
+                  if (id === null && selOv === null) return
+                  layerTouched.current = true
+                  setSelOv(id)
+                  setPanel(id === null ? null : 'overlay')
+                }}
+                onUpdate={(id, patch) => updateOverlay(id, patch)}
+                onDelete={(id) => {
+                  layerTouched.current = true
+                  deleteOverlay(id)
+                }}
+              />
             </div>
           )}
           {ready && !playing && tags.length === 0 && !panel && (
@@ -822,7 +1109,26 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-stretch">
         {panel && ready && (
           <div ref={panelRef} key={panel + lookKey} className="fg-panel rounded-t-[22px] bg-black/55 backdrop-blur-xl border-t border-white/10 px-3.5 pt-3 pb-1">
-            {panel !== 'filter' && (
+            {panel === 'text' && <StickerPanel key="text" title="Text" initialTab="text" count={overlays.length} onAdd={addFromPanel} onClearAll={() => {
+              dirty.current = true
+              setOverlays([])
+            }} />}
+            {panel === 'stickers' && <StickerPanel key="stickers" count={overlays.length} onAdd={addFromPanel} onClearAll={() => {
+              dirty.current = true
+              setOverlays([])
+            }} />}
+            {panel === 'overlay' && sel && (
+              <OverlayPanel
+                key={sel.id}
+                overlay={sel}
+                onChange={(patch) => updateOverlay(sel.id, patch)}
+                onText={(t, st) => void setOverlayText(sel.id, t, st)}
+                onDuplicate={() => duplicateOverlay(sel.id)}
+                onDelete={() => deleteOverlay(sel.id)}
+                onDone={() => setPanel(null)}
+              />
+            )}
+            {panel !== 'filter' && panel !== 'text' && panel !== 'stickers' && panel !== 'overlay' && (
               <div className="flex items-center gap-1.5 mb-1.5 text-[11px] text-white/60">
                 {target === 'all' ? <IconPeople className="w-3.5 h-3.5" /> : <span className="w-2.5 h-2.5 rounded-full" style={{ background: colorOf(target) }} />}
                 Editing <span className="text-white font-semibold">{targetName}</span>
@@ -927,54 +1233,41 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         )}
 
         <div ref={bottomRef} className="bg-black/60 backdrop-blur-2xl border-t border-white/10 px-3 pt-2.5" style={{ paddingBottom: 'max(0.7rem, env(safe-area-inset-bottom))' }}>
-          {/* Timeline */}
-          <div className="flex items-center gap-2.5">
+          {/* Play, time, undo; the timeline */}
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="text-[10.5px] text-white/65 tabular-nums flex-1">
+              {fmt(time)} <span className="text-white/35">/ {fmt(duration)}</span>
+              {(trim.start > 0 || trim.end !== null) && <span className="text-primary/90"> · cut {fmt(end - trim.start)}</span>}
+            </span>
             <button aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={togglePlay} className="w-9 h-9 rounded-full bg-white/10 text-white flex items-center justify-center disabled:opacity-40">
               {playing ? <IconPause className="w-[18px] h-[18px]" /> : <IconPlay className="w-[18px] h-[18px] ml-0.5" />}
             </button>
-            <div className="relative flex-1 h-9">
-              {/* Where each person is on screen. */}
-              <div className="absolute inset-x-[7px] top-[24px] h-[9px] flex flex-col gap-[2px] pointer-events-none">
-                {people.slice(0, 4).map((p) => (
-                  <div key={p.id} className="relative h-[1.5px] flex-1">
-                    {p.spans.map(([a, b], i) => (
-                      <span
-                        key={i}
-                        className="absolute h-full rounded-full"
-                        style={{
-                          left: `${(a / Math.max(0.001, duration)) * 100}%`,
-                          width: `${(Math.max(0.05, b - a) / Math.max(0.001, duration)) * 100}%`,
-                          background: colorOf(p.id),
-                          opacity: target === 'all' || target === p.id ? 0.95 : 0.3,
-                        }}
-                      />
-                    ))}
-                  </div>
-                ))}
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={Number.isFinite(duration) && duration > 0 ? duration : 1}
-                step={0.001}
-                value={time}
-                disabled={!ready}
-                aria-label="Position in the video"
-                onChange={(e) => {
-                  const v = videoRef.current
-                  const t = Number(e.target.value)
-                  setTime(t)
-                  if (v) {
-                    if (typeof v.fastSeek === 'function' && !v.paused) v.fastSeek(t)
-                    else v.currentTime = t
-                  }
-                }}
-                className="absolute inset-x-0 top-0 h-6 w-full accent-primary"
-              />
+            <div className="flex-1 flex justify-end gap-1.5">
+              <button aria-label="Undo" disabled={!ready || !history.canUndo} onClick={history.undo} className="w-8 h-8 rounded-full bg-white/[0.07] text-white flex items-center justify-center disabled:opacity-30">
+                <IconUndo className="w-4 h-4" />
+              </button>
+              <button aria-label="Redo" disabled={!ready || !history.canRedo} onClick={history.redo} className="w-8 h-8 rounded-full bg-white/[0.07] text-white flex items-center justify-center disabled:opacity-30">
+                <IconRedo className="w-4 h-4" />
+              </button>
             </div>
-            <span className="text-[10.5px] text-white/65 tabular-nums w-[70px] text-right">
-              {fmt(time)} / {fmt(duration)}
-            </span>
+          </div>
+          <div data-keep-panel className="-mx-3">
+            <Timeline
+              ref={timelineRef}
+              duration={duration}
+              time={time}
+              frames={frames}
+              trim={{ start: trim.start, end }}
+              people={people.map((p) => ({ id: p.id, spans: p.spans, color: colorOf(p.id), dim: !(target === 'all' || target === p.id) }))}
+              overlays={overlays}
+              selected={selOv}
+              disabled={!ready}
+              onScrubStart={() => videoRef.current?.pause()}
+              onScrub={seek}
+              onTrim={setCut}
+              onSelect={pickOverlay}
+              onOverlay={updateOverlay}
+            />
           </div>
 
           {/* People */}
@@ -1057,7 +1350,9 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
           </div>
 
           {/* Tools */}
-          <div className="flex items-center justify-between mt-2">
+          <div className="flex items-center justify-between gap-0.5 mt-2 overflow-x-auto no-scrollbar -mx-1 px-1">
+            <TrayButton icon={IconText} label="Text" active={panel === 'text'} dot={overlays.some((o) => o.src.type === 'text')} onClick={() => setPanel((v) => (v === 'text' ? null : 'text'))} />
+            <TrayButton icon={IconSticker} label="Stickers" active={panel === 'stickers'} dot={overlays.some((o) => o.src.type !== 'text')} onClick={() => setPanel((v) => (v === 'stickers' ? null : 'stickers'))} />
             <TrayButton icon={IconWand} label="Looks" active={panel === 'looks'} dot={!!look.id} onClick={() => setPanel((v) => (v === 'looks' ? null : 'looks'))} />
             <TrayButton icon={IconSparkle} label="Beauty" active={panel === 'beauty'} dot={changedFrom(current, BEAUTY_KEYS)} onClick={() => setPanel((v) => (v === 'beauty' ? null : 'beauty'))} />
             <TrayButton icon={IconFaceOutline} label="Shape" active={panel === 'shape'} dot={changedFrom(current, SHAPE_KEYS)} onClick={() => setPanel((v) => (v === 'shape' ? null : 'shape'))} />
@@ -1095,10 +1390,10 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
           {plan && srcInfo && (
             <div className="text-[11.5px] text-white/60 mb-1 space-y-1">
               <p>
-                {plan.width}×{plan.height} · {outFps ? fpsChoices(srcInfo).find((o) => o.value === outFps)?.label : fpsChoices(srcInfo)[0].label} fps · about <span className="text-white font-semibold">{fmtBytes(plan.bytes)}</span> for {fmt(srcInfo.duration)}
+                {plan.width}×{plan.height} · {outFps ? fpsChoices(srcInfo).find((o) => o.value === outFps)?.label : fpsChoices(srcInfo)[0].label} fps · about <span className="text-white font-semibold">{fmtBytes(plan.bytes)}</span> for {fmt(cutInfo?.duration ?? srcInfo.duration)}
               </p>
               {space !== null && space < plan.bytes * 1.1 && <p className="text-danger">This device has only {fmtBytes(space)} free for it — choose a smaller size or bitrate, or free up space.</p>}
-              {srcInfo.duration > 15 * 60 && <p>A long video takes a long time — keep this page open and the screen on until it's done.</p>}
+              {(cutInfo?.duration ?? srcInfo.duration) > 15 * 60 && <p>A long video takes a long time — keep this page open and the screen on until it's done.</p>}
             </div>
           )}
           <button onClick={startExport} className="w-full h-11 mt-2 rounded-full bg-primary text-black text-sm font-semibold">
@@ -1159,21 +1454,6 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
               className="flex-1 h-11 rounded-full bg-primary text-black text-sm font-semibold"
             >
               Analyse again
-            </button>
-          </div>
-        </Sheet>
-      )}
-
-      {askLeave && (
-        <Sheet onDismiss={() => setAskLeave(false)}>
-          <p className="text-white text-[15px] font-semibold mb-1">Leave the video editor?</p>
-          <p className="text-white/60 text-[12px] mb-4">Your edits haven't been exported and will be lost.</p>
-          <div className="flex gap-3">
-            <button onClick={() => setAskLeave(false)} className="flex-1 h-11 rounded-full bg-white/10 text-white text-sm font-semibold">
-              Keep editing
-            </button>
-            <button onClick={onClose} className="flex-1 h-11 rounded-full bg-danger text-white text-sm font-semibold">
-              Leave
             </button>
           </div>
         </Sheet>

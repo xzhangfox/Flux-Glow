@@ -15,7 +15,7 @@ import { FaceScout } from './follow'
 
 type In =
   | { type: 'analyse'; file: Blob; fixed: boolean; cpu: boolean }
-  | { type: 'scout'; file: Blob; data: AnalysisData; workMax: number; wanted: number[]; cpu: boolean }
+  | { type: 'scout'; file: Blob; data: AnalysisData; workMax: number; wanted: number[]; cpu: boolean; from?: number }
   | { type: 'credit'; n: number }
 
 const post = (m: unknown, transfer: Transferable[] = []) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m, transfer)
@@ -68,7 +68,7 @@ self.onmessage = async (e: MessageEvent<In>) => {
       post({ type: 'done', data }, transfer)
     } else {
       const an = await analysisFrom(m.data, false)
-      const scout = await FaceScout.open(m.file, an, m.workMax, m.wanted)
+      const scout = await FaceScout.open(m.file, an, m.workMax, m.wanted, m.from ?? 0)
       for (;;) {
         while (credit <= 0) await new Promise<void>((r) => (wake = r))
         wake = null

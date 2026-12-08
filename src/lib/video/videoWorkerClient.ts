@@ -115,7 +115,7 @@ export class RemoteScout {
    *  then they truly run alongside the page, on a core of their own — on
    *  the GPU they'd queue behind the page's own GPU work, the 3D effects
    *  (as the live tracker found: trackerWorker.ts). */
-  static open(file: Blob, an: VideoAnalysis, workMax: number, wanted: number[]): Promise<RemoteScout | null> {
+  static open(file: Blob, an: VideoAnalysis, workMax: number, wanted: number[], from = 0): Promise<RemoteScout | null> {
     const w = start()
     if (!w) return Promise.resolve(null)
     return new Promise((resolve) => {
@@ -137,7 +137,7 @@ export class RemoteScout {
         w.terminate()
         resolve(null)
       }
-      w.postMessage({ type: 'scout', file, data: an.data(), workMax, wanted, cpu: true })
+      w.postMessage({ type: 'scout', file, data: an.data(), workMax, wanted, cpu: true, from })
     })
   }
 

@@ -7,6 +7,7 @@ import { unpack } from './faces'
 import { FaceScout } from './follow'
 import { RemoteScout } from './videoWorkerClient'
 import { markShareable, withFrameDurations } from './source'
+import { drawOverlays, poseAt, type Overlay } from './overlays'
 
 // Renders the edited video: every frame decoded, the people in it found
 // again (FaceScout: exact for that frame, steadied with the frames either
@@ -31,6 +32,13 @@ export interface ExportOptions {
   /** Full-quality retouching (edge-aware, as for photos) or the faster
    *  preview-grade pass. */
   quality: 'high' | 'fast'
+}
+
+/** The cut and what's laid over it: the part of the clip to keep (source
+ *  seconds; end null: to the end), and text and stickers. */
+export interface ExportEdit {
+  trim?: { start: number; end: number | null }
+  overlays?: Overlay[]
 }
 
 export interface ExportResult {
@@ -152,13 +160,17 @@ export async function exportVideo(
   opts: ExportOptions,
   onProgress: (p: number) => void,
   signal?: AbortSignal,
+  edit: ExportEdit = {},
 ): Promise<ExportResult> {
   if (!canExportVideo()) throw new Error('Exporting video needs a newer browser (WebCodecs).')
   // (a recording's WebM has frames without durations, which re-encoding
   // would drop)
   const src = await withFrameDurations(file)
-  const info = await probeSource(src)
+  const full = await probeSource(src)
+  const cut = trimOf(edit.trim, full.duration)
+  const info = cut ? { ...full, duration: cut.end - cut.start } : full
   const plan = planExport(info, opts)
+  const overlays = edit.overlays ?? []
   const { width: W, height: H } = plan
   const F = opts.fps && opts.fps < info.fps - 0.01 ? opts.fps : null
   const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: W, height: H, bitrate: plan.bitrate })
@@ -176,7 +188,7 @@ export async function exportVideo(
     // (none: no faces to find at all).
     const wanted = analysis.people.filter((p) => paramsFor(p.id)).map((p) => p.id)
     const workMax = Math.min(1280, Math.max(W, H))
-    if (wanted.length) scout = (await RemoteScout.open(src, analysis, workMax, wanted)) ?? (await FaceScout.open(src, analysis, workMax, wanted))
+    if (wanted.length) scout = (await RemoteScout.open(src, analysis, workMax, wanted, cut?.start)) ?? (await FaceScout.open(src, analysis, workMax, wanted, cut?.start))
     const canvas = document.createElement('canvas')
     canvas.width = W
     canvas.height = H
@@ -187,7 +199,9 @@ export async function exportVideo(
     const effectsReady = effectWaiter()
     // The converter starts its output at the first frame (or sound): source
     // times are this much later.
-    const startTs = Math.max(0, await input.getFirstTimestamp())
+    // (with a cut, they start at its start)
+    const startTs = cut ? cut.start : Math.max(0, await input.getFirstTimestamp())
+    let compose: HTMLCanvasElement | null = null
     let expected = 0
 
     // AAC sound where this browser can encode it (a recording's Opus is
@@ -198,6 +212,7 @@ export async function exportVideo(
       input,
       output,
       ...(aac ? { audio: { codec: 'aac' as const } } : {}),
+      ...(cut ? { trim: cut } : {}),
       video: {
         // Phone videos are often stored sideways with a "rotate" flag; bake
         // the rotation into the frames so each one comes to `process`
@@ -226,7 +241,17 @@ export async function exportVideo(
             if (params) faces.push({ landmarks: unpack(f.lm), params, slot: `p${f.id}` })
           }
           await effectsReady(faces)
-          const out = processFaces(canvas, faces, frame, hq, t)
+          let out = processFaces(canvas, faces, frame, hq, t)
+          // Text and stickers on top, at this frame's time in the clip.
+          const st = t + startTs
+          if (overlays.some((o) => poseAt(o, st))) {
+            compose ??= Object.assign(document.createElement('canvas'), { width: W, height: H })
+            const cc = compose.getContext('2d')!
+            cc.imageSmoothingQuality = 'high'
+            cc.drawImage(out, 0, 0, W, H)
+            drawOverlays(cc, overlays, st, W, H)
+            out = compose
+          }
           if (!ticks) {
             expected++
             return out
@@ -259,6 +284,15 @@ export async function exportVideo(
     scout?.dispose()
     input.dispose()
   }
+}
+
+/** A cut worth making (null: the whole clip). */
+function trimOf(trim: ExportEdit['trim'], duration: number): { start: number; end: number } | null {
+  if (!trim) return null
+  const start = Math.max(0, trim.start)
+  const end = Math.min(duration, trim.end ?? duration)
+  if (start < 0.01 && end > duration - 0.01) return null
+  return end - start > 0.05 ? { start, end } : null
 }
 
 /** Video frames in a finished file (from its index), or null if it can't
