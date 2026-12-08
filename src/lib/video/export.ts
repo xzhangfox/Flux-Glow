@@ -9,7 +9,8 @@ import { RemoteScout } from './videoWorkerClient'
 import { markShareable, withFrameDurations } from './source'
 import { drawOverlays, poseAt, type FaceAt, type Overlay } from './overlays'
 import { drawScenes, sceneAt, type SceneClip } from './scene'
-import { cutAt, cutBefore, cutBetween, tidy, type Range } from './cuts'
+import { tidy, type Range } from './cuts'
+import { TimeMap, type Freeze, type Seg, type Speed } from './timemap'
 import { drawDanmaku, type Placed } from './danmaku'
 import { audioProcessor, plainAudio, type AudioEdit } from './mix'
 
@@ -53,6 +54,9 @@ export interface ExportEdit {
   scenes?: SceneClip[]
   /** Where each person's face is (text and stickers that follow one). */
   faceAt?: FaceAt
+  /** Parts sped up, slowed down or reversed; frames held still. */
+  speeds?: Speed[]
+  freezes?: Freeze[]
 }
 
 export interface ExportResult {
@@ -185,7 +189,7 @@ export async function exportVideo(
   const span = cut ?? { start: 0, end: full.duration }
   // (only what's inside the trim counts)
   const cuts = tidy(edit.cuts ?? [], span.start, span.end)
-  const info = { ...full, duration: span.end - span.start - cutBetween(cuts, span.start, span.end) }
+  const info = { ...full, duration: new TimeMap(span, cuts, edit.speeds, edit.freezes).duration }
   const plan = planExport(info, opts)
   const overlays = edit.overlays ?? []
   const danmaku = edit.danmaku ?? []
@@ -222,18 +226,49 @@ export async function exportVideo(
     const startTs = cut ? cut.start : Math.max(0, await input.getFirstTimestamp())
     let compose: HTMLCanvasElement | null = null
     let expected = 0
+    // Output time of each moment (from the first frame out).
+    const map = new TimeMap({ start: startTs, end: span.end }, cuts, edit.speeds, edit.freezes)
+    // Frames ticking at a steady rate out (a lower rate chosen, or parts
+    // faster or slower): each output frame shows the source frame on
+    // screen then.
+    const G = F ?? (map.simple ? null : info.fps)
+    const ticksIn = (a: number, b: number) => {
+      const ks: number[] = []
+      for (let k = Math.ceil(a * G! - 1e-6); k / G! < b - 1e-6; k++) ks.push(k)
+      return ks
+    }
+    // A part played backwards: its frames (kept small, as JPEGs) wait for
+    // its end, then go out last first.
+    let back: { seg: Seg; frames: { img: Blob; ticks: number[] }[] } | null = null
+    const keep = document.createElement('canvas')
+    keep.width = W
+    keep.height = H
+    const flushBack = async () => {
+      const list = back?.frames ?? []
+      back = null
+      const outs: VideoSample[] = []
+      const kc = keep.getContext('2d')!
+      for (const f of list) {
+        const bmp = await createImageBitmap(f.img)
+        kc.drawImage(bmp, 0, 0, W, H)
+        bmp.close()
+        for (const k of f.ticks) outs.push(new VideoSample(keep, { timestamp: k / G!, duration: 1 / G! }))
+      }
+      expected += outs.length
+      return outs
+    }
 
     // AAC sound where this browser can encode it (a recording's Opus is
     // carried over otherwise): chat apps only play MP4s with AAC inline.
     const at = await input.getPrimaryAudioTrack()
-    const mixing = !!at && !!edit.audio && !plainAudio({ ...edit.audio, cuts })
+    const mixing = !!at && !!edit.audio && !plainAudio({ ...edit.audio, cuts }, map)
     const aac = !!at && (at.codec !== 'aac' || mixing) && (await canEncodeAudio('aac'))
     // (sound mixed here has to be encoded here: AAC, or Opus where only
     // that can be)
     const mixCodec = mixing ? (aac ? 'aac' : await getFirstEncodableAudioCodec(['opus'])) : null
     const audio = mixing
       ? mixCodec
-        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor({ ...edit.audio!, cuts }, startTs) }
+        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor({ ...edit.audio!, cuts }, startTs, map) }
         : { discard: true as const }
       : aac
         ? { codec: 'aac' as const }
@@ -255,17 +290,27 @@ export async function exportVideo(
         processedHeight: H,
         process: async (sample) => {
           const d = sample.duration > 0 ? sample.duration : 1 / info.fps
-          // (the time in the clip; in a part cut out, nothing goes out)
+          // (the time in the clip, and where it goes out: nowhere, in a
+          // part cut out)
           const st = sample.timestamp + startTs
-          if (cuts.length && cutAt(cuts, st + d / 2)) return null
-          const t = sample.timestamp - cutBefore(cuts, st)
-          // A lower frame rate: the frame on screen at each tick of the new
-          // rate (none, here, if this frame falls between two ticks).
+          const spans = map.spans(st, st + d)
+          // (a part played backwards just ended: out it goes)
+          const before = back && !spans.some((x) => x.seg === back!.seg) ? await flushBack() : []
           let ticks: number[] | null = null
-          if (F) {
+          let rev = null as { seg: Seg; ticks: number[] } | null
+          let t = 0
+          if (G) {
             ticks = []
-            for (let k = Math.ceil(t * F - 1e-6); k / F < t + d - 1e-6; k++) ticks.push(k)
-            if (!ticks.length) return null
+            for (const x of spans) {
+              const ks = ticksIn(x.o0, x.o1)
+              if (x.seg.rev) rev = { seg: x.seg, ticks: [...(rev?.ticks ?? []), ...ks] }
+              else ticks.push(...ks)
+            }
+            if (!ticks.length && !rev?.ticks.length) return before.length ? before : null
+          } else {
+            // (a frame mostly in a part cut out: dropped)
+            if (!map.segAt(st + d / 2)) return null
+            t = Math.max(0, map.out(st + d / 2) - d / 2)
           }
           sample.draw(ctx, 0, 0, W, H)
           const faces: FaceEdit[] = []
@@ -292,10 +337,21 @@ export async function exportVideo(
           }
           if (!ticks) {
             expected++
-            return cuts.length ? new VideoSample(out, { timestamp: t, duration: d }) : out
+            return map.segs.length > 1 || t !== sample.timestamp ? new VideoSample(out, { timestamp: t, duration: d }) : out
           }
           expected += ticks.length
-          return ticks.map((k) => new VideoSample(out, { timestamp: k / F!, duration: 1 / F! }))
+          const outs = [...before, ...ticks.map((k) => new VideoSample(out, { timestamp: k / G!, duration: 1 / G! }))]
+          if (rev) {
+            const kc = keep.getContext('2d')!
+            kc.drawImage(out, 0, 0, W, H)
+            const img = await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92))
+            back ??= { seg: rev.seg, frames: [] }
+            back.frames.push({ img, ticks: rev.ticks })
+            // (its last frame: out they go)
+            if (st + d * 1.5 >= rev.seg.s1) outs.push(...(await flushBack()))
+          }
+          outs.sort((x, y) => x.timestamp - y.timestamp)
+          return outs.length ? outs : null
         },
       },
     })

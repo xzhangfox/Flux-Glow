@@ -4,6 +4,7 @@ import type { Range } from './cuts'
 import type { Danmaku } from './danmaku'
 import type { Music, SoundClip } from './sounds'
 import type { SceneClip } from './scene'
+import type { Freeze, Speed } from './timemap'
 
 // The video being edited, kept on this device as it's edited: the clip
 // itself (so it can be opened again from the welcome screen) and every
@@ -24,6 +25,8 @@ export interface DraftEdits {
   volume?: number
   scenes?: SceneClip[]
   music?: Music | null
+  speeds?: Speed[]
+  freezes?: Freeze[]
 }
 
 export interface Draft {

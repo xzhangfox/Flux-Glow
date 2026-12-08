@@ -16,7 +16,10 @@ import Timeline, { type TimelineHandle } from './video/Timeline'
 import OverlayPanel from './video/OverlayPanel'
 import DanmakuPanel, { type DanmakuStyle } from './video/DanmakuPanel'
 import { OriginalSoundPanel, SoundClipPanel, SoundLibraryPanel } from './video/SoundPanels'
-import { cutAt, cutBefore, cutBetween, sourceAt, tidy, type Range } from '../lib/video/cuts'
+import { cutAt, tidy, type Range } from '../lib/video/cuts'
+import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpeeds, type Freeze, type Seg, type Speed } from '../lib/video/timemap'
+import SpeedPanel from './video/SpeedPanel'
+import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
 import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
 import { findBeats } from '../lib/video/beats'
@@ -54,6 +57,7 @@ import {
   IconMerge,
   IconMusic,
   IconDisc,
+  IconTimer,
   IconPalette,
   IconPause,
   IconPeople,
@@ -91,29 +95,27 @@ const colorOf = (id: number) => PERSON_COLORS[(id - 1) % PERSON_COLORS.length]
 const STRIP_FRAMES = 24
 
 type Phase = 'preparing' | 'analyzing' | 'ready' | 'error'
-type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music'
+type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed'
 /** Panels about the clip's timeline, not the people in it. */
-const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut', 'scenes', 'scene', 'music'])
+const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut', 'scenes', 'scene', 'music', 'speed'])
 type Target = 'all' | number
 
-/** The music as a sound under the finished video: from the trim's start,
- *  for as long as the video (after cuts) or the song lasts. */
-function musicClip(m: Music, trim: { start: number; end: number | null }, cuts: Range[], duration: number): SoundClip {
-  const e = trim.end ?? duration
-  const out = Math.max(0, e - trim.start - cutBetween(cuts, trim.start, e))
-  return { ...m, start: trim.start, length: Math.max(0.05, Math.min(out, m.length - (m.offset ?? 0))) }
+/** The music as a sound under the finished video: from its start, for as
+ *  long as the video or the song lasts. */
+function musicClip(m: Music, map: TimeMap): SoundClip {
+  return { ...m, start: map.start, length: Math.max(0.05, Math.min(map.duration, m.length - (m.offset ?? 0))) }
 }
 
 /** Its beats, as times in the clip (source seconds). */
-function beatTimes(m: Music, trim: { start: number; end: number | null }, cuts: Range[], duration: number) {
-  const c = musicClip(m, trim, cuts, duration)
+function beatTimes(m: Music, map: TimeMap) {
+  const c = musicClip(m, map)
   const off = m.offset ?? 0
   const out: number[] = []
   for (const b of m.beats) {
     const o = b - off
     if (o < 0) continue
     if (o > c.length) break
-    out.push(sourceAt(cuts, trim.start, o))
+    out.push(map.src(o))
   }
   return out
 }
@@ -275,6 +277,10 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const [selScene, setSelScene] = useState<number | null>(null)
   const [music, setMusic] = useState<Music | null>(null)
   const [musicBusy, setMusicBusy] = useState(false)
+  const [speeds, setSpeeds] = useState<Speed[]>([])
+  const [freezes, setFreezes] = useState<Freeze[]>([])
+  // (the part picked: a speed, or a still)
+  const [selTime, setSelTime] = useState<{ kind: 'speed' | 'freeze'; id: number } | null>(null)
   const audioRef = useRef<PreviewAudio | null>(null)
   const timelineRef = useRef<TimelineHandle>(null)
   // A draft of this clip saved earlier: put back once it's analysed.
@@ -285,6 +291,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
+  const timeMap = useMemo(() => new TimeMap({ start: trim.start, end: trim.end ?? duration }, cuts, speeds, freezes), [trim, duration, cuts, speeds, freezes])
   const [aspect, setAspect] = useState(9 / 16)
   const [showBefore, setShowBefore] = useState(false)
   const [tags, setTags] = useState<{ id: number; x0: number; y0: number; x1: number; y1: number }[]>([])
@@ -310,8 +317,8 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const bottomRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const placed = useMemo<Placed[]>(() => layoutDanmaku(danmaku, aspect), [danmaku, aspect])
-  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music })
-  state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music }
+  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes })
+  state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes }
   // Where a person's face is at a time (text and stickers that follow one).
   const faceAt: FaceAt = useCallback((id, t) => analysisRef.current?.boxesAt(t).find((b) => b.id === id)?.box ?? null, [])
 
@@ -436,6 +443,9 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
           setScenes(d.scenes ?? [])
           reserveSceneIds((d.scenes ?? []).map((x) => x.id))
           setMusic(d.music ?? null)
+          setSpeeds(d.speeds ?? [])
+          setFreezes(d.freezes ?? [])
+          reserveTimeIds([...(d.speeds ?? []), ...(d.freezes ?? [])].map((x) => x.id))
           const ov = await loadOverlays(d.overlays)
           if (ac.signal.aborted) return
           setOverlays(ov)
@@ -587,16 +597,91 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     const v = videoRef.current
     if (!v) return
     audioRef.current ??= new PreviewAudio(v)
-    const { cuts: cs, music: m, trim: tr } = state.current
-    const list = m ? [...state.current.sounds, musicClip(m, tr, cs, v.duration)] : state.current.sounds
-    void audioRef.current.start(list, t, (x) => cutBefore(cs, x))
+    const { music: m, timeMap: map } = state.current
+    const list = m ? [...state.current.sounds, musicClip(m, map)] : state.current.sounds
+    void audioRef.current.start(list, t, (x) => map.out(x))
   }
   useEffect(() => () => audioRef.current?.dispose(), [])
+
+  // Pauses and plays made here (a still, a part played backwards) aren't
+  // the viewer's: playback carries on.
+  const quiet = useRef({ pause: 0, play: 0 })
+  const simpleTime = timeMap.simple
+  // Playback with parts faster, slower, backwards or still: the output's
+  // clock leads. In a part at its own pace forwards, the video plays (at
+  // that rate); in a still or a part backwards, it waits and is moved
+  // frame by frame.
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || !playing || simpleTime) return
+    let stop = false
+    let raf = 0
+    let lastUi = 0
+    let cur: Seg | null = null
+    let clock = { o: 0, at: 0 }
+    const still = (g: Seg) => g.hold || g.rev
+    const step = () => {
+      if (stop) return
+      const map = state.current.timeMap
+      const now = performance.now()
+      let o: number
+      if (cur && still(cur)) o = clock.o + (now - clock.at) / 1000
+      else if (cur && v.currentTime >= cur.s1 - 1e-3) o = cur.o1
+      else o = map.out(v.currentTime)
+      if (o >= map.duration - 0.01) {
+        quiet.current.pause = 0
+        v.playbackRate = 1
+        v.muted = false
+        if (v.paused) setPlaying(false)
+        else v.pause()
+        v.currentTime = map.end
+        return
+      }
+      const g = map.segs.find((x) => o >= x.o0 && o < x.o1) ?? map.segs[map.segs.length - 1]
+      if (g !== cur) {
+        if (still(g)) {
+          clock = { o: Math.max(o, g.o0), at: now }
+          if (!v.paused) {
+            quiet.current.pause++
+            v.pause()
+          }
+        } else {
+          v.playbackRate = g.rate
+          v.muted = g.rate !== 1
+          const s = map.src(o)
+          if (Math.abs(v.currentTime - s) > 0.05) v.currentTime = s
+          if (v.paused) {
+            quiet.current.play++
+            v.play().catch(() => {})
+          }
+        }
+        cur = g
+      }
+      if (still(g)) {
+        const s = map.src(o)
+        if (!v.seeking && Math.abs(v.currentTime - s) > 0.02) v.currentTime = s
+      }
+      renderNow(v.currentTime)
+      timelineRef.current?.follow(v.currentTime)
+      if (now - lastUi > 120) {
+        lastUi = now
+        setTime(v.currentTime)
+      }
+      raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => {
+      stop = true
+      cancelAnimationFrame(raf)
+      v.playbackRate = 1
+      v.muted = false
+    }
+  }, [playing, renderNow, simpleTime])
 
   // Playback: retouch each frame as the video presents it.
   useEffect(() => {
     const v = videoRef.current
-    if (!v || !playing) return
+    if (!v || !playing || !simpleTime) return
     let stop = false
     let handle = 0
     let lastUi = 0
@@ -633,7 +718,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
       if (rvfc) v.cancelVideoFrameCallback(handle)
       else cancelAnimationFrame(handle)
     }
-  }, [playing, renderNow])
+  }, [playing, renderNow, simpleTime])
 
   // Paused: redraw on any change.
   useEffect(() => {
@@ -645,7 +730,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const togglePlay = () => {
     const v = videoRef.current
     if (!v || phase !== 'ready') return
-    if (v.paused) {
+    if (v.paused && !playing) {
       setTags([])
       const { start, end } = state.current.trim
       if (v.ended || v.currentTime < start - 0.01 || v.currentTime >= (end ?? v.duration) - 0.05) v.currentTime = start
@@ -653,7 +738,16 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
       audioRef.current ??= new PreviewAudio(v)
       audioRef.current.setVolume(state.current.volume)
       v.play().catch(() => {})
-    } else v.pause()
+    } else if (playing && v.paused) {
+      // (in a still, or a part played backwards: the video's already
+      // waiting)
+      quiet.current = { pause: 0, play: 0 }
+      audioRef.current?.stop()
+      setPlaying(false)
+    } else {
+      quiet.current = { pause: 0, play: 0 }
+      v.pause()
+    }
   }
 
   // Space plays and pauses on a keyboard.
@@ -757,7 +851,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   const customised = (id: number) => !!per[id] && !sameParams(per[id], all)
 
   // ---- Undo, and the draft kept on this device ----
-  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music])
+  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes])
   const applyHist = useCallback((v: typeof histValue) => {
     dirty.current = true
     setAll(v.all)
@@ -771,6 +865,9 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     setVolume(v.volume)
     setScenes(v.scenes)
     setMusic(v.music)
+    setSpeeds(v.speeds)
+    setFreezes(v.freezes)
+    setSelTime(null)
     audioRef.current?.setVolume(v.volume)
     setSelOv((id) => (id !== null && v.overlays.some((o) => o.id === id) ? id : null))
     setSelCut(null)
@@ -813,7 +910,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [histValue, phase, source, fixedCam])
-  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music })
+  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes })
 
   // ---- Scrubbing and the cut ----
   const end = trim.end ?? duration
@@ -978,6 +1075,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
   })
   useEffect(() => {
     if (panel !== 'sound') setSelSound(null)
+    if (panel !== 'speed') setSelTime(null)
     if (panel !== 'comments') setSelDm(null)
     if (panel !== 'cut') setSelCut(null)
     if (panel !== 'scene') setSelScene(null)
@@ -1092,7 +1190,52 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
       setMusicBusy(false)
     }
   }
-  const beats = useMemo(() => (music && duration ? beatTimes(music, trim, cuts, duration) : []), [music, trim, cuts, duration])
+  // ---- Speed, stills, backwards ----
+  const selSpeed = selTime?.kind === 'speed' ? (speeds.find((x) => x.id === selTime.id) ?? null) : null
+  const selFreeze = selTime?.kind === 'freeze' ? (freezes.find((x) => x.id === selTime.id) ?? null) : null
+  const addSpeed = (rate: number, reverse = false) => {
+    const at = Math.max(trim.start, Math.min(time, end - MIN_SPEED_LEN))
+    const inside = speeds.find((x) => at >= x.start && at < x.end)
+    if (inside) {
+      updateSpeed(inside.id, { rate, reverse: reverse || inside.reverse })
+      setSelTime({ kind: 'speed', id: inside.id })
+      return
+    }
+    const next = speeds.filter((x) => x.start > at).reduce((m, x) => Math.min(m, x.start), end)
+    const len = reverse ? Math.min(1.5, REVERSE_MAX) : 2
+    const sp: Speed = { id: newTimeId(), start: at, end: Math.min(next, at + len), rate, reverse }
+    if (sp.end - sp.start < MIN_SPEED_LEN) return showToast('No room here — move the playhead')
+    dirty.current = true
+    setSpeeds((l) => tidySpeeds([...l, sp]))
+    setSelTime({ kind: 'speed', id: sp.id })
+  }
+  const updateSpeed = (id: number, patch: Partial<Speed>) => {
+    dirty.current = true
+    setSpeeds((l) => {
+      const others = l.filter((x) => x.id !== id)
+      const me = l.find((x) => x.id === id)
+      if (!me) return l
+      const n = { ...me, ...patch }
+      // (not over its neighbours; backwards: 3 s at most)
+      const lo = others.filter((x) => x.end <= me.start + 1e-6).reduce((m, x) => Math.max(m, x.end), 0)
+      const hi = others.filter((x) => x.start >= me.end - 1e-6).reduce((m, x) => Math.min(m, x.start), duration)
+      const len = Math.min(n.end - n.start, n.reverse ? REVERSE_MAX : Infinity, hi - lo)
+      n.start = Math.max(lo, Math.min(n.start, hi - len))
+      n.end = n.start + Math.max(MIN_SPEED_LEN, len)
+      return [...others, n].sort((a, b) => a.start - b.start)
+    })
+  }
+  const addFreeze = () => {
+    const f: Freeze = { id: newTimeId(), at: Math.max(trim.start, Math.min(time, end - 0.05)), hold: 1.5 }
+    dirty.current = true
+    setFreezes((l) => [...l, f])
+    setSelTime({ kind: 'freeze', id: f.id })
+  }
+  const updateFreeze = (id: number, patch: Partial<Freeze>) => {
+    dirty.current = true
+    setFreezes((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x)))
+  }
+  const beats = useMemo(() => (music && duration ? beatTimes(music, timeMap) : []), [music, timeMap, duration])
   // An effect on every beat (or every 2nd, 4th) of the music.
   const sceneOnBeats = (kind: SceneKind, every: number) => {
     const len = kind === 'shake' ? 0.3 : kind === 'flash' ? 0.18 : 0.25
@@ -1120,7 +1263,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     freeSpace().then(setSpace, () => setSpace(null))
   }
   // (what the cut keeps)
-  const cutInfo = srcInfo ? { ...srcInfo, duration: Math.max(0.05, (trim.end ?? srcInfo.duration) - trim.start - cutBetween(cuts, trim.start, trim.end ?? srcInfo.duration)) } : null
+  const cutInfo = srcInfo ? { ...srcInfo, duration: Math.max(0.05, timeMap.duration) } : null
   const plan = cutInfo ? planExport(cutInfo, { size: outSize, fps: outFps, bitrate: outRate }) : null
 
   const startExport = async () => {
@@ -1149,7 +1292,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
     }
     if (snapshot.music) {
       try {
-        soundBufs.push({ clip: musicClip(snapshot.music, snapshot.trim, snapshot.cuts, srcInfo?.duration ?? duration), buf: await soundBuffer(snapshot.music.src) })
+        soundBufs.push({ clip: musicClip(snapshot.music, snapshot.timeMap), buf: await soundBuffer(snapshot.music.src) })
       } catch {
         showToast("Couldn't read the music, so it's left out")
       }
@@ -1172,6 +1315,8 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
         danmaku: snapshot.placed,
         audio: { volume: snapshot.volume, sounds: soundBufs, cuts: snapshot.cuts },
         scenes: snapshot.scenes,
+        speeds: snapshot.speeds,
+        freezes: snapshot.freezes,
         faceAt,
       })
       lastExport.current = res.blob
@@ -1238,10 +1383,18 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
             renderNow()
           }}
           onPlay={(e) => {
+            if (quiet.current.play > 0) {
+              quiet.current.play--
+              return
+            }
             setPlaying(true)
             startSounds(e.currentTarget.currentTime)
           }}
           onPause={(e) => {
+            if (quiet.current.pause > 0) {
+              quiet.current.pause--
+              return
+            }
             audioRef.current?.stop()
             setPlaying(false)
             setTime(e.currentTarget.currentTime)
@@ -1514,6 +1667,25 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
                 onDone={() => setPanel(null)}
               />
             )}
+            {panel === 'speed' && (
+              <SpeedPanel
+                speed={selSpeed}
+                freeze={selFreeze}
+                desktop={isDesktop}
+                onAddSpeed={(r) => addSpeed(r)}
+                onAddReverse={() => addSpeed(1, true)}
+                onAddFreeze={addFreeze}
+                onSpeed={(patch) => selSpeed && updateSpeed(selSpeed.id, patch)}
+                onFreeze={(patch) => selFreeze && updateFreeze(selFreeze.id, patch)}
+                onDelete={() => {
+                  dirty.current = true
+                  if (selSpeed) setSpeeds((l) => l.filter((x) => x.id !== selSpeed.id))
+                  if (selFreeze) setFreezes((l) => l.filter((x) => x.id !== selFreeze.id))
+                  setSelTime(null)
+                }}
+                onDone={() => setSelTime(null)}
+              />
+            )}
             {panel === 'music' && (
               <MusicPanel
                 music={music}
@@ -1755,8 +1927,32 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
                   onMove: (id, start) => updateSound(id, { start }),
                 },
                 {
+                  key: 'speed',
+                  items: speeds.map((x) => ({ id: x.id, start: x.start, end: x.end, label: x.reverse ? `◀ ${x.rate !== 1 ? `${x.rate}× ` : ''}Backwards` : `${x.rate}× ${x.rate < 1 ? 'Slow' : 'Fast'}`, className: 'bg-[#ffb020]/90 text-black' })),
+                  selected: selTime?.kind === 'speed' ? selTime.id : null,
+                  onSelect: (id) => {
+                    setSelTime(id === null ? null : { kind: 'speed', id })
+                    setPanel(id === null ? null : 'speed')
+                  },
+                  onMove: (id, start) => {
+                    const x = speeds.find((y) => y.id === id)
+                    if (x) updateSpeed(id, { start, end: start + (x.end - x.start) })
+                  },
+                  onResize: (id, start, e) => updateSpeed(id, { start, end: e }),
+                },
+                {
+                  key: 'freeze',
+                  items: freezes.map((x) => ({ id: x.id, start: x.at, end: x.at + 0.35, label: `❄ ${x.hold.toFixed(1)}s`, className: 'bg-[#7fd8ff]/90 text-black' })),
+                  selected: selTime?.kind === 'freeze' ? selTime.id : null,
+                  onSelect: (id) => {
+                    setSelTime(id === null ? null : { kind: 'freeze', id })
+                    setPanel(id === null ? null : 'speed')
+                  },
+                  onMove: (id, at) => updateFreeze(id, { at: Math.max(trim.start, Math.min(at, end - 0.05)) }),
+                },
+                {
                   key: 'music',
-                  items: music ? (() => { const c = musicClip(music, trim, cuts, duration); return [{ id: music.id, start: c.start, end: sourceAt(cuts, trim.start, c.length), label: `♫ ${soundLabel(music.src)} · ${music.bpm} BPM`, className: 'bg-[#8a6cff]/85 text-white' }] })() : [],
+                  items: music ? (() => { const c = musicClip(music, timeMap); return [{ id: music.id, start: c.start, end: timeMap.src(c.length - 1e-3), label: `♫ ${soundLabel(music.src)} · ${music.bpm} BPM`, className: 'bg-[#8a6cff]/85 text-white' }] })() : [],
                   selected: null,
                   onSelect: () => setPanel('music'),
                   onMove: () => {},
@@ -1852,6 +2048,7 @@ export default function VideoEditor({ file, startParams, onClose }: { file: Blob
             <TrayButton icon={IconFx} label="Scene" active={panel === 'scenes' || panel === 'scene'} dot={scenes.length > 0} onClick={() => setPanel((v) => (v === 'scenes' ? null : 'scenes'))} />
             <TrayButton icon={IconComment} label="Comments" active={panel === 'comments'} dot={danmaku.length > 0} onClick={() => setPanel((v) => (v === 'comments' ? null : 'comments'))} />
             <TrayButton icon={IconMusic} label="Sounds" active={panel === 'sounds' || panel === 'sound'} dot={sounds.length > 0} onClick={() => setPanel((v) => (v === 'sounds' ? null : 'sounds'))} />
+            <TrayButton icon={IconTimer} label="Speed" active={panel === 'speed'} dot={speeds.length + freezes.length > 0} onClick={() => setPanel((v) => (v === 'speed' ? null : 'speed'))} />
             <TrayButton icon={IconDisc} label="Music" active={panel === 'music'} dot={!!music} onClick={() => setPanel((v) => (v === 'music' ? null : 'music'))} />
             <TrayButton icon={IconWand} label="Looks" active={panel === 'looks'} dot={!!look.id} onClick={() => setPanel((v) => (v === 'looks' ? null : 'looks'))} />
             <TrayButton icon={IconSparkle} label="Beauty" active={panel === 'beauty'} dot={changedFrom(current, BEAUTY_KEYS)} onClick={() => setPanel((v) => (v === 'beauty' ? null : 'beauty'))} />

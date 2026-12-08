@@ -36,15 +36,16 @@ export class PreviewAudio {
   }
 
   /** Playback started at `t` (source seconds): the sounds from there on.
-   *  `skip`: source seconds skipped (cut out) before each time — they start
-   *  that much sooner. */
-  async start(sounds: SoundClip[], t: number, skip: (s: number) => number = () => 0) {
+   *  `outAt`: a source time's time in the output (sounds run in the
+   *  output's time: parts cut out, faster, slower or still change when
+   *  each one comes). */
+  async start(sounds: SoundClip[], t: number, outAt: (s: number) => number = (s) => s) {
     this.stop()
     if (!sounds.length) return
     const run = ++this.run
     const ctx = this.context()
     const now = ctx.currentTime
-    const base = skip(t)
+    const base = outAt(t)
     for (const c of sounds) {
       let buf: AudioBuffer
       try {
@@ -53,7 +54,7 @@ export class PreviewAudio {
         continue
       }
       if (run !== this.run) return
-      const at = c.start - t - (skip(c.start) - base)
+      const at = outAt(c.start) - base
       const off = c.offset ?? 0
       const len = Math.min(c.length, buf.duration - off)
       if (at + len <= 0) continue
