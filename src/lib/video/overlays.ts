@@ -88,6 +88,44 @@ export interface Overlay {
   /** Following a person's face: their id, and where it sits from the
    *  face's centre and how wide (in face widths / heights). */
   follow?: Follow | null
+  /** Keyframes: where it is at given times (source seconds), eased in
+   *  between. With none, it stays where x, y, w, rot put it. */
+  keys?: Key[]
+}
+
+export interface Key {
+  t: number
+  x: number
+  y: number
+  w: number
+  rot: number
+}
+
+/** Two keyframes this close (seconds) are the same one. */
+export const KEY_SNAP = 0.06
+
+const smooth = (u: number) => u * u * (3 - 2 * u)
+
+/** Its own place at `t`: from the keyframes, if it has any. */
+function keyed(o: Overlay, t: number): { x: number; y: number; w: number; rot: number } {
+  const ks = o.keys
+  if (!ks?.length) return o
+  if (t <= ks[0].t) return ks[0]
+  const last = ks[ks.length - 1]
+  if (t >= last.t) return last
+  let i = 0
+  while (i + 1 < ks.length && ks[i + 1].t <= t) i++
+  const a = ks[i]
+  const b = ks[i + 1]
+  const u = smooth((t - a.t) / Math.max(1e-6, b.t - a.t))
+  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, w: a.w + (b.w - a.w) * u, rot: a.rot + (b.rot - a.rot) * u }
+}
+
+/** Sets (or adds) the keyframe at `t`. */
+export function withKey(o: Overlay, t: number, pose: { x: number; y: number; w: number; rot: number }): Key[] {
+  const ks = (o.keys ?? []).filter((k) => Math.abs(k.t - t) > KEY_SNAP)
+  ks.push({ t, x: pose.x, y: pose.y, w: pose.w, rot: pose.rot })
+  return ks.sort((a, b) => a.t - b.t)
 }
 
 export interface Follow {
@@ -105,13 +143,14 @@ export type FaceAt = (id: number, t: number) => FaceBox | null
 /** Where an overlay is at `t`: its own place, or — following a face —
  *  that face's, kept at the same offset and size to it. null: the face
  *  isn't there. */
-export function placeAt(o: Overlay, t: number, faceAt?: FaceAt): { x: number; y: number; w: number } | null {
-  if (!o.follow || !faceAt) return o
+export function placeAt(o: Overlay, t: number, faceAt?: FaceAt): { x: number; y: number; w: number; rot: number } | null {
+  const k = keyed(o, t)
+  if (!o.follow || !faceAt) return { x: k.x, y: k.y, w: k.w, rot: k.rot }
   const b = faceAt(o.follow.id, t)
   if (!b) return null
   const fw = b.x1 - b.x0
   const fh = b.y1 - b.y0
-  return { x: (b.x0 + b.x1) / 2 + o.follow.ox * fw, y: (b.y0 + b.y1) / 2 + o.follow.oy * fh, w: o.follow.fw * fw }
+  return { x: (b.x0 + b.x1) / 2 + o.follow.ox * fw, y: (b.y0 + b.y1) / 2 + o.follow.oy * fh, w: o.follow.fw * fw, rot: k.rot }
 }
 
 /** Ties an overlay at (x, y, w) to the face in `b`. */
@@ -301,7 +340,7 @@ export function drawOverlays(ctx: CanvasRenderingContext2D, list: Overlay[], t: 
     ctx.save()
     ctx.globalAlpha = p.alpha
     ctx.translate((at.x + p.dx) * W, (at.y + p.dy) * H)
-    ctx.rotate(o.rot + p.rot)
+    ctx.rotate(at.rot + p.rot)
     if (p.reveal < 1 || p.hide > 0) {
       ctx.beginPath()
       ctx.rect(-w / 2 + w * p.hide, -h / 2, w * (p.reveal - p.hide), h)

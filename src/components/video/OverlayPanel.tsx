@@ -35,6 +35,9 @@ export default function OverlayPanel({
   onDone,
   people = [],
   onFollow,
+  keyed = false,
+  keyCount = 0,
+  onKey,
 }: {
   overlay: Overlay
   onChange: (patch: Partial<Overlay>) => void
@@ -45,6 +48,10 @@ export default function OverlayPanel({
   /** People in the clip (to follow one's face). */
   people?: { id: number; color: string }[]
   onFollow?: (person: number | null) => void
+  /** A keyframe at the playhead; how many it has. */
+  keyed?: boolean
+  keyCount?: number
+  onKey?: () => void
 }) {
   const src = overlay.src
   const [text, setText] = useState(src.type === 'text' ? src.text : '')
@@ -92,6 +99,15 @@ export default function OverlayPanel({
               </button>
             ))}
           </div>
+        </div>
+      )}
+      {onKey && (
+        <div className="flex items-center gap-2 mb-2.5">
+          <button onClick={onKey} aria-pressed={keyed} className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 flex-shrink-0 ${keyed ? 'bg-primary text-black' : 'bg-white/[0.07] text-white/80'}`}>
+            <span className="text-[10px]">◆</span>
+            {keyed ? 'Remove keyframe' : 'Add keyframe'}
+          </button>
+          <span className="text-[10.5px] text-white/45 truncate">{keyCount ? `${keyCount} keyframe${keyCount > 1 ? 's' : ''} · moving it adds one here` : 'Animate where it is, its size and turn'}</span>
         </div>
       )}
       {people.length > 0 && onFollow && (

@@ -15,6 +15,17 @@ export interface SoundClip {
   length: number
   /** 0..2 */
   volume: number
+  /** Background music: where in the song it starts (seconds), and fades
+   *  in and out (seconds) over `length`. */
+  offset?: number
+  fade?: number
+}
+
+/** Background music: a long sound, under the whole video. */
+export interface Music extends SoundClip {
+  /** Beat times in the song (seconds), found once it's added. */
+  beats: number[]
+  bpm: number
 }
 
 type Build = (c: OfflineAudioContext, out: AudioNode) => void

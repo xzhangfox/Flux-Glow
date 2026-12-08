@@ -54,15 +54,30 @@ export class PreviewAudio {
       }
       if (run !== this.run) return
       const at = c.start - t - (skip(c.start) - base)
-      if (at + buf.duration <= 0) continue
+      const off = c.offset ?? 0
+      const len = Math.min(c.length, buf.duration - off)
+      if (at + len <= 0) continue
       const s = ctx.createBufferSource()
       s.buffer = buf
       const g = ctx.createGain()
-      g.gain.value = c.volume
       s.connect(g).connect(ctx.destination)
       const late = ctx.currentTime - now
-      if (at - late >= 0) s.start(ctx.currentTime + at - late)
-      else s.start(ctx.currentTime, late - at)
+      // (how far into it playback starts, and when, on the context's clock)
+      const into = Math.max(0, late - at)
+      const when = ctx.currentTime + Math.max(0, at - late)
+      // Fades (background music).
+      const f = c.fade ?? 0
+      if (f > 0) {
+        const env = (r: number) => c.volume * Math.max(0, Math.min(1, r / f, (len - r) / f))
+        g.gain.setValueAtTime(env(into), when)
+        if (into < f) g.gain.linearRampToValueAtTime(c.volume, when + (f - into))
+        const fadeAt = len - f
+        if (fadeAt > into) {
+          g.gain.setValueAtTime(c.volume, when + (fadeAt - into))
+          g.gain.linearRampToValueAtTime(0, when + (len - into))
+        }
+      } else g.gain.value = c.volume
+      s.start(when, off + into, len - into)
       this.playing.push(s)
     }
   }

@@ -19,7 +19,7 @@ export const plainAudio = (e: AudioEdit) => Math.abs(e.volume - 1) < 1e-3 && !e.
 
 /** `startTs`: source time of the output's start (the trim's start). */
 export function audioProcessor(e: AudioEdit, startTs: number) {
-  const data = e.sounds.map(({ clip, buf }) => ({ clip, ch: buf.getChannelData(0), rate: buf.sampleRate, end: clip.start + buf.duration }))
+  const data = e.sounds.map(({ clip, buf }) => ({ clip, ch: buf.getChannelData(0), rate: buf.sampleRate, off: clip.offset ?? 0, len: Math.min(clip.length, buf.duration - (clip.offset ?? 0)), fade: clip.fade ?? 0 }))
   return (sample: AudioSample): AudioSample | null => {
     const sr = sample.sampleRate
     const n = sample.numberOfFrames
@@ -33,15 +33,21 @@ export function audioProcessor(e: AudioEdit, startTs: number) {
       sample.copyTo(plane, { planeIndex: c, format: 'f32-planar' })
       if (e.volume !== 1) for (let i = 0; i < n; i++) plane[i] *= e.volume
     }
+    // (sounds run on in the output's time: across a cut, they carry on)
+    const o0 = t0 - cutBefore(e.cuts, t0)
     for (const s of data) {
-      if (s.end <= t0 || s.clip.start >= t0 + dur) continue
+      const so = s.clip.start - cutBefore(e.cuts, s.clip.start)
+      if (so + s.len <= o0 || so >= o0 + dur) continue
       const g = s.clip.volume
       for (let i = 0; i < n; i++) {
-        const x = (t0 + i / sr - s.clip.start) * s.rate
-        if (x < 0) continue
+        const rel = o0 + i / sr - so
+        if (rel < 0) continue
+        if (rel >= s.len) break
+        const x = (rel + s.off) * s.rate
         const j = Math.floor(x)
         if (j + 1 >= s.ch.length) break
-        const v = (s.ch[j] + (s.ch[j + 1] - s.ch[j]) * (x - j)) * g
+        const f = s.fade ? Math.min(1, rel / s.fade, (s.len - rel) / s.fade) : 1
+        const v = (s.ch[j] + (s.ch[j + 1] - s.ch[j]) * (x - j)) * g * f
         for (let c = 0; c < nc; c++) out[c * n + i] += v
       }
     }

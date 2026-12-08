@@ -35,3 +35,14 @@ export function cutBefore(list: Range[], t: number) {
 
 /** Seconds cut out between `a` and `b`. */
 export const cutBetween = (list: Range[], a: number, b: number) => cutBefore(list, b) - cutBefore(list, a)
+
+/** The source time that plays at output time `o` (`lo`: where the output
+ *  starts, the trim's start; cuts tidied). */
+export function sourceAt(list: Range[], lo: number, o: number) {
+  let t = lo + o
+  for (const [a, b] of list) {
+    if (a > t + 1e-9) break
+    if (b > lo) t += b - Math.max(a, lo)
+  }
+  return t
+}

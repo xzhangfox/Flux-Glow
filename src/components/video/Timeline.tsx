@@ -62,6 +62,8 @@ export interface TimelineProps {
   selectedCut?: number | null
   onSelectCut?: (i: number | null) => void
   onCut?: (i: number, a: number, b: number) => void
+  /** The music's beats (source seconds): marked, and snapped to. */
+  beats?: number[]
 }
 
 const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, ref) {
@@ -170,6 +172,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
   const snap = (t: number, except?: number) => {
     const marks = [p.time, p.trim.start, p.trim.end, 0, duration]
     for (const o of p.overlays) if (o.id !== except) marks.push(o.start, o.end)
+    if (p.beats) marks.push(...p.beats)
     let best = t
     let bd = SNAP_PX / Math.max(1e-6, pps)
     for (const m of marks) {
@@ -270,6 +273,10 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
               <div key={i} className="h-full flex-1 min-w-0 bg-white/[0.04]" style={u ? { backgroundImage: `url(${u})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined} />
             ))}
           </div>
+          {/* The music's beats */}
+          {p.beats?.map((b, i) => (
+            <div key={i} className="absolute pointer-events-none w-[2px] rounded-full bg-[#b9a6ff]" style={{ left: x(b) - 1, top: STRIP_H - 7, height: 6 }} />
+          ))}
           {/* Cut off before and after */}
           {ok && (
             <>
@@ -377,6 +384,9 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                       </span>
                     )}
                     <span className="px-1.5 truncate flex-1 min-w-0">{overlayLabel(o)}</span>
+                    {o.keys?.map((k, ki) => (
+                      <span key={ki} className="absolute top-1/2 w-[7px] h-[7px] bg-white rotate-45 border border-black/50 pointer-events-none" style={{ left: (k.t - o.start) * pps - 3.5, marginTop: -3.5 }} />
+                    ))}
                     {sel && (
                       <span
                         data-tl-grab

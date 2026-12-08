@@ -470,6 +470,16 @@ export function IconMusic(props: IconProps) {
   )
 }
 
+export function IconDisc(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M12 6.5a5.5 5.5 0 0 0-5.5 5.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 export function IconFx(props: IconProps) {
   return (
     <svg {...base} {...props}>

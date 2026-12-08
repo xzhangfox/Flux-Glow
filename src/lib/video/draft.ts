@@ -2,7 +2,7 @@ import type { EditParams } from '../pipeline'
 import type { SavedOverlay } from './overlays'
 import type { Range } from './cuts'
 import type { Danmaku } from './danmaku'
-import type { SoundClip } from './sounds'
+import type { Music, SoundClip } from './sounds'
 import type { SceneClip } from './scene'
 
 // The video being edited, kept on this device as it's edited: the clip
@@ -23,6 +23,7 @@ export interface DraftEdits {
   sounds?: SoundClip[]
   volume?: number
   scenes?: SceneClip[]
+  music?: Music | null
 }
 
 export interface Draft {
