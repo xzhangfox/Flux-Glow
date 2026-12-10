@@ -1,3 +1,5 @@
+import { CJK_HEAVY, fontReady } from './textFonts'
+
 // Stickers for a captured/edited photo. Every sticker — preset art, emoji,
 // styled text or the user's own photo — is turned into one bitmap when it's
 // added, then placed with a center, a width (as a fraction of the photo's
@@ -66,7 +68,7 @@ const svg = (defs: string, body: string, vb = '0 0 120 120') => `<svg xmlns="htt
 const bubble = (text: string, fill: string, color: string) =>
   svg('', `<path d="M14 18h92a10 10 0 0 1 10 10v46a10 10 0 0 1-10 10H52l-20 18 4-18H14A10 10 0 0 1 4 74V28a10 10 0 0 1 10-10z" fill="${fill}" stroke="#111" stroke-width="4" stroke-linejoin="round"/><text x="60" y="61" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${text.length > 4 ? 22 : 28}" fill="${color}">${text}</text>`)
 
-export const ART: { id: string; label: string; svg: string }[] = [
+const BASE_ART: { id: string; label: string; svg: string }[] = [
   { id: 'heart', label: 'Heart', svg: svg(G.pink, '<path d="M60 104C24 80 8 60 8 38a24 24 0 0 1 52-14 24 24 0 0 1 52 14c0 22-16 42-52 66z" fill="url(#p)" stroke="#fff" stroke-width="5"/><path d="M28 34c4-8 12-11 18-9" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" opacity=".8"/>') },
   { id: 'sparkle', label: 'Sparkle', svg: svg(G.gold, '<path d="M60 4c5 30 12 44 52 56-40 12-47 26-52 56-5-30-12-44-52-56 40-12 47-26 52-56z" fill="url(#g)"/><path d="M98 6c2 10 4 14 14 16-10 2-12 6-14 16-2-10-4-14-14-16 10-2 12-6 14-16z" fill="#fff"/>') },
   { id: 'star', label: 'Star', svg: svg(G.gold, '<path d="M60 6l15 33 36 4-27 24 8 36-32-19-32 19 8-36L9 43l36-4z" fill="url(#g)" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>') },
@@ -89,7 +91,74 @@ export const ART: { id: string; label: string; svg: string }[] = [
   { id: 'cute', label: 'CUTE', svg: bubble('so cute', '#ffffff', '#ff3d85') },
 ]
 
-export const EMOJI = ['😍', '🥰', '😎', '🤩', '🥳', '😜', '😘', '🙈', '✨', '💖', '💕', '🔥', '🌈', '⭐', '🌸', '🍓', '🍒', '🎀', '👑', '🦋', '🐱', '🐶', '🐰', '🐻', '🍀', '☁️', '⚡', '💫', '🎉', '💯', '🫶', '👀']
+const CJK_SVG = 'PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, Noto Sans SC, WenQuanYi Zen Hei, sans-serif'
+const BLACK = 'Arial Black, Arial, sans-serif'
+const bubbleZh = (text: string, fill: string, color: string) =>
+  svg('', `<path d="M14 18h92a10 10 0 0 1 10 10v46a10 10 0 0 1-10 10H52l-20 18 4-18H14A10 10 0 0 1 4 74V28a10 10 0 0 1 10-10z" fill="${fill}" stroke="#111" stroke-width="4" stroke-linejoin="round"/><text x="60" y="60" text-anchor="middle" dominant-baseline="middle" font-family="${CJK_SVG}" font-weight="900" font-size="${text.length > 2 ? 26 : 32}" fill="${color}" stroke="${color}" stroke-width="1">${text}</text>`)
+/** A comic starburst with a word in it. */
+const burst = (text: string, fill: string, color: string) => {
+  const pts = Array.from({ length: 28 }, (_, i) => {
+    const a = (i / 28) * Math.PI * 2
+    const r = i % 2 ? 40 : 56 - (i % 4) * 3
+    return `${(60 + Math.cos(a) * r).toFixed(1)},${(60 + Math.sin(a) * r * 0.86).toFixed(1)}`
+  }).join(' ')
+  return svg('', `<polygon points="${pts}" fill="${fill}" stroke="#111" stroke-width="4" stroke-linejoin="round"/><text x="60" y="61" text-anchor="middle" dominant-baseline="middle" font-family="${BLACK}" font-weight="900" font-size="${text.length > 3 ? 24 : 30}" fill="${color}" stroke="#111" stroke-width="2" paint-order="stroke" transform="rotate(-8 60 60)">${text}</text>`)
+}
+const sparkle4 = (x: number, y: number, r: number, fill: string) => `<path d="M${x} ${y - r}Q${x + r * 0.18} ${y - r * 0.18} ${x + r} ${y}Q${x + r * 0.18} ${y + r * 0.18} ${x} ${y + r}Q${x - r * 0.18} ${y + r * 0.18} ${x - r} ${y}Q${x - r * 0.18} ${y - r * 0.18} ${x} ${y - r}z" fill="${fill}" stroke="#f5b400" stroke-width="3" stroke-linejoin="round"/>`
+
+export const ART_GROUPS = ['Cute', 'React', 'Live', 'Doodle'] as const
+export type ArtGroup = (typeof ART_GROUPS)[number]
+
+/** Live-stream and short-video sticker art: drawn for this app (no logos
+ *  or anything copied), in the common genres — badges, buttons, reaction
+ *  words, and hand-drawn marks. */
+const MORE_ART: { id: string; label: string; group: ArtGroup; svg: string }[] = [
+  // Live
+  { id: 'live', label: 'LIVE', group: 'Live', svg: svg('<linearGradient id="l" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2d6f"/><stop offset="1" stop-color="#ff1f3b"/></linearGradient>', `<rect x="4" y="6" width="132" height="44" rx="12" fill="url(#l)"/><circle cx="27" cy="28" r="8" fill="#fff"/><text x="82" y="39" text-anchor="middle" font-family="${BLACK}" font-weight="900" font-size="28" fill="#fff">LIVE</text>`, '0 0 140 56') },
+  { id: 'rec', label: 'REC', group: 'Live', svg: svg('', `<rect x="4" y="6" width="122" height="44" rx="22" fill="#000" fill-opacity=".55" stroke="#fff" stroke-width="3"/><circle cx="32" cy="28" r="10" fill="#ff2d2d"/><text x="80" y="38" text-anchor="middle" font-family="${BLACK}" font-weight="900" font-size="26" fill="#fff">REC</text>`, '0 0 130 56') },
+  { id: 'like', label: 'Like', group: 'Live', svg: svg('<radialGradient id="k" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ff8fb4"/><stop offset="1" stop-color="#ff1f5a"/></radialGradient>', '<circle cx="60" cy="60" r="52" fill="url(#k)" stroke="#fff" stroke-width="5"/><path d="M60 92C36 76 26 63 26 49a16 16 0 0 1 34-8 16 16 0 0 1 34 8c0 14-10 27-34 43z" fill="#fff"/>') },
+  { id: 'follow', label: 'Follow', group: 'Live', svg: svg('', '<circle cx="60" cy="60" r="50" fill="#ff2d6f" stroke="#fff" stroke-width="6"/><path d="M60 34v52M34 60h52" stroke="#fff" stroke-width="12" stroke-linecap="round"/>') },
+  { id: 'bell', label: 'Bell', group: 'Live', svg: svg(G.gold, '<path d="M60 18c-20 0-32 16-32 36v20l-10 14h84l-10-14V54c0-20-12-36-32-36z" fill="url(#g)" stroke="#8a5f12" stroke-width="4" stroke-linejoin="round"/><circle cx="60" cy="14" r="6" fill="url(#g)" stroke="#8a5f12" stroke-width="3"/><circle cx="60" cy="98" r="10" fill="#8a5f12"/><path d="M16 38q-8 14 0 28M104 38q8 14 0 28M6 30q-10 22 0 44M114 30q10 22 0 44" stroke="#ffd34d" stroke-width="5" fill="none" stroke-linecap="round"/>') },
+  { id: 'subscribe', label: 'Subscribe', group: 'Live', svg: svg('', `<rect x="4" y="6" width="192" height="48" rx="12" fill="#e8132b"/><text x="100" y="40" text-anchor="middle" font-family="${BLACK}" font-weight="900" font-size="24" fill="#fff">SUBSCRIBE</text>`, '0 0 200 60') },
+  { id: 'chat', label: 'Comment', group: 'Live', svg: svg('', '<path d="M60 14c30 0 52 18 52 42s-22 42-52 42c-7 0-14-1-20-3l-22 12 6-20C14 79 8 68 8 56 8 32 30 14 60 14z" fill="#fff" stroke="#111" stroke-width="4" stroke-linejoin="round"/><circle cx="38" cy="56" r="7" fill="#111"/><circle cx="60" cy="56" r="7" fill="#111"/><circle cx="82" cy="56" r="7" fill="#111"/>') },
+  { id: 'gift', label: 'Gift', group: 'Live', svg: svg(G.gold + G.pink, '<rect x="18" y="54" width="84" height="56" rx="6" fill="url(#p)" stroke="#fff" stroke-width="4"/><rect x="12" y="38" width="96" height="20" rx="5" fill="url(#p)" stroke="#fff" stroke-width="4"/><rect x="52" y="38" width="16" height="72" fill="url(#g)"/><path d="M60 38C46 14 22 18 28 32c4 8 20 8 32 6zM60 38c14-24 38-20 32-6-4 8-20 8-32 6z" fill="url(#g)" stroke="#8a5f12" stroke-width="3"/>') },
+  { id: 'viewers', label: 'Viewers', group: 'Live', svg: svg('', `<rect x="4" y="6" width="152" height="44" rx="22" fill="#000" fill-opacity=".55"/><path d="M18 28q14-14 28 0q-14 14-28 0z" fill="none" stroke="#fff" stroke-width="3.5"/><circle cx="32" cy="28" r="5" fill="#fff"/><text x="100" y="38" text-anchor="middle" font-family="${BLACK}" font-weight="900" font-size="24" fill="#fff">9,999+</text>`, '0 0 160 56') },
+  { id: 'hot', label: 'HOT', group: 'Live', svg: svg('<linearGradient id="h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff9100"/><stop offset="1" stop-color="#ff1f3b"/></linearGradient>', `<path d="M10 8h104l-10 20 10 20H10z" fill="url(#h)"/><text x="58" y="38" text-anchor="middle" font-family="${BLACK}" font-weight="900" font-size="26" fill="#fff" font-style="italic">HOT</text>`, '0 0 124 56') },
+  { id: 'new', label: 'NEW', group: 'Live', svg: burst('NEW', '#ffe14d', '#ff1f3b') },
+  { id: 'swipe', label: 'Swipe up', group: 'Live', svg: svg('', `<g fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))"><path d="M34 50l26-24 26 24"/><path d="M34 76l26-24 26 24" opacity=".7"/></g><text x="60" y="108" text-anchor="middle" font-family="${BLACK}" font-weight="900" font-size="16" fill="#fff" stroke="#000" stroke-opacity=".5" stroke-width="3" paint-order="stroke">SWIPE UP</text>`) },
+  { id: 'pin', label: 'Location', group: 'Live', svg: svg('<linearGradient id="n" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b6b"/><stop offset="1" stop-color="#e8132b"/></linearGradient>', '<path d="M60 112C40 84 22 66 22 46a38 38 0 0 1 76 0c0 20-18 38-38 66z" fill="url(#n)" stroke="#fff" stroke-width="5"/><circle cx="60" cy="46" r="14" fill="#fff"/>') },
+  { id: 'soundon', label: 'Sound on', group: 'Live', svg: svg('', '<circle cx="60" cy="60" r="52" fill="#000" fill-opacity=".55"/><path d="M28 48h14l18-16v56L42 72H28z" fill="#fff"/><path d="M72 44q10 16 0 32M82 34q18 26 0 52" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/>') },
+  // React
+  { id: '666', label: '666', group: 'React', svg: bubble('666', '#ffd400', '#111') },
+  { id: 'haha', label: '哈哈哈', group: 'React', svg: bubbleZh('哈哈哈', '#ffe14d', '#ff3d00') },
+  { id: 'xiaosi', label: '笑死', group: 'React', svg: bubbleZh('笑死', '#ffffff', '#111') },
+  { id: 'jue', label: '绝了', group: 'React', svg: bubbleZh('绝了', '#ff4f9a', '#fff') },
+  { id: 'pofang', label: '破防了', group: 'React', svg: bubbleZh('破防了', '#7fe3ff', '#111') },
+  { id: 'yyds', label: 'YYDS', group: 'React', svg: bubble('YYDS', '#b6ff3b', '#111') },
+  { id: 'lol', label: 'LOL', group: 'React', svg: burst('LOL', '#ffe14d', '#fff') },
+  { id: 'pow', label: 'POW', group: 'React', svg: burst('POW!', '#ff4d4d', '#ffe14d') },
+  { id: 'boomword', label: 'BOOM', group: 'React', svg: burst('BOOM', '#ff9100', '#fff') },
+  { id: 'huh', label: '???', group: 'React', svg: svg('', `<text x="60" y="84" text-anchor="middle" font-family="${BLACK}" font-weight="900" font-size="64" fill="#ffe14d" stroke="#111" stroke-width="6" paint-order="stroke" transform="rotate(-6 60 60)">???</text>`) },
+  { id: 'excl', label: '!!', group: 'React', svg: svg('', `<text x="60" y="94" text-anchor="middle" font-family="${BLACK}" font-weight="900" font-size="86" fill="#ff2d55" stroke="#fff" stroke-width="7" paint-order="stroke" transform="rotate(8 60 60)">!!</text>`) },
+  // Doodle
+  { id: 'arrow', label: 'Arrow', group: 'Doodle', svg: svg('', '<g fill="none" stroke="#ff2d55" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 100C24 54 56 30 98 30"/><path d="M80 14l20 16-18 18"/></g>') },
+  { id: 'circle', label: 'Circle', group: 'Doodle', svg: svg('', '<path d="M64 16C30 12 8 36 10 62c2 26 30 44 58 42 30-2 46-22 44-46-2-26-28-44-62-38" stroke="#ff2d55" stroke-width="6" fill="none" stroke-linecap="round"/>') },
+  { id: 'underline', label: 'Underline', group: 'Doodle', svg: svg('', '<path d="M8 22c16-12 24 12 40 0s24 12 40 0 24 12 40 0 18 6 24 2" stroke="#ffd400" stroke-width="8" fill="none" stroke-linecap="round"/>', '0 0 160 40') },
+  { id: 'focus', label: 'Shock lines', group: 'Doodle', svg: svg('', '<g stroke="#111" stroke-linecap="round">' + Array.from({ length: 18 }, (_, i) => { const a = (i / 18) * Math.PI * 2; const r0 = 34 + (i % 3) * 4; return `<line x1="${(60 + Math.cos(a) * r0).toFixed(1)}" y1="${(60 + Math.sin(a) * r0).toFixed(1)}" x2="${(60 + Math.cos(a) * 58).toFixed(1)}" y2="${(60 + Math.sin(a) * 58).toFixed(1)}" stroke-width="${i % 2 ? 3 : 5}"/>` }).join('') + '</g>') },
+  { id: 'sweat', label: 'Sweat', group: 'Doodle', svg: svg('<linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe9ff"/><stop offset="1" stop-color="#3aa8ff"/></linearGradient>', '<path d="M60 10C48 40 30 58 30 80a30 30 0 0 0 60 0c0-22-18-40-30-70z" fill="url(#w)" stroke="#fff" stroke-width="5"/><path d="M44 78c0-8 4-14 8-18" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/>') },
+  { id: 'anger', label: 'Angry', group: 'Doodle', svg: svg('', '<g stroke="#ff2d3d" stroke-width="10" fill="none" stroke-linecap="round">' + [0, 90, 180, 270].map((a) => `<path d="M50 22Q54 50 22 50" transform="rotate(${a} 60 60)"/>`).join('') + '</g>') },
+  { id: 'blush', label: 'Blush', group: 'Doodle', svg: svg('', '<g fill="#ff8fb4" opacity=".85"><ellipse cx="30" cy="30" rx="26" ry="16"/><ellipse cx="130" cy="30" rx="26" ry="16"/></g><g stroke="#ff4f8a" stroke-width="4" stroke-linecap="round">' + [18, 30, 42, 118, 130, 142].map((x) => `<line x1="${x + 4}" y1="22" x2="${x - 4}" y2="38"/>`).join('') + '</g>', '0 0 160 60') },
+  { id: 'shine', label: 'Shine', group: 'Doodle', svg: svg('', sparkle4(50, 62, 40, '#fff') + sparkle4(96, 26, 18, '#fff7c2') + sparkle4(94, 92, 14, '#fff7c2')) },
+  { id: 'zzz', label: 'Zzz', group: 'Doodle', svg: svg('', `<g font-family="${BLACK}" font-weight="900" fill="#8fc8ff" stroke="#fff" stroke-width="4" paint-order="stroke"><text x="14" y="104" font-size="44">Z</text><text x="52" y="70" font-size="34">z</text><text x="84" y="40" font-size="26">z</text></g>`) },
+]
+
+const REACT_BASE = new Set(['wow', 'love', 'omg', 'cute'])
+export const ART: { id: string; label: string; group: ArtGroup; svg: string }[] = [
+  ...BASE_ART.map((a) => ({ ...a, group: (REACT_BASE.has(a.id) ? 'React' : 'Cute') as ArtGroup })),
+  ...MORE_ART,
+]
+
+export const EMOJI = ['😍', '🥰', '😎', '🤩', '🥳', '😜', '😘', '🙈', '✨', '💖', '💕', '🔥', '🌈', '⭐', '🌸', '🍓', '🍒', '🎀', '👑', '🦋', '🐱', '🐶', '🐰', '🐻', '🍀', '☁️', '⚡', '💫', '🎉', '💯', '🫶', '👀', '😂', '🤣', '😭', '🥺', '😱', '🤯', '🫠', '💀', '👏', '🙌', '👍', '💪', '🎁', '🎶', '📍', '❤️‍🔥']
 
 export function artImage(svgText: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -115,8 +184,24 @@ export interface TextStyle {
   id: string
   label: string
 }
+// Styles in the spirit of short-video and live-stream captions (title cards,
+// variety-show "flower text", comic, 3D, glitch, brush…). The looks are drawn
+// here; the fonts are open-licensed (src/lib/textFonts.ts, docs/ASSETS.md).
 export const TEXT_STYLES: TextStyle[] = [
   { id: 'pop', label: 'Pop' },
+  { id: 'classic', label: 'Box' },
+  { id: 'boxdark', label: 'Dark box' },
+  { id: 'variety', label: 'Variety' },
+  { id: 'comic', label: 'Comic' },
+  { id: 'block3d', label: '3D' },
+  { id: 'glitch', label: 'Glitch' },
+  { id: 'gamer', label: 'Gamer' },
+  { id: 'cute', label: 'Cute' },
+  { id: 'retro', label: 'Retro' },
+  { id: 'brush', label: 'Brush' },
+  { id: 'marker', label: 'Marker' },
+  { id: 'news', label: 'Breaking' },
+  { id: 'neonscript', label: 'Neon sign' },
   { id: 'gold', label: 'Gold' },
   { id: 'bubble', label: 'Bubble' },
   { id: 'neon', label: 'Neon' },
@@ -126,109 +211,276 @@ export const TEXT_STYLES: TextStyle[] = [
   { id: 'candy', label: 'Candy' },
 ]
 
+const SANS = `Manrope, "Arial Black", Arial, ${CJK_HEAVY}`
+const FONT: Record<string, string> = {
+  script: `italic 700 %SIZE% "Snell Roundhand", "Brush Script MT", "Segoe Script", "Long Cang", cursive`,
+  variety: `400 %SIZE% "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
+  comic: `400 %SIZE% Bangers, "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
+  block3d: `400 %SIZE% "Luckiest Guy", "ZCOOL KuaiLe", ${CJK_HEAVY}`,
+  brush: `400 %SIZE% "Ma Shan Zheng", cursive`,
+  marker: `400 %SIZE% "Permanent Marker", "Long Cang", cursive`,
+  retro: `400 %SIZE% Pacifico, "ZCOOL KuaiLe", cursive`,
+  neonscript: `400 %SIZE% Pacifico, "ZCOOL KuaiLe", cursive`,
+  gamer: `400 %SIZE% Bungee, "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
+  cute: `400 %SIZE% "ZCOOL KuaiLe", ${CJK_HEAVY}`,
+  news: `italic 900 %SIZE% ${SANS}`,
+}
+const textFont = (style: string, size: number) => (FONT[style] ?? `900 %SIZE% ${SANS}`).replace('%SIZE%', `${size}px`)
+
+/** Waits for the fonts a style needs for this text (call before textCanvas). */
+export const textReady = (text: string, style: string) => fontReady(textFont(style, 120), text)
+
+/** Styles that sit on a box, drawn per line. */
+const LINE_BOX: Record<string, { bg: string; fg: string; r: number }> = {
+  classic: { bg: '#ffffff', fg: '#111111', r: 26 },
+  boxdark: { bg: 'rgba(0,0,0,0.72)', fg: '#ffffff', r: 26 },
+}
+
 /** Renders text in one of the styles above to a tightly-cropped canvas. */
 export function textCanvas(text: string, style: string): HTMLCanvasElement {
   const size = 120
-  const font =
-    style === 'script'
-      ? `italic 700 ${size}px "Snell Roundhand", "Brush Script MT", "Segoe Script", cursive`
-      : `900 ${size}px Manrope, "Arial Black", Arial, sans-serif`
+  const font = textFont(style, size)
   const measure = document.createElement('canvas').getContext('2d')!
   measure.font = font
   const lines = text.split('\n').slice(0, 3)
-  const tw = Math.max(...lines.map((l) => measure.measureText(l).width), size)
-  const padX = style === 'bubble' || style === 'tag' ? 60 : 30
-  const lineH = size * 1.15
+  const widths = lines.map((l) => Math.max(measure.measureText(l).width, size * 0.5))
+  const tw = Math.max(...widths, size)
+  const tall = style === 'retro' || style === 'neonscript' || style === 'brush'
+  const lineH = size * (tall ? 1.4 : 1.18)
+  const pad = size * 0.7
   const c = document.createElement('canvas')
-  c.width = Math.ceil(tw + padX * 2)
-  c.height = Math.ceil(lineH * lines.length + (style === 'bubble' || style === 'tag' ? 70 : 40))
-  const ctx = c.getContext('2d')!
+  c.width = Math.ceil(tw + pad * 2)
+  c.height = Math.ceil(lineH * lines.length + pad * 2)
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
   ctx.font = font
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
   const cx = c.width / 2
   const y0 = c.height / 2 - (lineH * (lines.length - 1)) / 2
+  const blockH = lineH * lines.length
+  const stroke = (line: string, x: number, y: number, w: number, color: string) => {
+    ctx.lineWidth = w
+    ctx.strokeStyle = color
+    ctx.strokeText(line, x, y)
+  }
+  const fill = (line: string, x: number, y: number, color: string | CanvasGradient) => {
+    ctx.fillStyle = color
+    ctx.fillText(line, x, y)
+  }
+  const vgrad = (y: number, stops: string[]) => {
+    const g = ctx.createLinearGradient(0, y - size * 0.45, 0, y + size * 0.45)
+    stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s))
+    return g
+  }
+
+  // Boxes behind the whole block
   if (style === 'bubble') {
+    const h = blockH + 50
     ctx.fillStyle = '#ff6aa4'
     ctx.beginPath()
-    ctx.roundRect(6, 6, c.width - 12, c.height - 12, c.height / 2)
+    ctx.roundRect(cx - tw / 2 - 60, c.height / 2 - h / 2, tw + 120, h, Math.min(h / 2, 90))
     ctx.fill()
   }
   if (style === 'tag') {
-    ctx.fillStyle = '#ffe14d'
     ctx.save()
     ctx.translate(cx, c.height / 2)
     ctx.rotate(-0.03)
-    ctx.fillRect(-c.width / 2 + 10, -c.height / 2 + 10, c.width - 20, c.height - 20)
+    ctx.fillStyle = '#ffe14d'
+    ctx.fillRect(-tw / 2 - 50, -blockH / 2 - 25, tw + 100, blockH + 50)
     ctx.restore()
   }
+  if (style === 'news') {
+    ctx.save()
+    ctx.translate(cx, c.height / 2)
+    ctx.transform(1, 0, -0.2, 1, 0, 0)
+    ctx.fillStyle = '#e8132b'
+    ctx.fillRect(-tw / 2 - 50, -blockH / 2 - 18, tw + 100, blockH + 36)
+    ctx.fillStyle = '#ffd400'
+    ctx.fillRect(-tw / 2 - 50, blockH / 2 + 18, tw + 100, 16)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(-tw / 2 - 50, -blockH / 2 - 18, 18, blockH + 36)
+    ctx.restore()
+  }
+  const box = LINE_BOX[style]
+  if (box) {
+    ctx.fillStyle = box.bg
+    lines.forEach((_, i) => {
+      const y = y0 + i * lineH
+      const w = widths[i] + 72
+      ctx.beginPath()
+      ctx.roundRect(cx - w / 2, y - lineH / 2 - 4, w, lineH + 8, box.r)
+      ctx.fill()
+    })
+  }
+
   lines.forEach((line, i) => {
     const y = y0 + i * lineH
     switch (style) {
       case 'pop':
-        ctx.lineWidth = 18
-        ctx.lineJoin = 'round'
-        ctx.strokeStyle = '#111'
-        ctx.strokeText(line, cx, y)
-        ctx.fillStyle = '#fff'
-        ctx.fillText(line, cx, y)
+        stroke(line, cx, y, 18, '#111')
+        fill(line, cx, y, '#fff')
         break
-      case 'gold': {
-        const g = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2)
-        g.addColorStop(0, '#FCF6BA')
-        g.addColorStop(0.5, '#E6B93A')
-        g.addColorStop(1, '#AA771C')
-        ctx.lineWidth = 10
-        ctx.lineJoin = 'round'
-        ctx.strokeStyle = '#5a3d0a'
-        ctx.strokeText(line, cx, y)
-        ctx.fillStyle = g
-        ctx.fillText(line, cx, y)
+      case 'classic':
+      case 'boxdark':
+        fill(line, cx, y + 4, box!.fg)
         break
-      }
+      case 'gold':
+        stroke(line, cx, y, 10, '#5a3d0a')
+        fill(line, cx, y, vgrad(y, ['#FCF6BA', '#E6B93A', '#AA771C']))
+        break
       case 'neon':
         ctx.shadowColor = '#3df2ff'
         ctx.shadowBlur = 30
-        ctx.lineWidth = 6
-        ctx.strokeStyle = '#3df2ff'
-        ctx.strokeText(line, cx, y)
+        stroke(line, cx, y, 6, '#3df2ff')
         ctx.shadowBlur = 12
-        ctx.fillStyle = '#e8feff'
-        ctx.fillText(line, cx, y)
+        fill(line, cx, y, '#e8feff')
+        ctx.shadowBlur = 0
+        break
+      case 'neonscript':
+        ctx.shadowColor = '#ff3df2'
+        ctx.shadowBlur = 36
+        stroke(line, cx, y, 7, '#ff5ef7')
+        ctx.shadowBlur = 14
+        fill(line, cx, y, '#ffe8fd')
+        ctx.shadowBlur = 0
         break
       case 'subtitle':
-        ctx.lineWidth = 9
-        ctx.lineJoin = 'round'
-        ctx.strokeStyle = 'rgba(0,0,0,0.85)'
-        ctx.strokeText(line, cx, y)
-        ctx.fillStyle = '#fff'
-        ctx.fillText(line, cx, y)
+        stroke(line, cx, y, 9, 'rgba(0,0,0,0.85)')
+        fill(line, cx, y, '#fff')
         break
       case 'candy': {
-        const g = ctx.createLinearGradient(0, y - size / 2, c.width, y + size / 2)
+        const g = ctx.createLinearGradient(cx - tw / 2, 0, cx + tw / 2, 0)
         g.addColorStop(0, '#ff6ec4')
         g.addColorStop(0.5, '#ffd36b')
         g.addColorStop(1, '#5ad1ff')
-        ctx.lineWidth = 16
-        ctx.lineJoin = 'round'
-        ctx.strokeStyle = '#fff'
-        ctx.strokeText(line, cx, y)
-        ctx.fillStyle = g
-        ctx.fillText(line, cx, y)
+        stroke(line, cx, y, 16, '#fff')
+        fill(line, cx, y, g)
         break
       }
       case 'script':
         ctx.shadowColor = 'rgba(0,0,0,0.45)'
         ctx.shadowBlur = 12
-        ctx.fillStyle = '#fff'
-        ctx.fillText(line, cx, y)
+        fill(line, cx, y, '#fff')
+        ctx.shadowBlur = 0
+        break
+      case 'variety':
+        // Variety-show title: thick white rim with a drop shadow, a dark
+        // inner outline, and a warm gradient face.
+        ctx.shadowColor = 'rgba(60,20,0,0.45)'
+        ctx.shadowOffsetY = 10
+        ctx.shadowBlur = 6
+        stroke(line, cx, y, 40, '#fff')
+        ctx.shadowColor = 'transparent'
+        stroke(line, cx, y, 18, '#7a2e00')
+        fill(line, cx, y, vgrad(y, ['#fff7a8', '#ffd21f', '#ff8a00']))
+        break
+      case 'comic':
+        stroke(line, cx + 12, y + 12, 18, '#ff2d55')
+        fill(line, cx + 12, y + 12, '#ff2d55')
+        stroke(line, cx, y, 18, '#111')
+        fill(line, cx, y, '#fff')
+        break
+      case 'block3d':
+        for (let k = 16; k >= 1; k--) {
+          stroke(line, cx + k * 0.9, y + k * 1.3, 14, k > 14 ? '#2a0a26' : '#8c1f63')
+          fill(line, cx + k * 0.9, y + k * 1.3, '#8c1f63')
+        }
+        stroke(line, cx, y, 14, '#fff')
+        fill(line, cx, y, vgrad(y, ['#ffc2e6', '#ff5fa8']))
+        break
+      case 'glitch':
+        ctx.globalAlpha = 0.95
+        fill(line, cx - 9, y - 2, '#00f0ff')
+        fill(line, cx + 9, y + 2, '#ff1f6b')
+        ctx.globalAlpha = 1
+        fill(line, cx, y, '#ffffff')
+        break
+      case 'gamer':
+        stroke(line, cx, y, 30, '#111')
+        stroke(line, cx, y, 16, '#8a2be2')
+        fill(line, cx, y, vgrad(y, ['#e4ff8a', '#7cff3b']))
+        break
+      case 'cute':
+        stroke(line, cx, y, 34, '#ffe3ef')
+        stroke(line, cx, y, 18, '#ff6fae')
+        fill(line, cx, y, '#fff')
+        break
+      case 'retro':
+        stroke(line, cx + 9, y + 9, 16, '#3b1c6b')
+        fill(line, cx + 9, y + 9, '#3b1c6b')
+        stroke(line, cx, y, 14, '#fff')
+        fill(line, cx, y, vgrad(y, ['#ffd36b', '#ff5e7e', '#a04bff']))
+        break
+      case 'brush':
+        stroke(line, cx, y, 18, '#fff')
+        fill(line, cx, y, '#141414')
+        break
+      case 'marker':
+        ctx.save()
+        ctx.translate(cx, y)
+        ctx.rotate(-0.025)
+        ctx.fillStyle = 'rgba(255,225,40,0.9)'
+        ctx.beginPath()
+        ctx.roundRect(-widths[i] / 2 - 22, size * 0.02, widths[i] + 44, size * 0.42, 10)
+        ctx.fill()
+        ctx.restore()
+        fill(line, cx, y, '#161616')
+        break
+      case 'news':
+        fill(line, cx, y + 2, '#fff')
         break
       default:
-        ctx.fillStyle = style === 'bubble' ? '#fff' : '#111'
-        ctx.fillText(line, cx, y)
+        fill(line, cx, y, style === 'bubble' ? '#fff' : '#111')
     }
   })
-  return c
+  if (style === 'glitch') sliceGlitch(ctx, c.width, c.height, text)
+  return trimCanvas(c, 6)
+}
+
+/** Shifts a few horizontal bands sideways (a "glitch"), the same way for the
+ *  same text so a redraw matches. */
+function sliceGlitch(ctx: CanvasRenderingContext2D, w: number, h: number, text: string) {
+  let seed = 7
+  for (const ch of text) seed = (seed * 31 + ch.charCodeAt(0)) & 0xffff
+  const rnd = () => ((seed = (seed * 1103 + 12345) & 0xffff) / 0xffff)
+  for (let k = 0; k < 4; k++) {
+    const y = Math.floor(h * (0.3 + rnd() * 0.4))
+    const bh = Math.floor(6 + rnd() * 16)
+    const dx = Math.round((rnd() - 0.5) * 50)
+    const band = ctx.getImageData(0, y, w, bh)
+    ctx.clearRect(0, y, w, bh)
+    ctx.putImageData(band, dx, y)
+  }
+}
+
+/** Crops away transparent edges (keeping a small margin). */
+function trimCanvas(c: HTMLCanvasElement, margin: number): HTMLCanvasElement {
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  const { width: w, height: h } = c
+  const d = ctx.getImageData(0, 0, w, h).data
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4
+    for (let x = 0; x < w; x++) {
+      if (d[row + x * 4 + 3] > 6) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+    }
+  }
+  if (x1 < 0) return c
+  x0 = Math.max(0, x0 - margin)
+  y0 = Math.max(0, y0 - margin)
+  x1 = Math.min(w - 1, x1 + margin)
+  y1 = Math.min(h - 1, y1 + margin)
+  const out = document.createElement('canvas')
+  out.width = x1 - x0 + 1
+  out.height = y1 - y0 + 1
+  out.getContext('2d')!.drawImage(c, -x0, -y0)
+  return out
 }
 
 /** A photo from the album as a sticker: downscaled, and — unless it's a

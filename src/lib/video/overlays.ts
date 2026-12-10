@@ -1,4 +1,4 @@
-import { ART, artImage, emojiCanvas, photoSticker, textCanvas } from '../stickers'
+import { ART, artImage, emojiCanvas, photoSticker, textCanvas, textReady } from '../stickers'
 
 // Text and stickers laid over a video, each for a stretch of time: where it
 // sits (a center, a width as a fraction of the frame's width, a rotation —
@@ -61,6 +61,37 @@ export const ART_LOOP: Record<string, LoopAnim> = {
   love: 'beat',
   omg: 'wiggle',
   cute: 'bounce',
+  live: 'pulse',
+  rec: 'flicker',
+  like: 'beat',
+  follow: 'bounce',
+  bell: 'swing',
+  subscribe: 'pulse',
+  chat: 'float',
+  gift: 'wiggle',
+  hot: 'flicker',
+  new: 'pulse',
+  swipe: 'float',
+  pin: 'bounce',
+  soundon: 'pulse',
+  '666': 'bounce',
+  haha: 'wiggle',
+  xiaosi: 'wiggle',
+  jue: 'pulse',
+  pofang: 'wiggle',
+  yyds: 'beat',
+  lol: 'wiggle',
+  pow: 'pulse',
+  boomword: 'pulse',
+  huh: 'swing',
+  excl: 'bounce',
+  arrow: 'bounce',
+  focus: 'pulse',
+  sweat: 'float',
+  anger: 'beat',
+  blush: 'pulse',
+  shine: 'flicker',
+  zzz: 'float',
 }
 
 /** What an overlay was made from: enough to make it again (a saved draft
@@ -177,6 +208,7 @@ export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasIma
   let img: CanvasImageSource
   let ratio: number
   if (src.type === 'text') {
+    await textReady(src.text, src.style)
     const c = textCanvas(src.text, src.style)
     img = c
     ratio = c.height / c.width

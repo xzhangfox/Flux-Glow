@@ -28,7 +28,7 @@ import VideoReview from './VideoReview'
 import type { RecordView } from '../lib/video/render'
 import { downloadBlob, isIOS, isVideoFile, timestampedName } from '../lib/save'
 import { renderFaceThumbs } from '../lib/thumbs'
-import { artImage, drawStickers, emojiCanvas, photoSticker, placeSticker, textCanvas, type Sticker } from '../lib/stickers'
+import { artImage, drawStickers, emojiCanvas, photoSticker, placeSticker, textCanvas, textReady, type Sticker } from '../lib/stickers'
 import ZoomControl from './ZoomControl'
 import { DIGITAL_ZOOM_RANGE, cropZoom, wideZoom, type ZoomRange } from '../lib/zoom'
 import {
@@ -929,6 +929,7 @@ export default function Editor({
         ratio = 1
         w = 0.24
       } else if (req.kind === 'text') {
+        await textReady(req.text, req.style)
         const c = textCanvas(req.text, req.style)
         img = c
         ratio = c.height / c.width
