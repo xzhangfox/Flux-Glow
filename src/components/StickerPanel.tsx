@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ART, EMOJI, TEXT_STYLES, textCanvas } from '../lib/stickers'
+import { ART, ART_GROUPS, EMOJI, type ArtGroup, TEXT_STYLES, textCanvas, textReady } from '../lib/stickers'
 import { IconImage, IconPlus } from './icons'
 
 type Tab = 'art' | 'emoji' | 'text' | 'photo'
@@ -22,6 +22,7 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
   const [tab, setTab] = useState<Tab>(initialTab)
   const [text, setText] = useState('')
   const [style, setStyle] = useState(TEXT_STYLES[0].id)
+  const [group, setGroup] = useState<ArtGroup>('Cute')
   const fileRef = useRef<HTMLInputElement>(null)
 
   return (
@@ -47,8 +48,17 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
       </div>
 
       {tab === 'art' && (
+        <div className="flex gap-3 mb-2 -mt-1" role="tablist" aria-label="Sticker sets">
+          {ART_GROUPS.map((g) => (
+            <button key={g} role="tab" aria-selected={group === g} onClick={() => setGroup(g)} className={`text-[11px] font-semibold pb-0.5 border-b-2 transition ${group === g ? 'text-white border-primary' : 'text-white/50 border-transparent'}`}>
+              {g}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === 'art' && (
         <div className="grid grid-rows-2 grid-flow-col auto-cols-[3.25rem] gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
-          {ART.map((a) => (
+          {ART.filter((a) => a.group === group).map((a) => (
             <button key={a.id} onClick={() => onAdd({ kind: 'art', svg: a.svg })} aria-label={`Add ${a.label} sticker`} className="w-[3.25rem] h-[3.25rem] rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center active:scale-95 transition">
               <img src={artUrl(a.svg)} alt="" className="w-9 h-9 object-contain" draggable={false} />
             </button>
@@ -122,8 +132,17 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
 function StylePreview({ id, label, sample, selected, onClick }: { id: string; label: string; sample: string; selected: boolean; onClick: () => void }) {
   const [url, setUrl] = useState('')
   useEffect(() => {
-    const t = setTimeout(() => setUrl(textCanvas(sample.slice(0, 8), id).toDataURL()), 120)
-    return () => clearTimeout(t)
+    let live = true
+    const s = sample.slice(0, 8)
+    const t = setTimeout(() => {
+      setUrl(textCanvas(s, id).toDataURL())
+      // Again once its font has arrived (the first draw uses the fallback).
+      void textReady(s, id).then(() => live && setUrl(textCanvas(s, id).toDataURL()))
+    }, 120)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
   }, [id, sample])
   return (
     <button onClick={onClick} aria-label={`${label} text style`} aria-pressed={selected} className="flex flex-col items-center gap-1.5 flex-shrink-0">
