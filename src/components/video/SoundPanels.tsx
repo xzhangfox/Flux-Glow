@@ -18,7 +18,7 @@ function Volume({ label, value, onChange }: { label: string; value: number; onCh
 }
 
 export function SoundLibraryPanel({ count, onAdd, onClearAll }: { count: number; onAdd: (src: SoundSource) => void; onClearAll: () => void }) {
-  const [group, setGroup] = useState<SoundGroup>('Funny')
+  const [group, setGroup] = useState<SoundGroup>('Whoosh')
   const [picked, setPicked] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   return (

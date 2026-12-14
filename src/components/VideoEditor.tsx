@@ -11,7 +11,7 @@ import { ART_LOOP, KEY_SNAP, NEW_LEN, withKey, drawOverlays, followFrom, loadOve
 import { loadDraft, saveDraft, sigOf, type DraftEdits } from '../lib/video/draft'
 import { stripFrames } from '../lib/video/strip'
 import { useHistory } from '../lib/history'
-import { ART, hitSticker } from '../lib/stickers'
+import { hitSticker } from '../lib/stickers'
 import Timeline, { type TimelineHandle } from './video/Timeline'
 import OverlayPanel from './video/OverlayPanel'
 import DanmakuPanel, { type DanmakuStyle } from './video/DanmakuPanel'
@@ -1043,7 +1043,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const addFromPanel = (req: StickerRequest) => {
     if (req.kind === 'text') void addOverlay({ type: 'text', text: req.text, style: req.style })
     else if (req.kind === 'emoji') void addOverlay({ type: 'emoji', char: req.char })
-    else if (req.kind === 'art') void addOverlay({ type: 'art', id: ART.find((a) => a.svg === req.svg)?.id ?? ART[0].id })
+    else if (req.kind === 'art') void addOverlay({ type: 'art', id: req.id })
     else void addOverlay({ type: 'photo', blob: req.file })
   }
   // ---- Auto captions (computer only) ----

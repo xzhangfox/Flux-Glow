@@ -1,7 +1,8 @@
-// Sound effects for the video editor. The library is synthesised here, on
-// the device (Web Audio, rendered offline once each), so there are no
-// recordings to license or download; any sound file of the user's own can
-// be added as well. A placed sound is a clip on the timeline: what it is,
+// Sound effects for the video editor. Most of the library is recorded,
+// professionally made sound design (SFX Kit by Wyzowl, CC0: public/sfx/,
+// docs/ASSETS.md), loaded when first heard; the meme and 8-bit cues are
+// synthesised here on the device (Web Audio, rendered offline once each).
+// Any sound file of the user's own can be added as well. A placed sound is a clip on the timeline: what it is,
 // when it starts (source seconds) and how loud.
 
 export type SoundSource = { type: 'lib'; id: string } | { type: 'file'; blob: Blob; name: string }
@@ -83,12 +84,116 @@ function crunch(c: OfflineAudioContext, k: number): WaveShaperNode {
   return w
 }
 
-export const SOUND_GROUPS = ['Funny', 'Meme', 'Pop', 'Swoosh', 'Hit', 'Game', 'Mood'] as const
+export const SOUND_GROUPS = ['Whoosh', 'Hit', 'Pop', 'Sparkle', 'Party', 'Fail', 'Life', 'Glitch', 'Meme', '8-bit'] as const
 export type SoundGroup = (typeof SOUND_GROUPS)[number]
 
-export const SOUNDS: { id: string; label: string; group: SoundGroup; len: number; build: Build }[] = [
+/** A library sound: recorded (a file in public/sfx/, `len` its length) or
+ *  synthesised (`build`). */
+interface LibSound { id: string; label: string; group: SoundGroup; len: number; build?: Build }
+
+// Recorded sounds, in the order the panel shows them.
+const RECORDED: LibSound[] = [
+  { id: 'whoosh-fast-hard', label: 'Whoosh', group: 'Whoosh', len: 0.27 },
+  { id: 'whoosh-medium-hard', label: 'Whoosh big', group: 'Whoosh', len: 0.57 },
+  { id: 'whoosh-slow-medium', label: 'Slow whoosh', group: 'Whoosh', len: 1.02 },
+  { id: 'swish-hard', label: 'Swish', group: 'Whoosh', len: 0.19 },
+  { id: 'zip-in-hard', label: 'Zip in', group: 'Whoosh', len: 0.3 },
+  { id: 'zip-out-hard', label: 'Zip out', group: 'Whoosh', len: 0.22 },
+  { id: 'reverse-whoosh-medium-strong', label: 'Reverse', group: 'Whoosh', len: 0.86 },
+  { id: 'reverse-whoosh-long-strong', label: 'Long reverse', group: 'Whoosh', len: 1.38 },
+  { id: 'riser-2s-strong', label: 'Riser', group: 'Whoosh', len: 2.21 },
+  { id: 'riser-4s-strong', label: 'Long riser', group: 'Whoosh', len: 4.21 },
+  { id: 'faller-2s-strong', label: 'Drop down', group: 'Whoosh', len: 1.9 },
+  { id: 'move-zoom-in', label: 'Zoom in', group: 'Whoosh', len: 0.59 },
+  { id: 'move-zoom-out', label: 'Zoom out', group: 'Whoosh', len: 0.57 },
+  { id: 'move-spin', label: 'Spin', group: 'Whoosh', len: 1.16 },
+  { id: 'move-bounce', label: 'Bounce', group: 'Whoosh', len: 0.95 },
+  { id: 'impact-deep-hard', label: 'Deep hit', group: 'Hit', len: 1.23 },
+  { id: 'impact-heavy-hard', label: 'Heavy hit', group: 'Hit', len: 0.32 },
+  { id: 'impact-medium-hard', label: 'Punch', group: 'Hit', len: 0.18 },
+  { id: 'cinematic-drum-big', label: 'Drum hit', group: 'Hit', len: 2.2 },
+  { id: 'cinematic-drum-massive', label: 'Epic drum', group: 'Hit', len: 3.35 },
+  { id: 'cinematic-metal-big', label: 'Metal clang', group: 'Hit', len: 2.14 },
+  { id: 'cinematic-slam-massive', label: 'Slam', group: 'Hit', len: 3.16 },
+  { id: 'cinematic-thunder-big', label: 'Thunder', group: 'Hit', len: 3.83 },
+  { id: 'bass-808-medium', label: '808', group: 'Hit', len: 1.49 },
+  { id: 'bass-sub-drop-medium', label: 'Sub drop', group: 'Hit', len: 2.17 },
+  { id: 'boom-drop-strong', label: 'Bass drop', group: 'Hit', len: 4.31 },
+  { id: 'boom-hit-strong', label: 'Boom', group: 'Hit', len: 1.71 },
+  { id: 'pop-large-bubble', label: 'Bubble pop', group: 'Pop', len: 0.23 },
+  { id: 'pop-medium-in', label: 'Pop in', group: 'Pop', len: 0.08 },
+  { id: 'pop-small-bubble', label: 'Blip', group: 'Pop', len: 0.1 },
+  { id: 'appear-burst', label: 'Burst', group: 'Pop', len: 1.02 },
+  { id: 'appear-poof', label: 'Poof', group: 'Pop', len: 0.64 },
+  { id: 'appear-materialise', label: 'Appear', group: 'Pop', len: 1.23 },
+  { id: 'appear-flip-quick', label: 'Flip', group: 'Pop', len: 0.2 },
+  { id: 'transform-inflate', label: 'Inflate', group: 'Pop', len: 0.91 },
+  { id: 'transform-deflate', label: 'Deflate', group: 'Pop', len: 0.91 },
+  { id: 'transform-stretch', label: 'Stretch', group: 'Pop', len: 0.62 },
+  { id: 'transform-morph', label: 'Morph', group: 'Pop', len: 0.82 },
+  { id: 'click-snap-firm', label: 'Snap', group: 'Pop', len: 0.14 },
+  { id: 'click-clap-firm', label: 'Clap', group: 'Pop', len: 0.17 },
+  { id: 'shimmer-long-sparkle', label: 'Sparkle', group: 'Sparkle', len: 1.87 },
+  { id: 'shimmer-medium-bright', label: 'Shimmer', group: 'Sparkle', len: 1.13 },
+  { id: 'shimmer-short-sparkle', label: 'Twinkle', group: 'Sparkle', len: 0.55 },
+  { id: 'notification-success-sparkle', label: 'Magic', group: 'Sparkle', len: 0.65 },
+  { id: 'notification-success-chime', label: 'Chime', group: 'Sparkle', len: 0.98 },
+  { id: 'notification-success-ding-ding', label: 'Ding ding', group: 'Sparkle', len: 1.01 },
+  { id: 'notification-success-fanfare', label: 'Fanfare', group: 'Sparkle', len: 0.54 },
+  { id: 'tone-ding-high', label: 'Ding', group: 'Sparkle', len: 0.83 },
+  { id: 'sting-playful-short', label: 'Playful', group: 'Sparkle', len: 1.26 },
+  { id: 'sting-bright-short', label: 'Bright sting', group: 'Sparkle', len: 1.55 },
+  { id: 'sting-bold-short', label: 'Bold sting', group: 'Sparkle', len: 1.73 },
+  { id: 'celebration-applause-big', label: 'Applause', group: 'Party', len: 4.6 },
+  { id: 'celebration-applause-small', label: 'Clapping', group: 'Party', len: 2.96 },
+  { id: 'celebration-confetti', label: 'Confetti', group: 'Party', len: 2.07 },
+  { id: 'celebration-fireworks', label: 'Fireworks', group: 'Party', len: 3.35 },
+  { id: 'celebration-popper', label: 'Party popper', group: 'Party', len: 0.97 },
+  { id: 'money-register', label: 'Cha-ching', group: 'Party', len: 0.93 },
+  { id: 'money-coins-pour', label: 'Coins', group: 'Party', len: 1.15 },
+  { id: 'money-coin-drop', label: 'Coin', group: 'Party', len: 0.7 },
+  { id: 'money-notes', label: 'Cash', group: 'Party', len: 0.83 },
+  { id: 'notification-failure-fall', label: 'Fail', group: 'Fail', len: 1.34 },
+  { id: 'notification-failure-wobble', label: 'Wobble', group: 'Fail', len: 0.56 },
+  { id: 'notification-failure-deflate', label: 'Womp', group: 'Fail', len: 0.56 },
+  { id: 'notification-failure-thud', label: 'Thud', group: 'Fail', len: 1.0 },
+  { id: 'notification-failure-knock', label: 'Knock', group: 'Fail', len: 0.34 },
+  { id: 'notification-error-clear', label: 'Error', group: 'Fail', len: 0.93 },
+  { id: 'digital-denied', label: 'Denied', group: 'Fail', len: 0.37 },
+  { id: 'faller-1s-strong', label: 'Fall', group: 'Fail', len: 0.9 },
+  { id: 'phone-ring-modern', label: 'Ringtone', group: 'Life', len: 2.1 },
+  { id: 'phone-vibrate-table', label: 'Buzz', group: 'Life', len: 1.14 },
+  { id: 'notification-message-in-clear', label: 'Message', group: 'Life', len: 0.63 },
+  { id: 'notification-message-out-clear', label: 'Sent', group: 'Life', len: 0.59 },
+  { id: 'keyboard-typing-quick-medium', label: 'Typing', group: 'Life', len: 1.68 },
+  { id: 'mechanical-shutter-heavy', label: 'Camera', group: 'Life', len: 0.2 },
+  { id: 'props-doorbell', label: 'Doorbell', group: 'Life', len: 1.73 },
+  { id: 'props-shop-bell', label: 'Shop bell', group: 'Life', len: 1.44 },
+  { id: 'props-page-turn', label: 'Page turn', group: 'Life', len: 0.56 },
+  { id: 'props-splash', label: 'Splash', group: 'Life', len: 0.69 },
+  { id: 'props-box-open', label: 'Unbox', group: 'Life', len: 0.71 },
+  { id: 'props-scissors', label: 'Snip', group: 'Life', len: 0.21 },
+  { id: 'time-clock-fast', label: 'Tick-tock', group: 'Life', len: 2.55 },
+  { id: 'time-countdown', label: 'Countdown', group: 'Life', len: 3.62 },
+  { id: 'time-alarm', label: 'Alarm', group: 'Life', len: 2.33 },
+  { id: 'writing-marker-write', label: 'Marker', group: 'Life', len: 1.36 },
+  { id: 'writing-scribble', label: 'Scribble', group: 'Life', len: 1.02 },
+  { id: 'digital-glitch-clear', label: 'Glitch', group: 'Glitch', len: 0.26 },
+  { id: 'digital-corrupt', label: 'Corrupt', group: 'Glitch', len: 0.67 },
+  { id: 'digital-scramble', label: 'Scramble', group: 'Glitch', len: 0.97 },
+  { id: 'digital-hacker', label: 'Hacker', group: 'Glitch', len: 1.59 },
+  { id: 'digital-power-up', label: 'Power up', group: 'Glitch', len: 1.15 },
+  { id: 'digital-power-down', label: 'Power down', group: 'Glitch', len: 0.9 },
+  { id: 'digital-static', label: 'Static', group: 'Glitch', len: 0.67 },
+  { id: 'digital-scan-clear', label: 'Scan', group: 'Glitch', len: 0.86 },
+  { id: 'data-countup-medium', label: 'Count up', group: 'Glitch', len: 1.24 },
+]
+
+// Synthesised. Sounds without a group shown in the panel ('' below) were the
+// first library; they stay so videos saved with them still play.
+const SYNTH: (Omit<LibSound, 'group'> & { group: SoundGroup | '' })[] = [
   // Funny
-  { id: 'boing', label: 'Boing', group: 'Funny', len: 0.7, build: (c, o) => {
+  { id: 'boing', label: 'Boing', group: 'Meme', len: 0.7, build: (c, o) => {
     const osc = c.createOscillator()
     osc.type = 'sine'
     const lfo = c.createOscillator()
@@ -107,16 +212,16 @@ export const SOUNDS: { id: string; label: string; group: SoundGroup; len: number
     osc.stop(0.7)
     lfo.stop(0.7)
   } },
-  { id: 'fail', label: 'Wah-wah', group: 'Funny', len: 1.9, build: (c, o) => {
+  { id: 'fail', label: 'Wah-wah', group: 'Meme', len: 1.9, build: (c, o) => {
     ;[392, 370, 349, 330].forEach((f, i) => tone(c, o, 'sawtooth', f, i === 3 ? f * 0.94 : f, i * 0.38, i === 3 ? 0.8 : 0.3, 0.18, 0.03))
   } },
-  { id: 'slide', label: 'Slide whistle', group: 'Funny', len: 0.8, build: (c, o) => tone(c, o, 'sine', 500, 1600, 0, 0.7, 0.45, 0.05) },
-  { id: 'drop', label: 'Fall', group: 'Funny', len: 1, build: (c, o) => tone(c, o, 'sine', 1400, 160, 0, 0.9, 0.45, 0.02) },
-  { id: 'honk', label: 'Honk', group: 'Funny', len: 0.45, build: (c, o) => {
+  { id: 'slide', label: 'Slide whistle', group: 'Meme', len: 0.8, build: (c, o) => tone(c, o, 'sine', 500, 1600, 0, 0.7, 0.45, 0.05) },
+  { id: 'drop', label: 'Fall', group: 'Meme', len: 1, build: (c, o) => tone(c, o, 'sine', 1400, 160, 0, 0.9, 0.45, 0.02) },
+  { id: 'honk', label: 'Honk', group: 'Meme', len: 0.45, build: (c, o) => {
     tone(c, o, 'square', 330, 300, 0, 0.35, 0.25, 0.01)
     tone(c, o, 'square', 415, 380, 0, 0.35, 0.18, 0.01)
   } },
-  { id: 'rimshot', label: 'Ba-dum-tss', group: 'Funny', len: 1.1, build: (c, o) => {
+  { id: 'rimshot', label: 'Ba-dum-tss', group: 'Meme', len: 1.1, build: (c, o) => {
     tone(c, o, 'sine', 180, 60, 0, 0.18, 0.8, 0.002)
     tone(c, o, 'sine', 150, 50, 0.22, 0.2, 0.8, 0.002)
     noise(c, o, 0.45, 0.6, 'highpass', 7000, 9000, 0.35, 0.002)
@@ -196,41 +301,41 @@ export const SOUNDS: { id: string; label: string; group: SoundGroup; len: number
   } },
   { id: 'squeak', label: 'Squeak', group: 'Meme', len: 0.4, build: (c, o) => tone(c, o, 'triangle', 1400, 2400, 0, 0.28, 0.35, 0.02) },
   // Game: 8-bit style
-  { id: 'levelup', label: 'Level up', group: 'Game', len: 1, build: (c, o) => {
+  { id: 'levelup', label: 'Level up', group: '8-bit', len: 1, build: (c, o) => {
     ;[523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(c, o, 'square', f, f, i * 0.07, i === 5 ? 0.5 : 0.08, 0.16, 0.002))
   } },
-  { id: 'powerup', label: 'Power-up', group: 'Game', len: 0.9, build: (c, o) => {
+  { id: 'powerup', label: 'Power-up', group: '8-bit', len: 0.9, build: (c, o) => {
     for (let i = 0; i < 12; i++) tone(c, o, 'square', 300 * Math.pow(2, i / 8), 340 * Math.pow(2, i / 8), i * 0.06, 0.06, 0.15, 0.002)
   } },
-  { id: 'jump', label: 'Jump', group: 'Game', len: 0.3, build: (c, o) => tone(c, o, 'square', 280, 760, 0, 0.22, 0.2, 0.002) },
-  { id: 'select', label: 'Select', group: 'Game', len: 0.2, build: (c, o) => {
+  { id: 'jump', label: 'Jump', group: '8-bit', len: 0.3, build: (c, o) => tone(c, o, 'square', 280, 760, 0, 0.22, 0.2, 0.002) },
+  { id: 'select', label: 'Select', group: '8-bit', len: 0.2, build: (c, o) => {
     tone(c, o, 'square', 1320, 1320, 0, 0.05, 0.18, 0.001)
     tone(c, o, 'square', 1760, 1760, 0.06, 0.08, 0.18, 0.001)
   } },
-  { id: 'gameover', label: 'Game over', group: 'Game', len: 1.8, build: (c, o) => {
+  { id: 'gameover', label: 'Game over', group: '8-bit', len: 1.8, build: (c, o) => {
     ;[784, 659, 523, 392].forEach((f, i) => tone(c, o, 'square', f, f, i * 0.28, i === 3 ? 0.9 : 0.24, 0.17, 0.004))
     tone(c, o, 'triangle', 98, 70, 0.84, 0.9, 0.35, 0.01)
   } },
-  { id: 'bitboom', label: '8-bit boom', group: 'Game', len: 0.9, build: (c, o) => {
+  { id: 'bitboom', label: '8-bit boom', group: '8-bit', len: 0.9, build: (c, o) => {
     const sh = crunch(c, 12)
     sh.connect(o)
     noise(c, sh, 0, 0.8, 'lowpass', 2400, 120, 0.7, 0.001)
   } },
   // Hit: transitions and impacts
-  { id: 'punch', label: 'Punch', group: 'Hit', len: 0.5, build: (c, o) => {
+  { id: 'punch', label: 'Punch', group: '', len: 0.5, build: (c, o) => {
     tone(c, o, 'sine', 150, 45, 0, 0.3, 0.7, 0.001)
     noise(c, o, 0, 0.12, 'lowpass', 4000, 500, 0.45, 0.001)
   } },
-  { id: 'whip', label: 'Whip', group: 'Hit', len: 0.4, build: (c, o) => {
+  { id: 'whip', label: 'Whip', group: '', len: 0.4, build: (c, o) => {
     noise(c, o, 0, 0.12, 'bandpass', 800, 5000, 0.4, 0.08, 1.5)
     noise(c, o, 0.2, 0.06, 'highpass', 3000, 6000, 0.9, 0.001)
   } },
-  { id: 'impact', label: 'Impact', group: 'Hit', len: 2.5, build: (c, o) => {
+  { id: 'impact', label: 'Impact', group: '', len: 2.5, build: (c, o) => {
     tone(c, o, 'sine', 70, 32, 0, 2.3, 0.7, 0.002)
     noise(c, o, 0, 1.6, 'lowpass', 5000, 100, 0.4, 0.002)
     chord(c, o, [55, 82, 110], 0, 1.8, 'sawtooth', 0.1)
   } },
-  { id: 'trailer', label: 'Trailer hit', group: 'Hit', len: 2.8, build: (c, o) => {
+  { id: 'trailer', label: 'Trailer hit', group: '', len: 2.8, build: (c, o) => {
     const lp = c.createBiquadFilter()
     lp.type = 'lowpass'
     lp.frequency.setValueAtTime(3000, 0)
@@ -239,7 +344,7 @@ export const SOUNDS: { id: string; label: string; group: SoundGroup; len: number
     ;[55, 65.4, 82.4, 110, 111].forEach((f) => tone(c, lp, 'sawtooth', f, f, 0, 2.6, 0.22, 0.01))
     tone(c, o, 'sine', 60, 30, 0, 1.5, 0.6, 0.002)
   } },
-  { id: 'reverse', label: 'Reverse swell', group: 'Hit', len: 1.3, build: (c, o) => {
+  { id: 'reverse', label: 'Reverse swell', group: '', len: 1.3, build: (c, o) => {
     const n = Math.ceil(c.sampleRate * 1.2)
     const buf = c.createBuffer(1, n, c.sampleRate)
     const d = buf.getChannelData(0)
@@ -258,7 +363,7 @@ export const SOUNDS: { id: string; label: string; group: SoundGroup; len: number
     s.start(0)
     tone(c, o, 'sine', 200, 900, 0.4, 0.8, 0.12, 0.7)
   } },
-  { id: 'glitch', label: 'Glitch', group: 'Hit', len: 0.6, build: (c, o) => {
+  { id: 'glitch', label: 'Glitch', group: '', len: 0.6, build: (c, o) => {
     let seed = 7
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
     for (let i = 0; i < 12; i++) {
@@ -267,76 +372,79 @@ export const SOUNDS: { id: string; label: string; group: SoundGroup; len: number
       else noise(c, o, t, 0.03, 'highpass', 2000, 4000, 0.4, 0.001)
     }
   } },
-  { id: 'typing', label: 'Typing', group: 'Hit', len: 1.6, build: (c, o) => {
+  { id: 'typing', label: 'Typing', group: '', len: 1.6, build: (c, o) => {
     ;[0, 0.11, 0.19, 0.33, 0.41, 0.55, 0.62, 0.78, 0.86, 1].forEach((t) => noise(c, o, t, 0.02, 'bandpass', 3500, 3000, 0.7, 0.001, 3))
     tone(c, o, 'sine', 2637, 2637, 1.15, 0.4, 0.25, 0.002)
   } },
-  { id: 'flash', label: 'Flash', group: 'Hit', len: 1.1, build: (c, o) => {
+  { id: 'flash', label: 'Flash', group: '', len: 1.1, build: (c, o) => {
     tone(c, o, 'sine', 2000, 9000, 0, 0.7, 0.05, 0.6)
     noise(c, o, 0.75, 0.25, 'highpass', 3000, 2000, 0.8, 0.001)
   } },
   // Pop
-  { id: 'pop', label: 'Pop', group: 'Pop', len: 0.15, build: (c, o) => tone(c, o, 'sine', 900, 300, 0, 0.1, 0.8, 0.001) },
-  { id: 'ding', label: 'Ding', group: 'Pop', len: 1.4, build: (c, o) => {
+  { id: 'pop', label: 'Pop', group: '', len: 0.15, build: (c, o) => tone(c, o, 'sine', 900, 300, 0, 0.1, 0.8, 0.001) },
+  { id: 'ding', label: 'Ding', group: '', len: 1.4, build: (c, o) => {
     tone(c, o, 'sine', 1318, 1318, 0, 1.3, 0.5, 0.002)
     tone(c, o, 'sine', 2637, 2637, 0, 0.6, 0.15, 0.002)
   } },
-  { id: 'coin', label: 'Coin', group: 'Pop', len: 0.5, build: (c, o) => {
+  { id: 'coin', label: 'Coin', group: '', len: 0.5, build: (c, o) => {
     tone(c, o, 'square', 988, 988, 0, 0.07, 0.22, 0.001)
     tone(c, o, 'square', 1319, 1319, 0.08, 0.4, 0.22, 0.001)
   } },
-  { id: 'click', label: 'Click', group: 'Pop', len: 0.08, build: (c, o) => noise(c, o, 0, 0.04, 'bandpass', 3000, 2500, 0.8, 0.001, 2) },
-  { id: 'shutter', label: 'Camera', group: 'Pop', len: 0.35, build: (c, o) => {
+  { id: 'click', label: 'Click', group: '', len: 0.08, build: (c, o) => noise(c, o, 0, 0.04, 'bandpass', 3000, 2500, 0.8, 0.001, 2) },
+  { id: 'shutter', label: 'Camera', group: '', len: 0.35, build: (c, o) => {
     noise(c, o, 0, 0.05, 'bandpass', 2500, 2000, 0.8, 0.001, 1.5)
     noise(c, o, 0.12, 0.12, 'bandpass', 1800, 1200, 0.7, 0.001, 1.5)
   } },
-  { id: 'bubble', label: 'Bubbles', group: 'Pop', len: 0.8, build: (c, o) => {
+  { id: 'bubble', label: 'Bubbles', group: '', len: 0.8, build: (c, o) => {
     ;[0, 0.12, 0.2, 0.33, 0.45, 0.55].forEach((t, i) => tone(c, o, 'sine', 500 + i * 90, 1100 + i * 120, t, 0.08, 0.4, 0.003))
   } },
-  { id: 'notify', label: 'Notify', group: 'Pop', len: 0.6, build: (c, o) => {
+  { id: 'notify', label: 'Notify', group: '', len: 0.6, build: (c, o) => {
     tone(c, o, 'sine', 880, 880, 0, 0.18, 0.4, 0.003)
     tone(c, o, 'sine', 1320, 1320, 0.14, 0.4, 0.4, 0.003)
   } },
   // Swoosh
-  { id: 'whoosh', label: 'Whoosh', group: 'Swoosh', len: 0.7, build: (c, o) => noise(c, o, 0, 0.5, 'bandpass', 400, 3000, 0.7, 0.15, 1.2) },
-  { id: 'swish', label: 'Swish', group: 'Swoosh', len: 0.4, build: (c, o) => noise(c, o, 0, 0.25, 'bandpass', 3000, 800, 0.7, 0.05, 1.5) },
-  { id: 'rise', label: 'Riser', group: 'Swoosh', len: 1.8, build: (c, o) => {
+  { id: 'whoosh', label: 'Whoosh', group: '', len: 0.7, build: (c, o) => noise(c, o, 0, 0.5, 'bandpass', 400, 3000, 0.7, 0.15, 1.2) },
+  { id: 'swish', label: 'Swish', group: '', len: 0.4, build: (c, o) => noise(c, o, 0, 0.25, 'bandpass', 3000, 800, 0.7, 0.05, 1.5) },
+  { id: 'rise', label: 'Riser', group: '', len: 1.8, build: (c, o) => {
     noise(c, o, 0, 0.2, 'bandpass', 300, 300, 0.01, 1.4, 2)
     noise(c, o, 0, 1.6, 'bandpass', 300, 5000, 0.5, 1.5, 2)
     tone(c, o, 'sawtooth', 110, 880, 0, 1.6, 0.08, 1.5)
   } },
-  { id: 'laser', label: 'Zap', group: 'Swoosh', len: 0.35, build: (c, o) => tone(c, o, 'square', 1800, 200, 0, 0.3, 0.25, 0.002) },
-  { id: 'boom', label: 'Boom', group: 'Swoosh', len: 1.4, build: (c, o) => {
+  { id: 'laser', label: 'Zap', group: '', len: 0.35, build: (c, o) => tone(c, o, 'square', 1800, 200, 0, 0.3, 0.25, 0.002) },
+  { id: 'boom', label: 'Boom', group: '', len: 1.4, build: (c, o) => {
     tone(c, o, 'sine', 120, 35, 0, 1.2, 1, 0.003)
     noise(c, o, 0, 0.8, 'lowpass', 1200, 80, 0.6, 0.003)
   } },
   // Mood
-  { id: 'tada', label: 'Ta-da', group: 'Mood', len: 1.6, build: (c, o) => {
+  { id: 'tada', label: 'Ta-da', group: '', len: 1.6, build: (c, o) => {
     chord(c, o, [523, 659], 0, 0.15)
     chord(c, o, [523, 659, 784, 1047], 0.18, 1.3)
   } },
-  { id: 'sparkle', label: 'Sparkle', group: 'Mood', len: 1.4, build: (c, o) => {
+  { id: 'sparkle', label: 'Sparkle', group: '', len: 1.4, build: (c, o) => {
     ;[1568, 2093, 2637, 3136, 2637, 3520].forEach((f, i) => tone(c, o, 'sine', f, f, i * 0.07, 0.7, 0.18, 0.002))
   } },
-  { id: 'magic', label: 'Magic', group: 'Mood', len: 1.6, build: (c, o) => {
+  { id: 'magic', label: 'Magic', group: '', len: 1.6, build: (c, o) => {
     for (let i = 0; i < 10; i++) tone(c, o, 'triangle', 600 * Math.pow(2, i / 6), 600 * Math.pow(2, i / 6), i * 0.06, 0.6, 0.12, 0.005)
   } },
-  { id: 'heart', label: 'Heartbeat', group: 'Mood', len: 1.6, build: (c, o) => {
+  { id: 'heart', label: 'Heartbeat', group: '', len: 1.6, build: (c, o) => {
     ;[0, 0.25, 0.8, 1.05].forEach((t, i) => tone(c, o, 'sine', i % 2 ? 55 : 65, 40, t, 0.18, 0.9, 0.004))
   } },
-  { id: 'tick', label: 'Tick-tock', group: 'Mood', len: 2, build: (c, o) => {
+  { id: 'tick', label: 'Tick-tock', group: '', len: 2, build: (c, o) => {
     for (let i = 0; i < 4; i++) noise(c, o, i * 0.5, 0.03, 'bandpass', i % 2 ? 1800 : 2600, i % 2 ? 1700 : 2500, 0.8, 0.001, 8)
   } },
-  { id: 'sad', label: 'Sad', group: 'Mood', len: 2, build: (c, o) => {
+  { id: 'sad', label: 'Sad', group: '', len: 2, build: (c, o) => {
     chord(c, o, [220, 262, 330], 0, 0.9, 'sine', 0.25)
     chord(c, o, [196, 233, 294], 0.9, 1, 'sine', 0.25)
   } },
-  { id: 'alarm', label: 'Alarm', group: 'Mood', len: 1.2, build: (c, o) => {
+  { id: 'alarm', label: 'Alarm', group: '', len: 1.2, build: (c, o) => {
     for (let i = 0; i < 4; i++) tone(c, o, 'square', i % 2 ? 660 : 880, i % 2 ? 660 : 880, i * 0.28, 0.24, 0.2, 0.005)
   } },
 ]
 
-export const findSound = (id: string) => SOUNDS.find((s) => s.id === id)
+/** The sounds the panel offers, by group. */
+export const SOUNDS: LibSound[] = [...RECORDED, ...(SYNTH.filter((s) => s.group) as LibSound[])]
+const ALL = [...RECORDED, ...SYNTH]
+export const findSound = (id: string) => ALL.find((s) => s.id === id)
 
 const RATE = 48000
 const made = new Map<string, Promise<AudioBuffer>>()
@@ -348,6 +456,13 @@ export function soundBuffer(src: SoundSource): Promise<AudioBuffer> {
     let p = made.get(key)
     if (!p) {
       const s = findSound(src.id) ?? SOUNDS[0]
+      if (!s.build) {
+        p = fetch(`/sfx/${s.id}.m4a`).then((r) => r.arrayBuffer()).then((a) => new OfflineAudioContext(1, 1, RATE).decodeAudioData(a))
+        // A failed load (offline) can be tried again next time.
+        p.catch(() => made.delete(key))
+        made.set(key, p)
+        return p
+      }
       const c = new OfflineAudioContext(1, Math.ceil(RATE * s.len), RATE)
       const master = c.createGain()
       master.gain.value = 0.9

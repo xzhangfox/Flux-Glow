@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ART, ART_GROUPS, EMOJI, type ArtGroup, TEXT_STYLES, textCanvas, textReady } from '../lib/stickers'
+import { ART, ART_GROUPS, EMOJI, artThumb, type ArtGroup, TEXT_STYLES, textCanvas, textReady } from '../lib/stickers'
 import { IconImage, IconPlus } from './icons'
 
 type Tab = 'art' | 'emoji' | 'text' | 'photo'
 
-export type StickerRequest = { kind: 'art'; svg: string } | { kind: 'emoji'; char: string } | { kind: 'text'; text: string; style: string } | { kind: 'photo'; file: File }
+export type StickerRequest = { kind: 'art'; id: string } | { kind: 'emoji'; char: string } | { kind: 'text'; text: string; style: string } | { kind: 'photo'; file: File }
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'art', label: 'Stickers' },
@@ -13,8 +13,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'photo', label: 'Photo' },
 ]
 
-const artUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
-
 // Two-row horizontally scrolling grids keep the panel short enough to leave
 // the photo visible while picking. Tapping adds the sticker to the middle
 // of the photo, selected, ready to drag/pinch into place.
@@ -22,7 +20,7 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
   const [tab, setTab] = useState<Tab>(initialTab)
   const [text, setText] = useState('')
   const [style, setStyle] = useState(TEXT_STYLES[0].id)
-  const [group, setGroup] = useState<ArtGroup>('Cute')
+  const [group, setGroup] = useState<ArtGroup>('Animated')
   const fileRef = useRef<HTMLInputElement>(null)
 
   return (
@@ -59,12 +57,13 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
       {tab === 'art' && (
         <div className="grid grid-rows-2 grid-flow-col auto-cols-[3.25rem] gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
           {ART.filter((a) => a.group === group).map((a) => (
-            <button key={a.id} onClick={() => onAdd({ kind: 'art', svg: a.svg })} aria-label={`Add ${a.label} sticker`} className="w-[3.25rem] h-[3.25rem] rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center active:scale-95 transition">
-              <img src={artUrl(a.svg)} alt="" className="w-9 h-9 object-contain" draggable={false} />
+            <button key={a.id} onClick={() => onAdd({ kind: 'art', id: a.id })} aria-label={`Add ${a.label} sticker`} className="w-[3.25rem] h-[3.25rem] rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center active:scale-95 transition">
+              <img src={artThumb(a)} alt="" loading="lazy" className="w-9 h-9 object-contain" draggable={false} />
             </button>
           ))}
         </div>
       )}
+      {tab === 'art' && group === 'Animated' && <p className="text-[9px] text-white/35 mt-1">Animated emoji: Google Noto Emoji animations, CC BY 4.0</p>}
 
       {tab === 'emoji' && (
         <div className="grid grid-rows-2 grid-flow-col auto-cols-[3rem] gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">

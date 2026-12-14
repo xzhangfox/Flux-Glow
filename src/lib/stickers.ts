@@ -1,4 +1,6 @@
 import { CJK_HEAVY, fontReady } from './textFonts'
+import { ANIM_EMOJI, EMOJI_3D } from './stickerPacks'
+import type { AnimationConfigWithData } from 'lottie-web'
 
 // Stickers for a captured/edited photo. Every sticker — preset art, emoji,
 // styled text or the user's own photo — is turned into one bitmap when it's
@@ -106,7 +108,7 @@ const burst = (text: string, fill: string, color: string) => {
 }
 const sparkle4 = (x: number, y: number, r: number, fill: string) => `<path d="M${x} ${y - r}Q${x + r * 0.18} ${y - r * 0.18} ${x + r} ${y}Q${x + r * 0.18} ${y + r * 0.18} ${x} ${y + r}Q${x - r * 0.18} ${y + r * 0.18} ${x - r} ${y}Q${x - r * 0.18} ${y - r * 0.18} ${x} ${y - r}z" fill="${fill}" stroke="#f5b400" stroke-width="3" stroke-linejoin="round"/>`
 
-export const ART_GROUPS = ['Cute', 'React', 'Live', 'Doodle'] as const
+export const ART_GROUPS = ['Animated', '3D', 'Cute', 'React', 'Live', 'Doodle'] as const
 export type ArtGroup = (typeof ART_GROUPS)[number]
 
 /** Live-stream and short-video sticker art: drawn for this app (no logos
@@ -153,21 +155,93 @@ const MORE_ART: { id: string; label: string; group: ArtGroup; svg: string }[] = 
 ]
 
 const REACT_BASE = new Set(['wow', 'love', 'omg', 'cute'])
-export const ART: { id: string; label: string; group: ArtGroup; svg: string }[] = [
-  ...BASE_ART.map((a) => ({ ...a, group: (REACT_BASE.has(a.id) ? 'React' : 'Cute') as ArtGroup })),
+/** A preset sticker: drawn here (`svg`), an image file (`url`), or an
+ *  animation (`lottie`, with `url` its still for the picker). */
+export interface Art {
+  id: string
+  label: string
+  group: ArtGroup
+  svg?: string
+  url?: string
+  lottie?: string
+}
+export const ART: Art[] = [
+  ...ANIM_EMOJI.map(([f, label]): Art => ({ id: `a-${f}`, label, group: 'Animated', lottie: `/stickers/anim/${f}.json`, url: `/stickers/anim-thumb/${f}.svg` })),
+  ...EMOJI_3D.map(([f, label]): Art => ({ id: `3d-${f}`, label, group: '3D', url: `/stickers/3d/${f}.webp` })),
+  ...BASE_ART.map((a): Art => ({ ...a, group: REACT_BASE.has(a.id) ? 'React' : 'Cute' })),
   ...MORE_ART,
 ]
+export const findArt = (id: string) => ART.find((a) => a.id === id) ?? ART[ART.length - 1]
 
-export const EMOJI = ['😍', '🥰', '😎', '🤩', '🥳', '😜', '😘', '🙈', '✨', '💖', '💕', '🔥', '🌈', '⭐', '🌸', '🍓', '🍒', '🎀', '👑', '🦋', '🐱', '🐶', '🐰', '🐻', '🍀', '☁️', '⚡', '💫', '🎉', '💯', '🫶', '👀', '😂', '🤣', '😭', '🥺', '😱', '🤯', '🫠', '💀', '👏', '🙌', '👍', '💪', '🎁', '🎶', '📍', '❤️‍🔥']
+/** What the picker shows for a sticker. */
+export const artThumb = (a: Art) => a.url ?? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(a.svg!)
 
-export function artImage(svgText: string): Promise<HTMLImageElement> {
+function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
     img.onerror = reject
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText)
+    img.src = src
   })
 }
+
+/** An animated sticker, played frame by frame on its own canvas: `frame(t)`
+ *  draws the frame `t` seconds in (looping) and returns the canvas. */
+export interface ArtFrames {
+  frame: (t: number) => HTMLCanvasElement
+  ratio: number
+}
+const LOTTIE_PX = 360
+let lottieLib: Promise<typeof import('lottie-web/build/player/lottie_light_canvas').default> | null = null
+const lottieData = new Map<string, Promise<unknown>>()
+export async function artFrames(a: Art): Promise<ArtFrames | null> {
+  if (!a.lottie) return null
+  lottieLib ??= import('lottie-web/build/player/lottie_light_canvas').then((m) => m.default)
+  let data = lottieData.get(a.lottie)
+  if (!data) {
+    data = fetch(a.lottie).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
+    data.catch(() => lottieData.delete(a.lottie!))
+    lottieData.set(a.lottie, data)
+  }
+  const [lottie, json] = await Promise.all([lottieLib, data])
+  const c = document.createElement('canvas')
+  c.width = c.height = LOTTIE_PX
+  const ctx = c.getContext('2d')!
+  // (a copy of the data each time: the player keeps state in it)
+  // No container: it draws only into our canvas, at the canvas's size.
+  const config = { renderer: 'canvas', loop: true, autoplay: false, animationData: structuredClone(json), rendererSettings: { context: ctx, clearCanvas: true } }
+  const anim = lottie.loadAnimation(config as unknown as AnimationConfigWithData<'canvas'>)
+  const total = Math.max(1, Math.floor(anim.totalFrames))
+  const rate = anim.frameRate || 30
+  let shown = -1
+  const frame = (t: number) => {
+    const f = Math.floor(Math.max(0, t) * rate) % total
+    if (f !== shown) {
+      anim.goToAndStop(f, true)
+      shown = f
+    }
+    return c
+  }
+  return { frame, ratio: 1 }
+}
+
+/** A still bitmap of a preset sticker (an animated one: a frame from it). */
+export async function artStill(a: Art): Promise<{ img: CanvasImageSource; ratio: number }> {
+  const anim = await artFrames(a)
+  if (anim) {
+    const src = anim.frame(0.6)
+    const c = document.createElement('canvas')
+    c.width = src.width
+    c.height = src.height
+    c.getContext('2d')!.drawImage(src, 0, 0)
+    return { img: c, ratio: 1 }
+  }
+  const im = await loadImage(artThumb(a))
+  return { img: im, ratio: im.naturalHeight / im.naturalWidth || 1 }
+}
+
+export const EMOJI = ['😍', '🥰', '😎', '🤩', '🥳', '😜', '😘', '🙈', '✨', '💖', '💕', '🔥', '🌈', '⭐', '🌸', '🍓', '🍒', '🎀', '👑', '🦋', '🐱', '🐶', '🐰', '🐻', '🍀', '☁️', '⚡', '💫', '🎉', '💯', '🫶', '👀', '😂', '🤣', '😭', '🥺', '😱', '🤯', '🫠', '💀', '👏', '🙌', '👍', '💪', '🎁', '🎶', '📍', '❤️‍🔥']
+
 
 export function emojiCanvas(char: string): HTMLCanvasElement {
   const c = document.createElement('canvas')
@@ -188,6 +262,15 @@ export interface TextStyle {
 // variety-show "flower text", comic, 3D, glitch, brush…). The looks are drawn
 // here; the fonts are open-licensed (src/lib/textFonts.ts, docs/ASSETS.md).
 export const TEXT_STYLES: TextStyle[] = [
+  { id: 'title', label: 'Title' },
+  { id: 'reels', label: 'Reels' },
+  { id: 'vlog', label: 'Vlog' },
+  { id: 'bubbly', label: 'Bubbly' },
+  { id: 'hand', label: 'Handwrite' },
+  { id: 'elegant', label: 'Elegant' },
+  { id: 'tube', label: 'Neon tube' },
+  { id: 'cyber', label: 'Cyber' },
+  { id: 'cursive', label: 'Ink' },
   { id: 'pop', label: 'Pop' },
   { id: 'classic', label: 'Box' },
   { id: 'boxdark', label: 'Dark box' },
@@ -212,7 +295,17 @@ export const TEXT_STYLES: TextStyle[] = [
 ]
 
 const SANS = `Manrope, "Arial Black", Arial, ${CJK_HEAVY}`
+const SMILEY = `"Smiley Sans", ${CJK_HEAVY}`
 const FONT: Record<string, string> = {
+  title: `400 %SIZE% ${SMILEY}`,
+  reels: `400 %SIZE% Anton, ${SMILEY}`,
+  vlog: `400 %SIZE% "Bebas Neue", ${SMILEY}`,
+  bubbly: `400 %SIZE% "Titan One", "ZCOOL KuaiLe", ${CJK_HEAVY}`,
+  hand: `400 %SIZE% "Zhi Mang Xing", cursive`,
+  elegant: `italic 700 %SIZE% "Playfair Display", "ZCOOL XiaoWei", serif`,
+  tube: `400 %SIZE% Monoton, ${SMILEY}`,
+  cyber: `400 %SIZE% "Rubik Glitch", ${SMILEY}`,
+  cursive: `400 %SIZE% "Liu Jian Mao Cao", cursive`,
   script: `italic 700 %SIZE% "Snell Roundhand", "Brush Script MT", "Segoe Script", "Long Cang", cursive`,
   variety: `400 %SIZE% "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
   comic: `400 %SIZE% Bangers, "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
@@ -242,10 +335,12 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
   const font = textFont(style, size)
   const measure = document.createElement('canvas').getContext('2d')!
   measure.font = font
+  const spacing = style === 'vlog' ? '0.08em' : ''
+  if (spacing) (measure as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = spacing
   const lines = text.split('\n').slice(0, 3)
   const widths = lines.map((l) => Math.max(measure.measureText(l).width, size * 0.5))
   const tw = Math.max(...widths, size)
-  const tall = style === 'retro' || style === 'neonscript' || style === 'brush'
+  const tall = style === 'retro' || style === 'neonscript' || style === 'brush' || style === 'hand' || style === 'cursive'
   const lineH = size * (tall ? 1.4 : 1.18)
   const pad = size * 0.7
   const c = document.createElement('canvas')
@@ -253,6 +348,7 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
   c.height = Math.ceil(lineH * lines.length + pad * 2)
   const ctx = c.getContext('2d', { willReadFrequently: true })!
   ctx.font = font
+  if (spacing) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = spacing
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
@@ -415,6 +511,67 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
       case 'brush':
         stroke(line, cx, y, 18, '#fff')
         fill(line, cx, y, '#141414')
+        break
+      case 'title': {
+        // Bold slanted title: a colour block shadow, a thick white rim, ink
+        // face (the look of Chinese short-video cover titles).
+        stroke(line, cx + 10, y + 12, 26, '#2f5bff')
+        fill(line, cx + 10, y + 12, '#2f5bff')
+        stroke(line, cx, y, 26, '#fff')
+        fill(line, cx, y, '#111')
+        break
+      }
+      case 'reels':
+        ctx.shadowColor = 'rgba(0,0,0,0.55)'
+        ctx.shadowBlur = 14
+        ctx.shadowOffsetY = 6
+        stroke(line, cx, y, 16, '#000')
+        ctx.shadowColor = 'transparent'
+        fill(line, cx, y, '#fff')
+        break
+      case 'vlog':
+        ctx.shadowColor = 'rgba(0,0,0,0.4)'
+        ctx.shadowBlur = 10
+        fill(line, cx, y, '#fff')
+        ctx.shadowBlur = 0
+        ctx.fillStyle = '#ffd400'
+        ctx.fillRect(cx - widths[i] / 2, y + size * 0.42, widths[i], 8)
+        break
+      case 'bubbly':
+        stroke(line, cx, y + 8, 34, '#4a1240')
+        stroke(line, cx, y, 30, '#fff')
+        stroke(line, cx, y, 10, '#4a1240')
+        fill(line, cx, y, vgrad(y, ['#ffd1f0', '#ff5fa8', '#ff8a3d']))
+        break
+      case 'hand':
+        ctx.shadowColor = 'rgba(0,0,0,0.5)'
+        ctx.shadowBlur = 8
+        ctx.shadowOffsetY = 3
+        fill(line, cx, y, '#fff')
+        ctx.shadowColor = 'transparent'
+        break
+      case 'elegant':
+        ctx.shadowColor = 'rgba(40,20,0,0.45)'
+        ctx.shadowBlur = 10
+        fill(line, cx, y, vgrad(y, ['#fff6dc', '#e9cf94', '#c79a4b']))
+        ctx.shadowColor = 'transparent'
+        break
+      case 'tube':
+        ctx.shadowColor = '#ff3d9a'
+        ctx.shadowBlur = 34
+        fill(line, cx, y, '#ff6ab8')
+        ctx.shadowBlur = 10
+        fill(line, cx, y, '#ffe6f3')
+        ctx.shadowBlur = 0
+        break
+      case 'cyber':
+        fill(line, cx - 6, y, '#00f0ff')
+        fill(line, cx + 6, y, '#ff1f8f')
+        fill(line, cx, y, '#f4ff3b')
+        break
+      case 'cursive':
+        stroke(line, cx, y, 16, 'rgba(255,255,255,0.92)')
+        fill(line, cx, y, '#121212')
         break
       case 'marker':
         ctx.save()
