@@ -84,7 +84,79 @@ function crunch(c: OfflineAudioContext, k: number): WaveShaperNode {
   return w
 }
 
-export const SOUND_GROUPS = ['Whoosh', 'Hit', 'Pop', 'Sparkle', 'Party', 'Fail', 'Life', 'Glitch', 'Meme', '8-bit'] as const
+/** Plain white noise, `len` seconds (the same every time). */
+function white(c: OfflineAudioContext, len: number) {
+  const n = Math.ceil(c.sampleRate * len)
+  const buf = c.createBuffer(1, n, c.sampleRate)
+  const d = buf.getChannelData(0)
+  let seed = 7654321
+  for (let i = 0; i < n; i++) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    d[i] = (seed / 0x3fffffff - 1) * 0.9
+  }
+  const s = c.createBufferSource()
+  s.buffer = buf
+  return s
+}
+/** An attack / hold / release envelope (for held notes and steady noise). */
+function ahr(g: GainNode, t0: number, a: number, hold: number, rel: number, peak: number) {
+  g.gain.setValueAtTime(0, t0)
+  g.gain.linearRampToValueAtTime(peak, t0 + a)
+  g.gain.setValueAtTime(peak, t0 + a + hold)
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + a + hold + rel)
+}
+/** A held note, with vibrato (`vib`, a fraction of the pitch) and detune in cents. */
+function held(c: OfflineAudioContext, out: AudioNode, type: OscillatorType, f: number, t0: number, a: number, hold: number, rel: number, peak: number, vib = 0, detune = 0) {
+  const o = c.createOscillator()
+  o.type = type
+  o.frequency.value = f
+  o.detune.value = detune
+  const end = t0 + a + hold + rel + 0.05
+  if (vib) {
+    const l = c.createOscillator()
+    l.frequency.value = 5.2
+    const lg = c.createGain()
+    lg.gain.value = f * vib
+    l.connect(lg).connect(o.frequency)
+    l.start(t0)
+    l.stop(end)
+  }
+  const g = c.createGain()
+  ahr(g, t0, a, hold, rel, peak)
+  o.connect(g).connect(out)
+  o.start(t0)
+  o.stop(end)
+}
+/** Steady filtered noise (rain, steam, breath). */
+function hiss(c: OfflineAudioContext, out: AudioNode, t0: number, a: number, hold: number, rel: number, filter: BiquadFilterType, f: number, peak: number, q = 0.7) {
+  const s = white(c, a + hold + rel + 0.1)
+  const fl = c.createBiquadFilter()
+  fl.type = filter
+  fl.frequency.value = f
+  fl.Q.value = q
+  const g = c.createGain()
+  ahr(g, t0, a, hold, rel, peak)
+  s.connect(fl).connect(g).connect(out)
+  s.start(t0)
+}
+/** Strings: two detuned saws through a soft low-pass, with vibrato. */
+function strings(c: OfflineAudioContext, out: AudioNode, f: number, t0: number, a: number, hold: number, rel: number, peak: number, cut = 2400) {
+  const lp = c.createBiquadFilter()
+  lp.type = 'lowpass'
+  lp.frequency.value = cut
+  lp.connect(out)
+  held(c, lp, 'sawtooth', f, t0, a, hold, rel, peak, 0.006, -7)
+  held(c, lp, 'sawtooth', f, t0, a, hold, rel, peak, 0.006, 7)
+}
+/** A plucked or struck note (harp, music box, piano): its partials fading. */
+const pluck = (c: OfflineAudioContext, out: AudioNode, f: number, t0: number, len: number, peak: number, partials = [1, 0.3, 0.12]) =>
+  partials.forEach((p, i) => p && tone(c, out, 'sine', f * (i + 1), f * (i + 1), t0, len / (1 + i * 0.6), peak * p, 0.002))
+/** MIDI note number → Hz. */
+const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12)
+/** A repeatable random number source. */
+const seeded = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+
+export const SOUND_GROUPS = ['Whoosh', 'Hit', 'Pop', 'Sparkle', 'Party', 'Fail', 'Life', 'Glitch', 'Drama', 'Feels', 'Meme', '8-bit'] as const
 export type SoundGroup = (typeof SOUND_GROUPS)[number]
 
 /** A library sound: recorded (a file in public/sfx/, `len` its length) or
@@ -187,11 +259,269 @@ const RECORDED: LibSound[] = [
   { id: 'digital-static', label: 'Static', group: 'Glitch', len: 0.67 },
   { id: 'digital-scan-clear', label: 'Scan', group: 'Glitch', len: 0.86 },
   { id: 'data-countup-medium', label: 'Count up', group: 'Glitch', len: 1.24 },
+  { id: 'cinematic-metal-massive', label: 'Horror hit', group: 'Drama', len: 3.22 },
+  { id: 'cinematic-slam-big', label: 'Slam', group: 'Drama', len: 2.23 },
+  { id: 'cinematic-thunder-massive', label: 'Thunder', group: 'Drama', len: 4.94 },
+  { id: 'bass-rumble-long', label: 'Rumble', group: 'Drama', len: 4.68 },
+  { id: 'bass-sub-drop-long', label: 'Sub drop', group: 'Drama', len: 3.91 },
+  { id: 'bass-808-long', label: '808', group: 'Drama', len: 2.55 },
+  { id: 'time-clock', label: 'Clock', group: 'Drama', len: 3.04 },
+  { id: 'props-drip', label: 'Drip', group: 'Drama', len: 1.42 },
+  { id: 'riser-4s-soft', label: 'Slow riser', group: 'Drama', len: 4.18 },
+  { id: 'reverse-whoosh-long-soft', label: 'Reverse', group: 'Drama', len: 1.35 },
+  { id: 'digital-signal-drop', label: 'Signal lost', group: 'Glitch', len: 0.79 },
+  { id: 'faller-4s-strong', label: 'Long fall', group: 'Fail', len: 3.87 },
+  { id: 'sting-warm-long', label: 'Warm sting', group: 'Feels', len: 2.48 },
+  { id: 'sting-airy-long', label: 'Airy sting', group: 'Feels', len: 4.65 },
+  { id: 'sting-bright-long', label: 'Bright sting', group: 'Feels', len: 3.21 },
+  { id: 'sting-minimal-long', label: 'Soft sting', group: 'Feels', len: 2.22 },
+  { id: 'shimmer-long-soft', label: 'Soft shimmer', group: 'Feels', len: 1.92 },
+  { id: 'sting-playful-long', label: 'Playful sting', group: 'Party', len: 2.03 },
+  { id: 'sting-bold-long', label: 'Bold sting', group: 'Party', len: 2.63 },
 ]
 
 // Synthesised. Sounds without a group shown in the panel ('' below) were the
 // first library; they stay so videos saved with them still play.
 const SYNTH: (Omit<LibSound, 'group'> & { group: SoundGroup | '' })[] = [
+  // Drama: horror, suspense, scheming, plot twists
+  { id: 'stinger', label: 'Horror stab', group: 'Drama', len: 2.4, build: (c, o) => {
+    ;[84, 85, 86, 90].forEach((n) => strings(c, o, midi(n), 0, 0.01, 0.5, 1.3, 0.07, 7000))
+    ;[36, 37].forEach((n) => strings(c, o, midi(n), 0, 0.01, 0.6, 1.4, 0.16, 900))
+    tone(c, o, 'sine', 70, 32, 0, 1.6, 0.35, 0.002)
+    noise(c, o, 0, 0.15, 'lowpass', 5000, 300, 0.3, 0.001)
+  } },
+  { id: 'drone', label: 'Creepy drone', group: 'Drama', len: 4.2, build: (c, o) => {
+    const lp = c.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.setValueAtTime(180, 0)
+    lp.frequency.linearRampToValueAtTime(800, 2.2)
+    lp.frequency.linearRampToValueAtTime(220, 4.2)
+    lp.connect(o)
+    ;[55, 58.3, 82.4].forEach((f) => held(c, lp, 'sawtooth', f, 0, 1, 2, 1.1, 0.22, 0.004))
+    held(c, o, 'sine', midi(91), 0.6, 1.2, 1.2, 1, 0.025, 0.03)
+  } },
+  { id: 'creak', label: 'Door creak', group: 'Drama', len: 2, build: (c, o0) => {
+    const o = c.createGain()
+    o.gain.value = 22
+    o.connect(o0)
+    let t = 0.05
+    while (t < 1.7) {
+      const p = t / 1.7
+      const rate = 22 + 70 * Math.sin(p * Math.PI) ** 1.5
+      noise(c, o, t, 0.014, 'bandpass', 700 + 350 * Math.sin(p * 5), 650, 0.9, 0.001, 14)
+      t += 1 / rate
+    }
+  } },
+  { id: 'creepybox', label: 'Creepy music box', group: 'Drama', len: 4, build: (c, o) => {
+    ;[81, 77, 76, 72, 71, 68, 69].forEach((n, i) => {
+      const f = midi(n) * (1 - 0.006 * i)
+      pluck(c, o, f, i * 0.45, 1.4, 0.22, [1, 0, 0.3, 0, 0.1])
+      pluck(c, o, f * 1.004, i * 0.45 + 0.14, 1, 0.06, [1, 0, 0.3])
+    })
+  } },
+  { id: 'tension', label: 'Tension', group: 'Drama', len: 3.4, build: (c, o) => {
+    const trem = c.createGain()
+    trem.gain.value = 0.5
+    const lfo = c.createOscillator()
+    lfo.frequency.value = 13
+    const lg = c.createGain()
+    lg.gain.value = 0.5
+    lfo.connect(lg).connect(trem.gain)
+    lfo.start(0)
+    lfo.stop(3.4)
+    const swell = c.createGain()
+    swell.gain.setValueAtTime(0.05, 0)
+    swell.gain.linearRampToValueAtTime(1, 2.8)
+    swell.gain.linearRampToValueAtTime(0.0001, 3.3)
+    trem.connect(swell).connect(o)
+    ;[45, 46, 81, 82].forEach((n) => strings(c, trem, midi(n), 0, 0.05, 2.9, 0.3, n > 60 ? 0.06 : 0.14, 3500))
+  } },
+  { id: 'sneaky', label: 'Sneaky', group: 'Drama', len: 2.8, build: (c, o) => {
+    const notes = [52, 0, 55, 0, 52, 0, 55, 57, 56, 0, 55, 0, 52]
+    notes.forEach((n, i) => n && pluck(c, o, midi(n), i * 0.17, 0.22, 0.45, [1, 0.45, 0.15]))
+    ;[0, 0.68, 1.36].forEach((t) => pluck(c, o, midi(40), t, 0.3, 0.5, [1, 0.3]))
+  } },
+  { id: 'evil', label: 'Evil plan', group: 'Drama', len: 3, build: (c, o) => {
+    ;[36, 39, 42, 48].forEach((n) => pluck(c, o, midi(n), 0, 2, 0.11, [1, 0.5, 0.3, 0.15]))
+    ;[35, 38, 41, 44, 47].forEach((n) => pluck(c, o, midi(n), 0.7, 2.2, 0.09, [1, 0.5, 0.3, 0.15]))
+    const lp = c.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = 320
+    lp.connect(o)
+    held(c, lp, 'sawtooth', midi(23), 0.7, 0.8, 0.8, 0.8, 0.25)
+  } },
+  { id: 'tapestop', label: 'Tape stop', group: 'Drama', len: 1.4, build: (c, o) => {
+    const lp = c.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.setValueAtTime(4000, 0)
+    lp.frequency.exponentialRampToValueAtTime(150, 1.2)
+    lp.connect(o)
+    ;[48, 60, 64, 67].forEach((n) => tone(c, lp, 'sawtooth', midi(n), midi(n) * 0.06, 0, 1.2, 0.18, 0.002))
+  } },
+  { id: 'rewind', label: 'Rewind', group: 'Drama', len: 1.4, build: (c, o0) => {
+    const o = c.createGain()
+    o.gain.value = 5
+    o.connect(o0)
+    for (let i = 0; i < 26; i++) tone(c, o, 'sawtooth', 300 + i * 70, 700 + i * 140, i * 0.045, 0.04, 0.07, 0.002)
+    noise(c, o, 0, 1.2, 'bandpass', 700, 4500, 0.35, 0.05, 2)
+  } },
+  // Feels: touching, romantic, sad, cosy
+  { id: 'musicbox', label: 'Music box', group: 'Feels', len: 3.4, build: (c, o) => {
+    ;[76, 79, 84, 83, 79, 76, 77, 81, 84].forEach((n, i) => pluck(c, o, midi(n), i * 0.3, 1.3, 0.22, [1, 0, 0.25, 0, 0.08]))
+    ;[60, 65, 67].forEach((n, i) => pluck(c, o, midi(n), i * 0.9, 1.6, 0.12, [1, 0, 0.2]))
+  } },
+  { id: 'choir', label: 'Angel choir', group: 'Feels', len: 3.6, build: (c, o) => {
+    // ("aah": saws through the two vowel formants)
+    const sum = c.createGain()
+    sum.gain.value = 1
+    ;[[800, 5], [1150, 6], [2900, 8]].forEach(([f, q], i) => {
+      const bp = c.createBiquadFilter()
+      bp.type = 'bandpass'
+      bp.frequency.value = f
+      bp.Q.value = q
+      const g = c.createGain()
+      g.gain.value = [1, 0.6, 0.25][i]
+      sum.connect(bp).connect(g).connect(o)
+    })
+    ;[60, 64, 67, 72].forEach((n) => {
+      held(c, sum, 'sawtooth', midi(n), 0, 0.8, 1.8, 0.9, 0.22, 0.008, -5)
+      held(c, sum, 'sawtooth', midi(n), 0.05, 0.8, 1.8, 0.9, 0.22, 0.008, 6)
+    })
+    held(c, o, 'sine', midi(96), 0.6, 0.8, 1, 0.8, 0.02, 0.01)
+  } },
+  { id: 'harp', label: 'Harp', group: 'Feels', len: 2.2, build: (c, o) => {
+    ;[60, 62, 64, 67, 69, 72, 74, 76, 79, 81, 84, 86, 88].forEach((n, i) => pluck(c, o, midi(n), i * 0.045, 1.5, 0.16, [1, 0.25, 0.08]))
+  } },
+  { id: 'violin', label: 'Sad violin', group: 'Feels', len: 4.6, build: (c, o) => {
+    let t = 0
+    ;[[69, 0.8], [67, 0.6], [65, 0.8], [64, 1.7]].forEach(([n, d]) => {
+      strings(c, o, midi(n), t, 0.18, d - 0.1, 0.4, 0.14, 3200)
+      t += d
+    })
+    ;[50, 57, 62].forEach((n) => strings(c, o, midi(n), 0, 0.8, 2.6, 1, 0.04, 1200))
+  } },
+  { id: 'sadpiano', label: 'Sad piano', group: 'Feels', len: 4, build: (c, o) => {
+    ;[57, 60, 64, 69].forEach((n, i) => pluck(c, o, midi(n), i * 0.3, 2.2, 0.2, [1, 0.4, 0.2, 0.1]))
+    ;[53, 57, 60, 65].forEach((n, i) => pluck(c, o, midi(n), 1.5 + i * 0.3, 2.2, 0.2, [1, 0.4, 0.2, 0.1]))
+    pluck(c, o, midi(45), 0, 2.5, 0.25, [1, 0.5, 0.2])
+    pluck(c, o, midi(41), 1.5, 2.5, 0.25, [1, 0.5, 0.2])
+  } },
+  { id: 'rain', label: 'Rain', group: 'Feels', len: 4.5, build: (c, o) => {
+    hiss(c, o, 0, 0.6, 3, 0.8, 'lowpass', 4200, 0.3)
+    hiss(c, o, 0, 0.6, 3, 0.8, 'highpass', 7000, 0.07)
+    const r = seeded(3)
+    for (let i = 0; i < 70; i++) tone(c, o, 'sine', 1800 + r() * 2600, 1500 + r() * 1500, 0.2 + r() * 3.8, 0.02, 0.05 + r() * 0.06, 0.001)
+  } },
+  { id: 'fireplace', label: 'Fireplace', group: 'Feels', len: 4.2, build: (c, o) => {
+    hiss(c, o, 0, 0.6, 2.6, 0.9, 'lowpass', 380, 0.35)
+    const r = seeded(11)
+    for (let i = 0; i < 90; i++) noise(c, o, 0.1 + r() * 3.8, 0.004 + r() * 0.012, 'highpass', 1500 + r() * 3000, 2000, 0.2 + r() * 0.6, 0.0005)
+  } },
+  { id: 'kiss', label: 'Kiss', group: 'Feels', len: 0.5, build: (c, o) => {
+    tone(c, o, 'sine', 1400, 2600, 0, 0.06, 0.2, 0.01)
+    noise(c, o, 0.07, 0.03, 'bandpass', 1800, 1500, 0.9, 0.001, 3)
+    tone(c, o, 'sine', 900, 500, 0.07, 0.06, 0.3, 0.001)
+  } },
+  { id: 'wolf', label: 'Wolf whistle', group: 'Feels', len: 1.4, build: (c, o) => {
+    const w = c.createOscillator()
+    w.type = 'sine'
+    w.frequency.setValueAtTime(700, 0)
+    w.frequency.exponentialRampToValueAtTime(2300, 0.3)
+    w.frequency.setValueAtTime(900, 0.5)
+    w.frequency.exponentialRampToValueAtTime(2500, 0.72)
+    w.frequency.exponentialRampToValueAtTime(650, 1.15)
+    const g = c.createGain()
+    g.gain.setValueAtTime(0, 0)
+    g.gain.linearRampToValueAtTime(0.4, 0.05)
+    g.gain.setValueAtTime(0.4, 0.28)
+    g.gain.linearRampToValueAtTime(0, 0.36)
+    g.gain.setValueAtTime(0, 0.5)
+    g.gain.linearRampToValueAtTime(0.42, 0.56)
+    g.gain.setValueAtTime(0.42, 1)
+    g.gain.linearRampToValueAtTime(0, 1.2)
+    w.connect(g).connect(o)
+    w.start(0)
+    w.stop(1.3)
+  } },
+  // Meme: reactions
+  { id: 'gasp', label: 'Gasp', group: 'Meme', len: 0.7, build: (c, o) => {
+    noise(c, o, 0, 0.22, 'bandpass', 1200, 2600, 0.7, 0.16, 2)
+    noise(c, o, 0, 0.2, 'highpass', 4000, 5000, 0.15, 0.15)
+  } },
+  { id: 'huh', label: 'Huh?', group: 'Meme', len: 0.8, build: (c, o) => {
+    tone(c, o, 'triangle', 260, 255, 0, 0.12, 0.4, 0.01)
+    tone(c, o, 'triangle', 240, 640, 0.18, 0.4, 0.4, 0.02)
+    tone(c, o, 'sine', 480, 1280, 0.18, 0.4, 0.12, 0.02)
+  } },
+  { id: 'pfft', label: 'Pfft', group: 'Meme', len: 0.7, build: (c, o) => {
+    const am = c.createGain()
+    am.gain.value = 0.5
+    const lfo = c.createOscillator()
+    lfo.frequency.value = 34
+    const lg = c.createGain()
+    lg.gain.value = 0.5
+    lfo.connect(lg).connect(am.gain)
+    lfo.start(0)
+    lfo.stop(0.7)
+    const sh = crunch(c, 4)
+    am.connect(sh).connect(o)
+    tone(c, am, 'sawtooth', 110, 70, 0, 0.5, 0.35, 0.02)
+    noise(c, o, 0, 0.45, 'bandpass', 900, 700, 0.35, 0.02, 1)
+  } },
+  { id: 'gulp', label: 'Gulp', group: 'Meme', len: 0.5, build: (c, o) => {
+    tone(c, o, 'sine', 600, 180, 0, 0.08, 0.5, 0.002)
+    tone(c, o, 'sine', 280, 110, 0.13, 0.12, 0.5, 0.002)
+    noise(c, o, 0.13, 0.05, 'lowpass', 900, 300, 0.3, 0.002)
+  } },
+  { id: 'steam', label: 'Steaming mad', group: 'Meme', len: 1.9, build: (c, o) => {
+    hiss(c, o, 0, 0.15, 1.2, 0.4, 'highpass', 3500, 0.3)
+    held(c, o, 'sine', 2300, 0.1, 0.2, 1.1, 0.3, 0.08, 0.012)
+    held(c, o, 'sine', 4600, 0.1, 0.2, 1.1, 0.3, 0.025, 0.012)
+  } },
+  { id: 'snore', label: 'Snore', group: 'Meme', len: 3.4, build: (c, o) => {
+    for (const t of [0, 1.7]) {
+      const am = c.createGain()
+      am.gain.value = 0.5
+      const lfo = c.createOscillator()
+      lfo.frequency.value = 24
+      const lg = c.createGain()
+      lg.gain.value = 0.5
+      lfo.connect(lg).connect(am.gain)
+      lfo.start(t)
+      lfo.stop(t + 1.1)
+      const lp = c.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = 500
+      am.connect(lp).connect(o)
+      held(c, am, 'sawtooth', 58, t, 0.35, 0.45, 0.25, 0.5)
+      hiss(c, o, t + 1.05, 0.1, 0.3, 0.25, 'bandpass', 1100, 0.18, 2)
+      held(c, o, 'sine', 900, t + 1.05, 0.1, 0.2, 0.2, 0.04)
+    }
+  } },
+  { id: 'chomp', label: 'Chomp', group: 'Meme', len: 0.9, build: (c, o) => {
+    ;[0, 0.25, 0.5].forEach((t) => {
+      noise(c, o, t, 0.07, 'lowpass', 3000, 800, 0.8, 0.002)
+      noise(c, o, t + 0.01, 0.03, 'bandpass', 2600, 2400, 0.4, 0.001, 3)
+      tone(c, o, 'sine', 120, 60, t, 0.05, 0.4, 0.001)
+    })
+  } },
+  { id: 'partyhorn', label: 'Party horn', group: 'Meme', len: 1.2, build: (c, o) => {
+    const bp = c.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.value = 1400
+    bp.Q.value = 1.5
+    const sh = crunch(c, 5)
+    bp.connect(sh).connect(o)
+    held(c, bp, 'sawtooth', 523, 0, 0.02, 0.75, 0.15, 0.5, 0.01)
+    held(c, bp, 'sawtooth', 528, 0, 0.02, 0.75, 0.15, 0.3)
+    noise(c, o, 0, 0.3, 'bandpass', 3000, 2500, 0.2, 0.02, 3)
+  } },
+  { id: 'glass', label: 'Glass break', group: 'Meme', len: 1.5, build: (c, o) => {
+    noise(c, o, 0, 0.25, 'highpass', 3000, 5000, 0.7, 0.001)
+    tone(c, o, 'triangle', 200, 80, 0, 0.1, 0.3, 0.001)
+    const r = seeded(5)
+    for (let i = 0; i < 26; i++) tone(c, o, 'sine', 2500 + r() * 6500, 2500 + r() * 6500, r() * 0.4, 0.3 + r() * 0.5, 0.04 + r() * 0.08, 0.001)
+  } },
   // Funny
   { id: 'boing', label: 'Boing', group: 'Meme', len: 0.7, build: (c, o) => {
     const osc = c.createOscillator()
@@ -426,10 +756,10 @@ const SYNTH: (Omit<LibSound, 'group'> & { group: SoundGroup | '' })[] = [
   { id: 'magic', label: 'Magic', group: '', len: 1.6, build: (c, o) => {
     for (let i = 0; i < 10; i++) tone(c, o, 'triangle', 600 * Math.pow(2, i / 6), 600 * Math.pow(2, i / 6), i * 0.06, 0.6, 0.12, 0.005)
   } },
-  { id: 'heart', label: 'Heartbeat', group: '', len: 1.6, build: (c, o) => {
+  { id: 'heart', label: 'Heartbeat', group: 'Drama', len: 1.6, build: (c, o) => {
     ;[0, 0.25, 0.8, 1.05].forEach((t, i) => tone(c, o, 'sine', i % 2 ? 55 : 65, 40, t, 0.18, 0.9, 0.004))
   } },
-  { id: 'tick', label: 'Tick-tock', group: '', len: 2, build: (c, o) => {
+  { id: 'tick', label: 'Tick-tock', group: 'Drama', len: 2, build: (c, o) => {
     for (let i = 0; i < 4; i++) noise(c, o, i * 0.5, 0.03, 'bandpass', i % 2 ? 1800 : 2600, i % 2 ? 1700 : 2500, 0.8, 0.001, 8)
   } },
   { id: 'sad', label: 'Sad', group: '', len: 2, build: (c, o) => {

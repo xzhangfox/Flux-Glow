@@ -497,3 +497,13 @@ export function IconFx(props: IconProps) {
     </svg>
   )
 }
+
+export function IconMood(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 14.2c.9 1.3 2.1 2 3.5 2s2.6-.7 3.5-2" strokeLinecap="round" />
+      <path d="M8.6 9.6c.4-.6 1.2-.6 1.6 0M13.8 9.6c.4-.6 1.2-.6 1.6 0" strokeLinecap="round" />
+    </svg>
+  )
+}

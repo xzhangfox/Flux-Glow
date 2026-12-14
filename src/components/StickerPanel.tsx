@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ART, ART_GROUPS, EMOJI, artThumb, type ArtGroup, TEXT_STYLES, textCanvas, textReady } from '../lib/stickers'
+import { ART, ART_GROUPS, EMOJI, artThumb, findArt, type Art, type ArtGroup, TEXT_STYLES, textCanvas, textReady } from '../lib/stickers'
+import MoodChips, { moodSample, useMood } from './MoodChips'
+import { MOODS } from '../lib/moods'
 import { IconImage, IconPlus } from './icons'
 
 type Tab = 'art' | 'emoji' | 'text' | 'photo'
@@ -20,7 +22,12 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
   const [tab, setTab] = useState<Tab>(initialTab)
   const [text, setText] = useState('')
   const [style, setStyle] = useState(TEXT_STYLES[0].id)
-  const [group, setGroup] = useState<ArtGroup>('Animated')
+  const [group, setGroup] = useState<ArtGroup | 'Mood'>('Mood')
+  const [mood, setMood] = useMood()
+  // Text: by mood, or every style
+  const [textMood, setTextMood] = useState(false)
+  const arts: Art[] = group === 'Mood' ? mood.stickers.map(findArt).filter((a): a is Art => !!a) : ART.filter((a) => a.group === group)
+  const styles = textMood ? mood.text.map((id) => TEXT_STYLES.find((t) => t.id === id)!).filter(Boolean) : TEXT_STYLES
   const fileRef = useRef<HTMLInputElement>(null)
 
   return (
@@ -47,23 +54,24 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
 
       {tab === 'art' && (
         <div className="flex gap-3 mb-2 -mt-1" role="tablist" aria-label="Sticker sets">
-          {ART_GROUPS.map((g) => (
+          {(['Mood', ...ART_GROUPS] as const).map((g) => (
             <button key={g} role="tab" aria-selected={group === g} onClick={() => setGroup(g)} className={`text-[11px] font-semibold pb-0.5 border-b-2 transition ${group === g ? 'text-white border-primary' : 'text-white/50 border-transparent'}`}>
               {g}
             </button>
           ))}
         </div>
       )}
+      {tab === 'art' && group === 'Mood' && <MoodChips value={mood.id} onChange={setMood} className="mb-2" />}
       {tab === 'art' && (
         <div className="grid grid-rows-2 grid-flow-col auto-cols-[3.25rem] gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
-          {ART.filter((a) => a.group === group).map((a) => (
+          {arts.map((a) => (
             <button key={a.id} onClick={() => onAdd({ kind: 'art', id: a.id })} aria-label={`Add ${a.label} sticker`} className="w-[3.25rem] h-[3.25rem] rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center active:scale-95 transition">
               <img src={artThumb(a)} alt="" loading="lazy" className="w-9 h-9 object-contain" draggable={false} />
             </button>
           ))}
         </div>
       )}
-      {tab === 'art' && group === 'Animated' && <p className="text-[9px] text-white/35 mt-1">Animated emoji: Google Noto Emoji animations, CC BY 4.0</p>}
+      {tab === 'art' && (group === 'Animated' || group === 'Mood') && <p className="text-[9px] text-white/35 mt-1">Animated emoji: Google Noto Emoji animations, CC BY 4.0</p>}
 
       {tab === 'emoji' && (
         <div className="grid grid-rows-2 grid-flow-col auto-cols-[3rem] gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
@@ -98,9 +106,32 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
               Add
             </button>
           </div>
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 mb-2.5" role="tablist" aria-label="Text styles">
+            <button role="tab" aria-selected={!textMood} onClick={() => setTextMood(false)} className={`h-7 px-2.5 rounded-full text-[11.5px] font-semibold flex-shrink-0 border ${!textMood ? 'bg-white text-black border-white' : 'bg-white/[0.06] text-white/80 border-white/10'}`}>
+              All
+            </button>
+            <MoodChips
+              value={textMood ? mood.id : ''}
+              onChange={(id) => {
+                setMood(id)
+                setTextMood(true)
+                setStyle(MOODS.find((m) => m.id === id)!.text[0])
+              }}
+              className="!mx-0 !px-0 !overflow-visible"
+            />
+          </div>
           <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
-            {TEXT_STYLES.map((t) => (
-              <StylePreview key={t.id} id={t.id} label={t.label} sample={text.trim() || 'Aa'} selected={style === t.id} onClick={() => setStyle(t.id)} />
+            {textMood && !text.trim() && (
+              <button onClick={() => onAdd({ kind: 'text', text: moodSample(mood), style: mood.text[0] })} className="flex flex-col items-center gap-1.5 flex-shrink-0" aria-label={`Add "${moodSample(mood)}"`}>
+                <span className="h-11 px-2.5 rounded-xl bg-primary text-black text-[11px] font-bold flex items-center gap-1 whitespace-nowrap">
+                  <IconPlus className="w-3.5 h-3.5" />
+                  {moodSample(mood)}
+                </span>
+                <span className="text-[10.5px] font-medium leading-none text-white/75">Quick add</span>
+              </button>
+            )}
+            {styles.map((t) => (
+              <StylePreview key={t.id} id={t.id} label={t.label} sample={text.trim() || (textMood ? moodSample(mood) : 'Aa')} selected={style === t.id} onClick={() => setStyle(t.id)} />
             ))}
           </div>
         </div>
@@ -128,7 +159,7 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
   )
 }
 
-function StylePreview({ id, label, sample, selected, onClick }: { id: string; label: string; sample: string; selected: boolean; onClick: () => void }) {
+export function StylePreview({ id, label, sample, selected, onClick }: { id: string; label: string; sample: string; selected: boolean; onClick: () => void }) {
   const [url, setUrl] = useState('')
   useEffect(() => {
     let live = true

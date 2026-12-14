@@ -32,9 +32,13 @@ Words in stickers use the device's own system fonts.
 **Recorded** (`public/sfx/`, 94 clips re-encoded to AAC .m4a): the
 [SFX Kit by Wyzowl](https://github.com/wyzowl/sfx-kit) (npm `@fastmotion/sfx`
 0.6.0), **CC0 1.0** public domain — whooshes, hits, pops, sparkles,
-celebration, fail, everyday, glitch.
+celebration, fail, everyday, glitch, plus cinematic hits, thunder, rumbles,
+sub drops and musical stings used by the moods.
 
-**Meme / 8-bit** — synthesised on the device with Web Audio (oscillators, filtered noise, a
+**Drama / Feels / Meme / 8-bit** (horror stab, creepy drone, door creak,
+music boxes, tension strings, sneaky pizzicato, angel choir, harp, sad
+violin and piano, rain, fireplace, kiss, wolf whistle, gasp, snore…) —
+synthesised on the device with Web Audio (oscillators, filtered noise, a
 soft-clip shaper) — no recordings, so there is nothing to license. They are
 generic cues (air horn, record scratch, crickets, applause, ka-ching,
 drumroll, quiz right/wrong, 8-bit game sounds, punch, whip, impact, trailer
@@ -60,6 +64,11 @@ embedding in rendered images/video.
 | Monoton | Tube | SIL OFL 1.1 |
 | Rubik Glitch | Cyber | SIL OFL 1.1 |
 | Liu Jian Mao Cao (刘建毛草) | Cursive | SIL OFL 1.1 |
+| Creepster | Horror | SIL OFL 1.1 |
+| Special Elite | Top secret | Apache 2.0 |
+| Great Vibes | Love | SIL OFL 1.1 |
+| Caveat | Cozy | SIL OFL 1.1 |
+| Noto Serif SC (思源宋体) | Trailer, Blue, Top secret (Chinese) | SIL OFL 1.1 |
 | Noto Sans SC | Chinese in Pop, Box, Caption, Breaking… | SIL OFL 1.1 |
 | ZCOOL QingKe HuangYou (站酷庆科黄油体) | Variety, Comic, Gamer (Chinese) | SIL OFL 1.1 |
 | ZCOOL KuaiLe (站酷快乐体) | Cute, 3D, Retro, Bubbly (Chinese) | SIL OFL 1.1 |
@@ -73,3 +82,9 @@ embedding in rendered images/video.
 | Manrope | default Latin | SIL OFL 1.1 |
 
 Offline, a style falls back to system fonts after a few seconds.
+
+## Moods (`src/lib/moods.ts`)
+
+Not assets of their own: 27 lists (horror, shock, scheming, romance, fail,
+sad…) picking the stickers, sounds, text styles and scene effects above that
+suit each scene.

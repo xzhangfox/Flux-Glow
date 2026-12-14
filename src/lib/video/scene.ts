@@ -22,6 +22,18 @@ export type SceneKind =
   | 'confetti'
   | 'bubbles'
   | 'petals'
+  | 'speedlines'
+  | 'heartbeat'
+  | 'dolly'
+  | 'spin'
+  | 'thunder'
+  | 'horror'
+  | 'sinister'
+  | 'pink'
+  | 'fire'
+  | 'rain'
+  | 'bokeh'
+  | 'laugh'
 
 export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camera' | 'Look' | 'Particles'; len: number }[] = [
   { id: 'flash', label: 'Flash', icon: '⚡', group: 'Camera', len: 0.6 },
@@ -30,16 +42,28 @@ export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camer
   { id: 'blur', label: 'Dream blur', icon: '🌫️', group: 'Camera', len: 2 },
   { id: 'glitch', label: 'Glitch', icon: '📺', group: 'Camera', len: 1 },
   { id: 'rgb', label: 'RGB split', icon: '🌈', group: 'Camera', len: 1.5 },
+  { id: 'heartbeat', label: 'Heartbeat', icon: '💓', group: 'Camera', len: 2.2 },
+  { id: 'dolly', label: 'Slow push', icon: '🎬', group: 'Camera', len: 3 },
+  { id: 'spin', label: 'Spin', icon: '🌀', group: 'Camera', len: 0.8 },
+  { id: 'thunder', label: 'Lightning', icon: '🌩️', group: 'Camera', len: 1.6 },
   { id: 'vignette', label: 'Vignette', icon: '⚫', group: 'Look', len: 3 },
   { id: 'mono', label: 'Black & white', icon: '◐', group: 'Look', len: 3 },
   { id: 'film', label: 'Old film', icon: '🎞️', group: 'Look', len: 3 },
   { id: 'leak', label: 'Light leak', icon: '🌅', group: 'Look', len: 3 },
+  { id: 'speedlines', label: 'Speed lines', icon: '💥', group: 'Look', len: 1.2 },
+  { id: 'horror', label: 'Horror', icon: '👻', group: 'Look', len: 3 },
+  { id: 'sinister', label: 'Sinister', icon: '😈', group: 'Look', len: 3 },
+  { id: 'pink', label: 'Pink glow', icon: '💕', group: 'Look', len: 3 },
+  { id: 'fire', label: 'Rage', icon: '🔥', group: 'Look', len: 2 },
   { id: 'snow', label: 'Snow', icon: '❄️', group: 'Particles', len: 4 },
   { id: 'hearts', label: 'Hearts', icon: '💗', group: 'Particles', len: 3 },
   { id: 'stars', label: 'Twinkle', icon: '✨', group: 'Particles', len: 3 },
   { id: 'confetti', label: 'Confetti', icon: '🎉', group: 'Particles', len: 3 },
   { id: 'bubbles', label: 'Bubbles', icon: '🫧', group: 'Particles', len: 4 },
   { id: 'petals', label: 'Petals', icon: '🌸', group: 'Particles', len: 4 },
+  { id: 'rain', label: 'Rain', icon: '🌧️', group: 'Particles', len: 4 },
+  { id: 'bokeh', label: 'Bokeh', icon: '🌟', group: 'Particles', len: 4 },
+  { id: 'laugh', label: 'LOL rain', icon: '😂', group: 'Particles', len: 3 },
 ]
 
 export interface SceneClip {
@@ -234,11 +258,191 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         }
         break
       }
+      case 'heartbeat': {
+        // two thumps a beat, the picture jumping closer, the edges flushing red
+        const p = (k % 0.75) / 0.75
+        const pulse = Math.max(Math.exp(-((p / 0.07) ** 2)), 0.7 * Math.exp(-(((p - 0.25) / 0.07) ** 2)), Math.exp(-(((p - 1) / 0.07) ** 2))) * ramp(k, len, 0.2)
+        movePicture(ctx, W, H, 1 + 0.07 * g * pulse, 0, 0, 0)
+        vignetteFill(ctx, W, H, `rgba(170,0,20,${0.55 * g * pulse})`, 0.4)
+        break
+      }
+      case 'dolly': {
+        const p = Math.min(1, k / len)
+        movePicture(ctx, W, H, 1 + 0.16 * g * p * p * (3 - 2 * p), 0, 0, 0)
+        break
+      }
+      case 'spin': {
+        const p = Math.min(1, k / len)
+        const e = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) ** 2
+        const rot = e * Math.PI * 2
+        const co = Math.abs(Math.cos(rot))
+        const si = Math.abs(Math.sin(rot))
+        // (zoomed enough that the turned picture still fills the frame)
+        const cover = Math.max((W * co + H * si) / W, (W * si + H * co) / H)
+        movePicture(ctx, W, H, Math.max(cover, 1 + 0.3 * g * Math.sin(Math.PI * p)), 0, 0, rot)
+        break
+      }
+      case 'thunder': {
+        const a = ramp(k, len, 0.2) * g
+        ctx.fillStyle = `rgba(0,8,25,${0.4 * a})`
+        ctx.fillRect(0, 0, W, H)
+        const f = Math.max(Math.exp(-(((k - 0.05) / 0.04) ** 2)), 0.8 * Math.exp(-(((k - 0.3) / 0.05) ** 2)))
+        if (f > 0.02) {
+          ctx.globalAlpha = Math.min(1, f * g * 0.6)
+          ctx.fillStyle = '#dfe8ff'
+          ctx.globalCompositeOperation = 'screen'
+          ctx.fillRect(0, 0, W, H)
+          ctx.globalCompositeOperation = 'source-over'
+          bolt(ctx, W, H, f * g, Math.floor(k > 0.18 ? 2 : 1))
+        }
+        break
+      }
+      case 'horror': {
+        const a = ramp(k, len, 0.4) * g
+        ctx.globalCompositeOperation = 'saturation'
+        ctx.globalAlpha = a * 0.75
+        ctx.fillStyle = '#808080'
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalCompositeOperation = 'color'
+        ctx.globalAlpha = a * 0.35
+        ctx.fillStyle = '#2f6e5e'
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalCompositeOperation = 'source-over'
+        // (the light failing now and then)
+        const tick = Math.floor(k * 10)
+        const out = rnd(tick, 21) > 0.82 ? 0.55 : 0.12 + 0.1 * rnd(tick, 22)
+        ctx.globalAlpha = a * out
+        ctx.fillStyle = '#000'
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalAlpha = 1
+        vignetteFill(ctx, W, H, `rgba(0,0,0,${0.92 * a})`, 0.25)
+        break
+      }
+      case 'sinister': {
+        const a = ramp(k, len, 0.4) * g
+        ctx.globalCompositeOperation = 'multiply'
+        ctx.globalAlpha = a * 0.55
+        ctx.fillStyle = '#6b3fb0'
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.globalAlpha = 1
+        for (const side of [0, 1]) {
+          const gr = ctx.createLinearGradient(side ? W : 0, 0, side ? W * 0.55 : W * 0.45, 0)
+          gr.addColorStop(0, `rgba(5,0,15,${0.8 * a})`)
+          gr.addColorStop(1, 'rgba(5,0,15,0)')
+          ctx.fillStyle = gr
+          ctx.fillRect(0, 0, W, H)
+        }
+        break
+      }
+      case 'pink': {
+        const a = ramp(k, len, 0.5) * g
+        const sw = Math.max(4, Math.round(W / 10))
+        const sh = Math.max(4, Math.round(H / 10))
+        small = canvasOf(small, sw, sh)
+        const sc = small.getContext('2d')!
+        sc.drawImage(ctx.canvas, 0, 0, sw, sh)
+        ctx.imageSmoothingEnabled = true
+        ctx.globalCompositeOperation = 'screen'
+        ctx.globalAlpha = a * 0.45
+        ctx.drawImage(small, 0, 0, W, H)
+        ctx.globalAlpha = a * 0.3
+        ctx.fillStyle = '#ff7fb0'
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.globalAlpha = 1
+        vignetteFill(ctx, W, H, `rgba(255,150,200,${0.5 * a})`, 0.45)
+        break
+      }
+      case 'fire': {
+        const a = ramp(k, len, 0.2) * g
+        const fl = 0.75 + 0.25 * Math.sin(k * 23) * Math.sin(k * 7)
+        movePicture(ctx, W, H, 1 + 0.012 * a, Math.sin(k * 47) * 0.006 * W * a, Math.cos(k * 39) * 0.004 * H * a, 0)
+        ctx.globalCompositeOperation = 'multiply'
+        ctx.globalAlpha = a * 0.35
+        ctx.fillStyle = '#ff5030'
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.globalAlpha = 1
+        vignetteFill(ctx, W, H, `rgba(200,20,0,${0.75 * a * fl})`, 0.35)
+        const gr = ctx.createLinearGradient(0, H, 0, H * 0.6)
+        gr.addColorStop(0, `rgba(255,120,0,${0.55 * a * fl})`)
+        gr.addColorStop(1, 'rgba(255,60,0,0)')
+        ctx.globalCompositeOperation = 'screen'
+        ctx.fillStyle = gr
+        ctx.fillRect(0, 0, W, H)
+        break
+      }
+      case 'speedlines': {
+        // manga focus lines, redrawn 12 times a second
+        const a = ramp(k, len, 0.1) * g
+        const tick = Math.floor(k * 12)
+        const R = Math.hypot(W, H) * 0.6
+        const S = Math.min(W, H)
+        ctx.fillStyle = `rgba(255,255,255,${0.9 * a})`
+        for (let i = 0; i < 90; i++) {
+          if (rnd(tick * 101 + i, 31) < 0.3) continue
+          const ang = ((i + rnd(tick * 7 + i, 32)) / 90) * Math.PI * 2
+          const r0 = (0.62 + rnd(tick * 3 + i, 33) * 0.35) * 0.5
+          const w = S * (0.004 + rnd(i, tick) * 0.014)
+          const x0 = W / 2 + Math.cos(ang) * W * r0
+          const y0 = H / 2 + Math.sin(ang) * H * r0
+          const nx = -Math.sin(ang) * w
+          const ny = Math.cos(ang) * w
+          ctx.beginPath()
+          ctx.moveTo(x0, y0)
+          ctx.lineTo(W / 2 + Math.cos(ang) * R + nx, H / 2 + Math.sin(ang) * R + ny)
+          ctx.lineTo(W / 2 + Math.cos(ang) * R - nx, H / 2 + Math.sin(ang) * R - ny)
+          ctx.closePath()
+          ctx.fill()
+        }
+        break
+      }
       default:
         particles(ctx, s.kind, k, len, W, H, g)
     }
     ctx.restore()
   }
+}
+
+/** A soft frame of `color` around the edges (the centre `clear` of the radius left alone). */
+function vignetteFill(ctx: CanvasRenderingContext2D, W: number, H: number, color: string, clear: number) {
+  const r = Math.hypot(W, H) / 2
+  const gr = ctx.createRadialGradient(W / 2, H / 2, r * clear, W / 2, H / 2, r)
+  gr.addColorStop(0, color.replace(/[\d.]+\)$/, '0)'))
+  gr.addColorStop(1, color)
+  ctx.fillStyle = gr
+  ctx.fillRect(0, 0, W, H)
+}
+
+/** A forked lightning bolt from the top of the frame. */
+function bolt(ctx: CanvasRenderingContext2D, W: number, H: number, a: number, seed: number) {
+  ctx.save()
+  ctx.globalAlpha = Math.min(1, a)
+  ctx.strokeStyle = '#f4f8ff'
+  ctx.shadowColor = '#9cc4ff'
+  ctx.shadowBlur = W * 0.03
+  ctx.lineJoin = 'round'
+  const branch = (x: number, y: number, dir: number, w: number, depth: number, salt: number) => {
+    ctx.lineWidth = w
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    for (let i = 0; i < 9 && y < H * 0.85; i++) {
+      x += (rnd(salt + i, seed) - 0.5 + dir * 0.25) * W * 0.12
+      y += H * (0.05 + rnd(salt + i, seed + 1) * 0.05)
+      ctx.lineTo(x, y)
+      if (depth < 1 && rnd(salt + i, seed + 2) > 0.75) {
+        ctx.stroke()
+        branch(x, y, rnd(salt, i) > 0.5 ? 1 : -1, w * 0.5, depth + 1, salt * 7 + i)
+        ctx.lineWidth = w
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+      }
+    }
+    ctx.stroke()
+  }
+  branch(W * (0.3 + rnd(seed, 40) * 0.4), 0, 0, Math.max(2, W * 0.008), 0, 13)
+  ctx.restore()
 }
 
 /** The frame scaled about its centre, moved and turned (filling the frame). */
@@ -290,6 +494,9 @@ const PART: Partial<Record<SceneKind, { n: number; glyphs?: string[]; colors?: s
   confetti: { n: 60, colors: ['#ff5a5f', '#ffd36b', '#5ad1ff', '#8cff8c', '#b794f4', '#ff7eb6'] },
   bubbles: { n: 24 },
   petals: { n: 26, glyphs: ['🌸'] },
+  rain: { n: 130 },
+  bokeh: { n: 18 },
+  laugh: { n: 20, glyphs: ['😂', '🤣'] },
 }
 
 const glyphCache = new Map<string, HTMLCanvasElement>()
@@ -314,6 +521,13 @@ function particles(ctx: CanvasRenderingContext2D, kind: SceneKind, k: number, le
   const a = ramp(k, len, 0.4)
   const S = Math.min(W, H)
   const n = Math.round(spec.n * (0.4 + 0.6 * g))
+  if (kind === 'rain') {
+    ctx.globalCompositeOperation = 'multiply'
+    ctx.globalAlpha = a * 0.3
+    ctx.fillStyle = '#7d96c8'
+    ctx.fillRect(0, 0, W, H)
+    ctx.globalCompositeOperation = 'source-over'
+  }
   for (let i = 0; i < n; i++) {
     const r0 = rnd(i, 1)
     const r1 = rnd(i, 2)
@@ -393,6 +607,47 @@ function particles(ctx: CanvasRenderingContext2D, kind: SceneKind, k: number, le
         ctx.rotate(tt * (4 + r0 * 8) + i)
         ctx.fillStyle = spec.colors![i % spec.colors!.length]
         ctx.fillRect(-w / 2, -w * 0.3, w, w * 0.6 * Math.abs(Math.cos(tt * 7 + i)) + 1)
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        break
+      }
+      case 'rain': {
+        const speed = 1.4 + r1 * 0.8
+        const y = ((r0 + k * speed) % 1.2) - 0.1
+        const x = r2 * 1.1 - 0.05 + y * 0.06
+        const l = S * (0.04 + r3 * 0.05)
+        ctx.globalAlpha = a * (0.35 + 0.4 * r3)
+        ctx.strokeStyle = '#dce8ff'
+        ctx.lineWidth = Math.max(1, S * 0.0025)
+        ctx.beginPath()
+        ctx.moveTo(x * W, y * H)
+        ctx.lineTo(x * W - l * 0.12, y * H + l)
+        ctx.stroke()
+        break
+      }
+      case 'bokeh': {
+        const x = (r2 + Math.sin(k * 0.3 + i) * 0.04) * W
+        const y = (r0 + Math.cos(k * 0.25 + i * 2) * 0.04) * H
+        const rad = S * (0.05 + r3 * 0.08)
+        const c = r1 > 0.5 ? '255,214,150' : '255,170,210'
+        const gr = ctx.createRadialGradient(x, y, 0, x, y, rad)
+        gr.addColorStop(0, `rgba(${c},0.5)`)
+        gr.addColorStop(0.7, `rgba(${c},0.32)`)
+        gr.addColorStop(1, `rgba(${c},0)`)
+        ctx.globalCompositeOperation = 'screen'
+        ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(k * (1 + r3) + i))
+        ctx.fillStyle = gr
+        ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2)
+        ctx.globalCompositeOperation = 'source-over'
+        break
+      }
+      case 'laugh': {
+        const speed = 0.25 + r1 * 0.2
+        const y = ((r0 + k * speed) % 1.2) - 0.1
+        const x = r2
+        const size = S * (0.09 + r3 * 0.08)
+        ctx.translate(x * W, y * H)
+        ctx.rotate(Math.sin(k * 3 + i) * 0.4)
+        ctx.drawImage(glyph(spec.glyphs![i % spec.glyphs!.length]), -size / 2, -size / 2, size, size)
         ctx.setTransform(1, 0, 0, 1, 0, 0)
         break
       }

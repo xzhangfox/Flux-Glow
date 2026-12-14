@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
-import { SOUNDS, SOUND_GROUPS, playSound, soundLabel, type SoundClip, type SoundGroup, type SoundSource } from '../../lib/video/sounds'
+import { SOUNDS, SOUND_GROUPS, findSound, playSound, soundLabel, type SoundClip, type SoundGroup, type SoundSource } from '../../lib/video/sounds'
 import { IconClose, IconPlay, IconPlus } from '../icons'
+import MoodChips, { useMood } from '../MoodChips'
 
 // Sound effects: the library (tap to hear one, Add to put it at the
 // playhead) or a sound file of your own. A placed sound, picked on the
@@ -18,7 +19,9 @@ function Volume({ label, value, onChange }: { label: string; value: number; onCh
 }
 
 export function SoundLibraryPanel({ count, onAdd, onClearAll }: { count: number; onAdd: (src: SoundSource) => void; onClearAll: () => void }) {
-  const [group, setGroup] = useState<SoundGroup>('Whoosh')
+  const [group, setGroup] = useState<SoundGroup | 'Mood'>('Mood')
+  const [mood, setMood] = useMood()
+  const list = group === 'Mood' ? mood.sounds.flatMap((id) => findSound(id) ?? []) : SOUNDS.filter((s) => s.group === group)
   const [picked, setPicked] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   return (
@@ -30,7 +33,7 @@ export function SoundLibraryPanel({ count, onAdd, onClearAll }: { count: number;
         </button>
       </div>
       <div className="flex gap-1.5 mb-2.5 overflow-x-auto no-scrollbar -mx-1 px-1" role="tablist">
-        {SOUND_GROUPS.map((g) => (
+        {(['Mood', ...SOUND_GROUPS] as const).map((g) => (
           <button key={g} role="tab" aria-selected={group === g} onClick={() => setGroup(g)} className={`h-7 px-3 rounded-full text-[11.5px] font-semibold flex-shrink-0 ${group === g ? 'bg-primary text-black' : 'bg-white/[0.07] text-white/75'}`}>
             {g}
           </button>
@@ -40,8 +43,9 @@ export function SoundLibraryPanel({ count, onAdd, onClearAll }: { count: number;
           Your own
         </button>
       </div>
+      {group === 'Mood' && <MoodChips value={mood.id} onChange={setMood} className="mb-2" />}
       <div className="grid grid-cols-3 gap-1.5 mb-1">
-        {SOUNDS.filter((s) => s.group === group).map((s) => {
+        {list.map((s) => {
           const on = picked === s.id
           return (
             <div key={s.id} className={`h-10 rounded-xl flex items-center overflow-hidden border ${on ? 'border-primary bg-primary/10' : 'border-white/10 bg-white/[0.05]'}`}>
