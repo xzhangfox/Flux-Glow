@@ -155,6 +155,9 @@ export interface VideoAnalysis {
    *  shot. (A head the preview has nothing else to go by for, as on a frame
    *  just jumped to.) */
   poseAt(id: number, t: number): { pose: Pose; gap: number } | null
+  /** Person `id`'s mouth at the analysed frame nearest `t` (in the shot `t`
+   *  is in, within a third of a second): open and wide, in eye distances. */
+  mouthAt(id: number, t: number): { open: number; wide: number } | null
   /** Joins `from` into `into` (the user says they're the same person). */
   merge(from: number, into: number): void
   /** As it stands now (people merged), as plain data. */
@@ -339,12 +342,16 @@ function medianSig(vs: Float32Array[]): Float32Array | null {
 
 // ---- Timelines ---------------------------------------------------------------------
 
-const POSE_N = 8
+const POSE_N = 10
 /** A head's pose (pose.ts), packed: its place in fractions of a W × H frame
- *  (depth as x), its size in fractions of the width, its turn. */
+ *  (depth as x), its size in fractions of the width, its turn — then its
+ *  mouth: how open (lip gap) and how wide (corner to corner), in eye
+ *  distances, for telling who's talking, laughing or gasping. */
 function packPose(lm: Float32Array, W: number, H: number): Float32Array {
   const p = poseOf(lm, W, H)
-  return Float32Array.of(p.o[0] / W, p.o[1] / H, p.o[2] / W, p.s / W, ...p.q)
+  const d = (a: number, b: number) => Math.hypot((lm[a * 3] - lm[b * 3]) * W, (lm[a * 3 + 1] - lm[b * 3 + 1]) * H)
+  const s = Math.max(1e-6, p.s)
+  return Float32Array.of(p.o[0] / W, p.o[1] / H, p.o[2] / W, p.s / W, ...p.q, d(13, 14) / s, d(61, 291) / s)
 }
 
 /** Where a face is, frame after frame: analysed-frame indices and boxes
@@ -1310,6 +1317,21 @@ async function makeAnalysis(people: Kept[], times: Float64Array, shots: Shots, W
         { p: unpackPose(b), w: f },
       ])!
       return { pose: { o: mid.o, s: mid.s, q: near.q }, gap }
+    },
+    mouthAt(id, t) {
+      const p = byId.get(id)
+      if (!p) return null
+      const s = shotAt(t)
+      const i = lastAt(p, t)
+      let best = -1
+      for (const k of [i, i + 1]) {
+        if (k < 0 || k >= p.tl.n || frameShot(p.tl.idx[k]) !== s) continue
+        if (Math.abs(times[p.tl.idx[k]] - t) > 0.34) continue
+        if (best < 0 || Math.abs(times[p.tl.idx[k]] - t) < Math.abs(times[p.tl.idx[best]] - t)) best = k
+      }
+      if (best < 0) return null
+      const v = p.tl.poseAt(best)
+      return { open: v[8], wide: v[9] }
     },
     seenWithin(id, t0, t1) {
       const p = byId.get(id)

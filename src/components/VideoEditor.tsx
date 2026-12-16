@@ -21,7 +21,7 @@ import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpe
 import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
 import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
-import { captionLines, speechAudio, transcribe } from '../lib/video/captions'
+import { captionLines, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
 import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
@@ -32,6 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
+import { emotion, pickBeats, type EmotionId } from '../lib/show/emotions'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
@@ -1054,19 +1055,29 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     else void addOverlay({ type: 'photo', blob: req.file })
   }
   // ---- Auto captions (computer only) ----
-  const makeCaptions = async () => {
-    if (!source) return
+  /** Captions for what's said, put on the caption track (replacing the
+   *  last ones): the lines, in the clip's seconds, or null on failure. */
+  const runCaptions = async (): Promise<CaptionLine[] | null> => {
+    if (!source) return null
     setCapStatus({ kind: 'audio' })
     try {
       const audio = await speechAudio(source, trim.start, end)
       if (!audio) throw new Error('this clip has no sound')
-      // (a mock for trying the panel without the model: ?captions=mock)
-      const chunks = new URLSearchParams(location.search).get('captions') === 'mock'
+      // (a mock for trying the panel without the model: ?captions=mock; ?captions=show for a two-host talk)
+      const mock = new URLSearchParams(location.search).get('captions')
+      const chunks = mock === 'mock'
         ? [{ text: '大家好，欢迎来到我的频道，今天我们一起去海边看日落', timestamp: [0.2, 3.4] as [number, number] }, { text: 'Hello everyone and welcome back', timestamp: [3.6, 5.5] as [number, number] }]
-        : await transcribe(audio, capLang, (m) => {
-            if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
-            else if (m.type === 'listening') setCapStatus({ kind: 'listening' })
-          })
+        : mock === 'show'
+          ? [
+              { text: '你知道吗我昨天中奖了', timestamp: [0.2, 1.6] as [number, number] },
+              { text: '真的假的', timestamp: [1.8, 2.6] as [number, number] },
+              { text: '哈哈哈哈笑死我了', timestamp: [3.0, 4.2] as [number, number] },
+              { text: '行吧随便你', timestamp: [4.6, 5.6] as [number, number] },
+            ]
+          : await transcribe(audio, capLang, (m) => {
+              if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
+              else if (m.type === 'listening') setCapStatus({ kind: 'listening' })
+            })
       const lines = captionLines(chunks, trim.start, end - trim.start)
       const made: Overlay[] = []
       for (const l of lines) {
@@ -1077,11 +1088,17 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       dirty.current = true
       setOverlays((list) => [...list.filter((o) => !o.caption), ...made])
       setCapStatus({ kind: 'idle' })
-      showToast(made.length ? `${made.length} captions added — tap one to fix a word` : 'No speech found')
-      renderSoon()
+      return lines
     } catch (e) {
       setCapStatus({ kind: 'error', message: (e as Error).message })
+      return null
     }
+  }
+  const makeCaptions = async () => {
+    const lines = await runCaptions()
+    if (!lines) return
+    showToast(lines.length ? `${lines.length} captions added — tap one to fix a word` : 'No speech found')
+    renderSoon()
   }
   const setOverlayText = async (id: number, text: string, style: string) => {
     const o = overlays.find((x) => x.id === id)
@@ -1147,31 +1164,33 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [editCard, setEditCard] = useState<{ id: number; card: CardSpec } | null>(null)
   /** Who's the husky / the fox here: whoever wears that head, else the
    *  leftmost / rightmost face. */
-  const hostPerson = (host: 'husky' | 'fox'): number | null => {
-    const boxes = analysisRef.current?.boxesAt(time) ?? []
-    if (!boxes.length) return null
-    const worn = boxes.find((b) => paramsFor(b.id)?.effectId === (host === 'fox' ? 'foxhead' : 'huskyhead'))
-    if (worn) return worn.id
+  const hostPerson = (host: 'husky' | 'fox', at = time): number | null => {
+    const boxes = analysisRef.current?.boxesAt(at) ?? []
+    const worn = wornBy(host)
+    if (worn !== null) return worn
     if (boxes.length < 2) return null
     const byX = [...boxes].sort((a, b) => a.box.x0 + a.box.x1 - (b.box.x0 + b.box.x1))
     return (host === 'husky' ? byX[0] : byX[byX.length - 1]).id
   }
-  const addBubble = async (text: string, who: BubbleWho, tail: 'l' | 'r') => {
+  /** The person wearing that host's head effect, if anyone is. */
+  const wornBy = (host: 'husky' | 'fox'): number | null =>
+    analysisRef.current?.people.find((p) => paramsFor(p.id)?.effectId === (host === 'fox' ? 'foxhead' : 'huskyhead'))?.id ?? null
+  /** A talk bubble at `at`, over the host's head on the tail's side, following them. */
+  const makeBubble = async (text: string, who: BubbleWho, tail: 'l' | 'r', at: number): Promise<Overlay | null> => {
     const src: OverlaySource = { type: 'text', text, style: who === 'bar' ? 'say-bar' : `say-${who}-${tail}` }
     let made
     try {
       made = await overlayImage(src)
     } catch {
-      return showToast("Couldn't add that")
+      return null
     }
-    videoRef.current?.pause()
-    const start = Math.min(Math.max(time, trim.start), Math.max(trim.start, end - 0.5))
-    const len = who === 'bar' ? 2.5 : 1.5
+    const start = Math.min(Math.max(at, trim.start), Math.max(trim.start, end - 0.5))
+    const len = who === 'bar' ? 2.5 : 1.6
     // its height, as a share of the frame's
     const hf = who === 'bar' ? 0.11 : 0.15
     const w = Math.min(0.5, hf / (made.ratio * aspect))
-    const person = who === 'bar' ? null : hostPerson(who)
-    const b = person !== null ? faceAt(person, time) : null
+    const person = who === 'bar' ? null : hostPerson(who, start)
+    const b = person !== null ? faceAt(person, start) : null
     let x = who === 'bar' ? 0.5 : who === 'husky' ? 0.3 : 0.7
     let y = who === 'bar' ? 0.1 : 0.22
     if (b) {
@@ -1181,7 +1200,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     }
     x = Math.min(1 - w / 2, Math.max(w / 2, x))
     y = Math.max(hf / 2 + 0.01, y)
-    const o: Overlay = {
+    return {
       id: newOverlayId(),
       src,
       ...made,
@@ -1196,10 +1215,105 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       loop: 'none',
       follow: b && person !== null ? followFrom(person, x, y, w, b) : null,
     }
+  }
+  const addBubble = async (text: string, who: BubbleWho, tail: 'l' | 'r') => {
+    videoRef.current?.pause()
+    const o = await makeBubble(text, who, tail, time)
+    if (!o) return showToast("Couldn't add that")
     dirty.current = true
     setOverlays((l) => [...l, o])
     setSelOv(o.id)
     setPanel('overlay')
+  }
+  /** An emotion beat at `at` for a host: their reaction in their corner of
+   *  the frame (husky left, fox right), a talk bubble over their head, the
+   *  template's sounds and scene effect. `auto`: made by the auto edit. */
+  const makeBeat = async (id: EmotionId, host: 'husky' | 'fox', at: number, say: string | null, auto: boolean) => {
+    const e = emotion(id)
+    const start = Math.min(Math.max(at, trim.start), Math.max(trim.start, end - 0.5))
+    const ov: Overlay[] = []
+    const art: OverlaySource = { type: 'art', id: `show-${host}-${id}` }
+    try {
+      const made = await overlayImage(art)
+      const hf = 0.3
+      const w = hf / (made.ratio * aspect)
+      ov.push({ id: newOverlayId(), src: art, ...made, x: host === 'husky' ? w / 2 + 0.02 : 1 - w / 2 - 0.02, y: 1 - hf / 2 - 0.03, w, rot: 0, start, end: Math.min(end, start + 2.2), animIn: 'pop', animOut: 'pop', loop: 'none', auto })
+    } catch {
+      // (no sticker: the rest still goes in)
+    }
+    const bubble = await makeBubble(say ?? e.say, host, host === 'husky' ? 'l' : 'r', start + 0.15)
+    if (bubble) ov.push({ ...bubble, auto })
+    const snd: SoundClip[] = []
+    for (const x of e.sounds) {
+      const src: SoundSource = { type: 'lib', id: x.id }
+      try {
+        const buf = await soundBuffer(src)
+        if (start + x.at < end) snd.push({ id: newSoundId(), src, start: start + x.at, length: buf.duration, volume: x.volume, auto })
+      } catch {
+        // (a sound that won't load is left out)
+      }
+    }
+    const sc: SceneClip = { id: newSceneId(), kind: e.scene.kind, start, end: Math.min(end, start + e.scene.len), strength: e.scene.strength, auto }
+    return { ov, snd, sc }
+  }
+  const addBeat = async (id: EmotionId, host: 'husky' | 'fox') => {
+    videoRef.current?.pause()
+    const b = await makeBeat(id, host, time, null, false)
+    dirty.current = true
+    setOverlays((l) => [...l, ...b.ov])
+    setSounds((l) => [...l, ...b.snd])
+    setScenes((l) => [...l, b.sc])
+    showToast(`${emotion(id).label}: sticker, bubble, ${b.snd.length} sound${b.snd.length === 1 ? '' : 's'} and ${sceneLabel(b.sc.kind)} added`)
+    seek(Math.min(end - 0.01, time + 0.4))
+  }
+  // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
+  const [autoBusy, setAutoBusy] = useState<string | null>(null)
+  const autoBlocked = (): string | null => {
+    if (!isDesktop) return 'Auto edit runs on a computer (it listens to the whole clip).'
+    if (!fixedCam) return 'Turn on Fixed camera first (the show is shot from a fixed camera).'
+    if (wornBy('husky') === null || wornBy('fox') === null) return 'Put the Husky Head and the Fox Head on the two hosts first.'
+    return null
+  }
+  const clearAuto = () => {
+    dirty.current = true
+    setOverlays((l) => l.filter((o) => !o.auto))
+    setSounds((l) => l.filter((c) => !c.auto))
+    setScenes((l) => l.filter((c) => !c.auto))
+  }
+  /** Listens to the clip, captions it, finds the moments (what's said, who
+   *  said it, gasps) and drops an emotion beat on each: all on their tracks,
+   *  to change by hand. Running it again replaces what it made last time. */
+  const runAutoEdit = async () => {
+    const why = autoBlocked()
+    const an = analysisRef.current
+    if (why || !an) return showToast(why ?? 'Still analysing the clip')
+    videoRef.current?.pause()
+    setAutoBusy('Listening and writing captions…')
+    clearAuto()
+    const lines = await runCaptions()
+    if (!lines) {
+      setAutoBusy(null)
+      return showToast("Couldn't caption the clip — see Captions")
+    }
+    setAutoBusy('Finding the moments…')
+    const ids = { husky: wornBy('husky')!, fox: wornBy('fox')! }
+    const beats = pickBeats(lines, (h, t) => an.mouthAt(ids[h], t), { start: trim.start, end })
+    const ov: Overlay[] = []
+    const snd: SoundClip[] = []
+    const sc: SceneClip[] = []
+    for (const b of beats) {
+      const m = await makeBeat(b.emotion, b.host, b.at, b.say, true)
+      ov.push(...m.ov)
+      snd.push(...m.snd)
+      sc.push(m.sc)
+    }
+    dirty.current = true
+    setOverlays((l) => [...l, ...ov])
+    setSounds((l) => [...l, ...snd])
+    setScenes((l) => [...l, ...sc])
+    setAutoBusy(null)
+    showToast(`Auto edit: ${lines.length} captions and ${beats.length} moments — all on the tracks to change`)
+    renderSoon()
   }
   const saveCard = async (card: CardSpec, editId?: number) => {
     let made
@@ -1746,6 +1860,10 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             {panel === 'show' && (
               <ShowPanel
                 onHost={(id) => void addOverlay({ type: 'art', id })}
+                onEmotion={(id, host) => void addBeat(id, host)}
+                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) }}
+                onAuto={() => void runAutoEdit()}
+                onClearAuto={clearAuto}
                 onBubble={(text, who, tail) => void addBubble(text, who, tail)}
                 onCard={(card, id) => void saveCard(card, id)}
                 editing={editCard}

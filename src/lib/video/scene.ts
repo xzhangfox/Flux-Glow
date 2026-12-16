@@ -74,6 +74,8 @@ export interface SceneClip {
   end: number
   /** 0..1 */
   strength: number
+  /** Made by the show's auto edit. */
+  auto?: boolean
 }
 
 export const sceneLabel = (k: SceneKind) => SCENES.find((s) => s.id === k)?.label ?? k
