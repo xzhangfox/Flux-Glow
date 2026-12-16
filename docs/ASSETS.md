@@ -88,3 +88,8 @@ Offline, a style falls back to system fonts after a few seconds.
 Not assets of their own: 27 lists (horror, shock, scheming, romance, fail,
 sad…) picking the stickers, sounds, text styles and scene effects above that
 suit each scene.
+
+## Show kit (`src/lib/show/`, 加州迪斯科 holiday edit)
+
+- Husky and fox avatars (`avatars.ts`): original vector drawings traced from Glow's own 3D head effects (`huskyhead`, `foxhead`), recoloured with the show palette. No third-party art.
+- Talk bubbles and title bar (`stickers.ts`, `say-*` text styles) and the insert card (`card.ts`): drawn in code. Fonts are Smiley Sans 得意黑 (OFL, self-hosted) and Anton (OFL, Google Fonts), both already listed above.

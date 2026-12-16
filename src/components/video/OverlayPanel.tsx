@@ -38,6 +38,7 @@ export default function OverlayPanel({
   keyed = false,
   keyCount = 0,
   onKey,
+  onEditCard,
 }: {
   overlay: Overlay
   onChange: (patch: Partial<Overlay>) => void
@@ -52,6 +53,8 @@ export default function OverlayPanel({
   keyed?: boolean
   keyCount?: number
   onKey?: () => void
+  /** An insert card: open it to change its picture and words. */
+  onEditCard?: () => void
 }) {
   const src = overlay.src
   const [text, setText] = useState(src.type === 'text' ? src.text : '')
@@ -61,7 +64,7 @@ export default function OverlayPanel({
     <div>
       <div className="flex items-center justify-between h-7 mb-2">
         <span className="text-[13px] font-semibold text-white truncate pr-2">
-          {src.type === 'text' ? 'Text' : 'Sticker'} <span className="text-white/45 font-medium">· {len.toFixed(1)} s</span>
+          {src.type === 'text' ? 'Text' : src.type === 'card' ? 'Insert card' : 'Sticker'} <span className="text-white/45 font-medium">· {len.toFixed(1)} s</span>
         </span>
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <button onClick={onDuplicate} className="h-7 px-2.5 rounded-full bg-white/[0.08] text-[11px] font-semibold text-white/85">
@@ -100,6 +103,11 @@ export default function OverlayPanel({
             ))}
           </div>
         </div>
+      )}
+      {onEditCard && (
+        <button onClick={onEditCard} className="w-full h-9 mb-2.5 rounded-xl bg-white/[0.08] border border-white/15 text-[12.5px] font-semibold text-white/90">
+          Edit picture and words
+        </button>
       )}
       {onKey && (
         <div className="flex items-center gap-2 mb-2.5">

@@ -31,6 +31,8 @@ import { PreviewAudio } from '../lib/video/previewAudio'
 import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type SceneClip, type SceneKind } from '../lib/video/scene'
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
+import { ShowPanel, type BubbleWho } from './video/ShowPanel'
+import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
@@ -80,6 +82,7 @@ import {
   IconVolumeOff,
   IconWand,
   IconMood,
+  IconMic,
 } from './icons'
 import { moodSample } from './MoodChips'
 
@@ -103,9 +106,9 @@ const colorOf = (id: number) => PERSON_COLORS[(id - 1) % PERSON_COLORS.length]
 const STRIP_FRAMES = 24
 
 type Phase = 'preparing' | 'analyzing' | 'ready' | 'error'
-type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed' | 'captions' | 'moods'
+type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed' | 'captions' | 'moods' | 'show'
 /** Panels about the clip's timeline, not the people in it. */
-const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut', 'scenes', 'scene', 'music', 'speed', 'captions'])
+const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut', 'scenes', 'scene', 'music', 'speed', 'captions', 'moods', 'show'])
 type Target = 'all' | number
 
 /** The music as a sound under the finished video: from its start, for as
@@ -1140,6 +1143,89 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   }
   const selSceneClip = scenes.find((c) => c.id === selScene) ?? null
 
+  // ---- Show kit: hosts, talk bubbles, insert cards ----
+  const [editCard, setEditCard] = useState<{ id: number; card: CardSpec } | null>(null)
+  /** Who's the husky / the fox here: whoever wears that head, else the
+   *  leftmost / rightmost face. */
+  const hostPerson = (host: 'husky' | 'fox'): number | null => {
+    const boxes = analysisRef.current?.boxesAt(time) ?? []
+    if (!boxes.length) return null
+    const worn = boxes.find((b) => paramsFor(b.id)?.effectId === (host === 'fox' ? 'foxhead' : 'huskyhead'))
+    if (worn) return worn.id
+    if (boxes.length < 2) return null
+    const byX = [...boxes].sort((a, b) => a.box.x0 + a.box.x1 - (b.box.x0 + b.box.x1))
+    return (host === 'husky' ? byX[0] : byX[byX.length - 1]).id
+  }
+  const addBubble = async (text: string, who: BubbleWho, tail: 'l' | 'r') => {
+    const src: OverlaySource = { type: 'text', text, style: who === 'bar' ? 'say-bar' : `say-${who}-${tail}` }
+    let made
+    try {
+      made = await overlayImage(src)
+    } catch {
+      return showToast("Couldn't add that")
+    }
+    videoRef.current?.pause()
+    const start = Math.min(Math.max(time, trim.start), Math.max(trim.start, end - 0.5))
+    const len = who === 'bar' ? 2.5 : 1.5
+    // its height, as a share of the frame's
+    const hf = who === 'bar' ? 0.11 : 0.15
+    const w = Math.min(0.5, hf / (made.ratio * aspect))
+    const person = who === 'bar' ? null : hostPerson(who)
+    const b = person !== null ? faceAt(person, time) : null
+    let x = who === 'bar' ? 0.5 : who === 'husky' ? 0.3 : 0.7
+    let y = who === 'bar' ? 0.1 : 0.22
+    if (b) {
+      // above their head, to the side the tail comes from
+      x = tail === 'l' ? b.x1 + w * 0.32 : b.x0 - w * 0.32
+      y = b.y0 - (hf / 2) * 0.9
+    }
+    x = Math.min(1 - w / 2, Math.max(w / 2, x))
+    y = Math.max(hf / 2 + 0.01, y)
+    const o: Overlay = {
+      id: newOverlayId(),
+      src,
+      ...made,
+      x,
+      y,
+      w,
+      rot: 0,
+      start,
+      end: Math.min(end, start + len),
+      animIn: who === 'bar' ? 'slide' : 'pop',
+      animOut: who === 'bar' ? 'fade' : 'pop',
+      loop: 'none',
+      follow: b && person !== null ? followFrom(person, x, y, w, b) : null,
+    }
+    dirty.current = true
+    setOverlays((l) => [...l, o])
+    setSelOv(o.id)
+    setPanel('overlay')
+  }
+  const saveCard = async (card: CardSpec, editId?: number) => {
+    let made
+    try {
+      made = await overlayImage({ type: 'card', card })
+    } catch {
+      return showToast("Couldn't make that card")
+    }
+    dirty.current = true
+    if (editId !== undefined) {
+      setOverlays((l) => l.map((o) => (o.id === editId ? { ...o, src: { type: 'card', card }, ...made } : o)))
+      setEditCard(null)
+      setSelOv(editId)
+      setPanel('overlay')
+      return
+    }
+    videoRef.current?.pause()
+    const start = Math.min(Math.max(time, trim.start), Math.max(trim.start, end - 0.5))
+    // the whole frame, cut to and back (no animation)
+    const o: Overlay = { id: newOverlayId(), src: { type: 'card', card }, ...made, x: 0.5, y: 0.5, w: Math.max(1, 1 / (made.ratio * aspect)), rot: 0, start, end: Math.min(end, start + cardLen(card)), animIn: 'none', animOut: 'none', loop: 'none' }
+    setOverlays((l) => [...l, o])
+    setSelOv(o.id)
+    setPanel('overlay')
+    seek(start + Math.min(0.4, cardLen(card) / 2))
+  }
+
   // ---- Moods: a matching text, sound and effect at once ----
   const applyMood = async (m: Mood) => {
     addScene(m.effects[0])
@@ -1657,6 +1743,18 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onDone={() => setSelDm(null)}
               />
             )}
+            {panel === 'show' && (
+              <ShowPanel
+                onHost={(id) => void addOverlay({ type: 'art', id })}
+                onBubble={(text, who, tail) => void addBubble(text, who, tail)}
+                onCard={(card, id) => void saveCard(card, id)}
+                editing={editCard}
+                onDoneEditing={() => {
+                  setEditCard(null)
+                  setPanel(null)
+                }}
+              />
+            )}
             {panel === 'moods' && (
               <MoodPanel
                 onText={(text, style) => void addOverlay({ type: 'text', text, style })}
@@ -1802,11 +1900,19 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onDuplicate={() => duplicateOverlay(sel.id)}
                 onDelete={() => deleteOverlay(sel.id)}
                 onDone={() => setPanel(null)}
-                people={people.map((p) => ({ id: p.id, color: colorOf(p.id) }))}
+                people={sel.src.type === 'card' ? [] : people.map((p) => ({ id: p.id, color: colorOf(p.id) }))}
                 onFollow={(person) => followFace(sel.id, person)}
                 keyed={!!keyHere(sel)}
                 keyCount={sel.keys?.length ?? 0}
                 onKey={() => toggleKey(sel.id)}
+                onEditCard={
+                  sel.src.type === 'card'
+                    ? () => {
+                        if (sel.src.type === 'card') setEditCard({ id: sel.id, card: sel.src.card })
+                        setPanel('show')
+                      }
+                    : undefined
+                }
               />
             )}
             {panel !== 'filter' && !CLIP_PANELS.has(panel) && (
@@ -2114,6 +2220,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
 
           {/* Tools */}
           <div className="flex items-center justify-between gap-0.5 mt-2 overflow-x-auto no-scrollbar -mx-1 px-1">
+            <TrayButton icon={IconMic} label="Show" active={panel === 'show'} onClick={() => setPanel((v) => (v === 'show' ? null : 'show'))} />
             <TrayButton icon={IconMood} label="Mood" active={panel === 'moods'} onClick={() => setPanel((v) => (v === 'moods' ? null : 'moods'))} />
             <TrayButton icon={IconText} label="Text" active={panel === 'text'} dot={overlays.some((o) => o.src.type === 'text')} onClick={() => setPanel((v) => (v === 'text' ? null : 'text'))} />
             <TrayButton icon={IconSticker} label="Stickers" active={panel === 'stickers'} dot={overlays.some((o) => o.src.type !== 'text')} onClick={() => setPanel((v) => (v === 'stickers' ? null : 'stickers'))} />

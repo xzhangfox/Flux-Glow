@@ -1,3 +1,4 @@
+import { cardImage, type CardSpec } from '../show/card'
 import { artFrames, artStill, emojiCanvas, findArt, photoSticker, textCanvas, textReady } from '../stickers'
 
 // Text and stickers laid over a video, each for a stretch of time: where it
@@ -96,7 +97,7 @@ export const ART_LOOP: Record<string, LoopAnim> = {
 
 /** What an overlay was made from: enough to make it again (a saved draft
  *  keeps this, not the bitmap). */
-export type OverlaySource = { type: 'text'; text: string; style: string } | { type: 'art'; id: string } | { type: 'emoji'; char: string } | { type: 'photo'; blob: Blob }
+export type OverlaySource = { type: 'text'; text: string; style: string } | { type: 'art'; id: string } | { type: 'emoji'; char: string } | { type: 'photo'; blob: Blob } | { type: 'card'; card: CardSpec }
 
 export interface Overlay {
   id: number
@@ -214,6 +215,7 @@ export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasIma
     const anim = await artFrames(a)
     if (anim) return { img: anim.frame(0), ratio: anim.ratio, frame: anim.frame }
   }
+  if (src.type === 'card') return cardImage(src.card)
   if (src.type === 'text') {
     await textReady(src.text, src.style)
     const c = textCanvas(src.text, src.style)
@@ -235,7 +237,7 @@ export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasIma
 /** A label for the timeline. */
 export function overlayLabel(o: Pick<Overlay, 'src'>) {
   const s = o.src
-  return s.type === 'text' ? s.text : s.type === 'emoji' ? s.char : s.type === 'art' ? findArt(s.id).label : 'Photo'
+  return s.type === 'text' ? s.text : s.type === 'emoji' ? s.char : s.type === 'art' ? findArt(s.id).label : s.type === 'card' ? `Card: ${s.card.reveal?.title || s.card.text || 'B-roll'}` : 'Photo'
 }
 
 /** Rows for the timeline: overlays that overlap in time go on separate
