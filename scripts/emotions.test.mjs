@@ -41,3 +41,26 @@ test('beats: from lines and gasps, spaced out', () => {
   const more = pickBeats(lines, mouth, { start: 0, end: 10, gap: 0.5 })
   assert.ok(more.some((b) => b.emotion === 'lol' && b.host === 'fox'))
 })
+
+test("Claude's picks replace the word lists, and can name the listener", () => {
+  const lines = [
+    { text: '你知道吗我昨天中奖了', start: 0.2, end: 1.6 },
+    { text: '哈哈哈哈笑死我了', start: 5.0, end: 6.4 },
+  ]
+  const picks = new Map([[0, { emotion: 'shocked', host: 'husky', say: '啥？！' }]])
+  const beats = pickBeats(lines, mouth, { start: 0, end: 10, picks })
+  // line 0 picked for the husky (the listener); line 1 not picked, though its words would match
+  assert.deepEqual(beats.filter((b) => b.line).map((b) => [b.emotion, b.host, b.say]), [['shocked', 'husky', '啥？！']])
+})
+
+test('the beats endpoint checks what it gets before calling Claude', async () => {
+  const { POST } = await import('../api/beats.ts')
+  delete process.env.ANTHROPIC_API_KEY
+  const call = (body, origin) => POST(new Request('https://glow.test/api/beats', { method: 'POST', headers: origin ? { origin } : {}, body: JSON.stringify(body) }))
+  assert.equal((await call({ lines: [] })).status, 400)
+  assert.equal((await call({ lines: [{ text: 'x', start: 'a', end: 1 }] })).status, 400)
+  assert.equal((await call({ lines: [{ text: 'x', start: 0, end: 1 }] }, 'https://evil.test')).status, 403)
+  const res = await call({ lines: [{ text: 'x', start: 0, end: 1 }] }, 'https://glow.test')
+  assert.equal(res.status, 503)
+  assert.match((await res.json()).error, /ANTHROPIC_API_KEY/)
+})

@@ -35,3 +35,7 @@ npm install
 npm run dev
 npm run build
 ```
+
+The show's auto edit can let Claude pick the moments (`api/beats.ts`, a Vercel
+function). It needs `ANTHROPIC_API_KEY` in the Vercel project's environment
+variables; without it the app says so and uses its on-device picks.

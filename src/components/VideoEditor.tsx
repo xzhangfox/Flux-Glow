@@ -32,7 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { emotion, pickBeats, type EmotionId } from '../lib/show/emotions'
+import { askClaude, emotion, pickBeats, type EmotionId, type MouthAt, type Pick } from '../lib/show/emotions'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
@@ -1268,6 +1268,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   }
   // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
   const [autoBusy, setAutoBusy] = useState<string | null>(null)
+  // who picks the moments: the on-device word lists, or Claude reading the captions
+  const [autoBrain, setAutoBrain] = useState<'rules' | 'claude'>(() => (localStorage.getItem('glow_auto_brain') === 'claude' ? 'claude' : 'rules'))
+  const chooseBrain = (b: 'rules' | 'claude') => {
+    setAutoBrain(b)
+    localStorage.setItem('glow_auto_brain', b)
+  }
   const autoBlocked = (): string | null => {
     if (!isDesktop) return 'Auto edit runs on a computer (it listens to the whole clip).'
     if (!fixedCam) return 'Turn on Fixed camera first (the show is shot from a fixed camera).'
@@ -1297,7 +1303,17 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     }
     setAutoBusy('Finding the moments…')
     const ids = { husky: wornBy('husky')!, fox: wornBy('fox')! }
-    const beats = pickBeats(lines, (h, t) => an.mouthAt(ids[h], t), { start: trim.start, end })
+    const mouth: MouthAt = (h, t) => an.mouthAt(ids[h], t)
+    let picks: Map<number, Pick> | undefined
+    if (autoBrain === 'claude' && lines.length) {
+      setAutoBusy('Claude is reading the captions…')
+      try {
+        picks = await askClaude(lines, mouth)
+      } catch (e) {
+        showToast(`${(e as Error).message} — used the on-device picks instead`)
+      }
+    }
+    const beats = pickBeats(lines, mouth, { start: trim.start, end, picks })
     const ov: Overlay[] = []
     const snd: SoundClip[] = []
     const sc: SceneClip[] = []
@@ -1861,7 +1877,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               <ShowPanel
                 onHost={(id) => void addOverlay({ type: 'art', id })}
                 onEmotion={(id, host) => void addBeat(id, host)}
-                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) }}
+                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto), brain: autoBrain }}
+                onBrain={chooseBrain}
                 onAuto={() => void runAutoEdit()}
                 onClearAuto={clearAuto}
                 onBubble={(text, who, tail) => void addBubble(text, who, tail)}

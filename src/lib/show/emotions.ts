@@ -115,6 +115,29 @@ export interface PickOptions {
   end: number
   /** at least this long between two beats (s) */
   gap?: number
+  /** the lines' beats chosen elsewhere (Claude, by line index), in place
+   *  of the word lists; gasps are still found from the mouths */
+  picks?: Map<number, Pick>
+}
+
+/** A line's beat as Claude chose it (api/beats.ts). */
+export interface Pick {
+  emotion: EmotionId
+  host: Host
+  say: string
+}
+
+/** Asks Claude (api/beats.ts) which lines get a beat. Throws with a
+ *  message to show when it can't. */
+export async function askClaude(lines: Said[], mouth: MouthAt): Promise<Map<number, Pick>> {
+  const res = await fetch('/api/beats', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ lines: lines.map((l) => ({ ...l, who: speakerOf(l, mouth) })) }),
+  })
+  const data = (await res.json().catch(() => ({}))) as { picks?: ({ line: number } & Pick)[]; error?: string }
+  if (!res.ok || !data.picks) throw new Error(data.error ?? `Claude couldn't be reached (${res.status})`)
+  return new Map(data.picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion)).map((p) => [p.line, { emotion: p.emotion, host: p.host, say: p.say }]))
 }
 
 /** Where the hosts get a beat: lines whose words call for an emotion (on
@@ -123,15 +146,17 @@ export interface PickOptions {
 export function pickBeats(lines: Said[], mouth: MouthAt, o: PickOptions): Beat[] {
   const gap = o.gap ?? 3
   const cands: (Beat & { score: number })[] = []
-  for (const line of lines) {
-    const hit = emotionOf(line.text)
-    if (!hit) continue
-    const host = speakerOf(line, mouth) ?? 'fox'
+  lines.forEach((line, i) => {
+    const pick = o.picks?.get(i)
+    const hit = o.picks ? pick && { id: pick.emotion, word: '' } : emotionOf(line.text)
+    if (!hit) return
+    const host = pick?.host ?? speakerOf(line, mouth) ?? 'fox'
     const e = emotion(hit.id)
-    // (on the word: about where in the line it's said)
-    const at = Math.min(line.end - 0.2, line.start + (line.end - line.start) * Math.min(0.8, line.text.toLowerCase().indexOf(hit.word) / Math.max(1, line.text.length)) + 0.2)
-    cands.push({ emotion: hit.id, host, at: Math.max(line.start, at), say: bubbleWords(line.text, e), line, score: 2 })
-  }
+    // (on the word: about where in the line it's said; mid-line for Claude's)
+    const frac = hit.word ? Math.min(0.8, line.text.toLowerCase().indexOf(hit.word) / Math.max(1, line.text.length)) : 0.5
+    const at = Math.min(line.end - 0.2, line.start + (line.end - line.start) * frac + 0.2)
+    cands.push({ emotion: hit.id, host, at: Math.max(line.start, at), say: pick?.say || bubbleWords(line.text, e), line, score: 2 })
+  })
   // gasps: a mouth open much wider than it's been just before, outside the lines said
   const spoken = (t: number) => lines.some((l) => t >= l.start - 0.3 && t <= l.end + 0.3)
   for (const host of ['husky', 'fox'] as Host[]) {
