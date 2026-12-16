@@ -1,4 +1,4 @@
-import { CJK_HEAVY, fontReady } from './textFonts'
+import { CJK_HEAVY, PIXEL, fontReady } from './textFonts'
 import { ANIM_EMOJI, EMOJI_3D } from './stickerPacks'
 import { REACTIONS, hostCanvas } from './show/avatars'
 import type { AnimationConfigWithData } from 'lottie-web'
@@ -339,11 +339,11 @@ const SANS = `Manrope, "Arial Black", Arial, ${CJK_HEAVY}`
 const SMILEY = `"Smiley Sans", ${CJK_HEAVY}`
 const SERIF = '"Noto Serif SC", "Songti SC", serif'
 const FONT: Record<string, string> = {
-  'say-husky-l': `400 %SIZE% ${SMILEY}`,
-  'say-husky-r': `400 %SIZE% ${SMILEY}`,
-  'say-fox-l': `400 %SIZE% ${SMILEY}`,
-  'say-fox-r': `400 %SIZE% ${SMILEY}`,
-  'say-bar': `400 %SIZE% ${SMILEY}`,
+  'say-husky-l': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  'say-husky-r': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  'say-fox-l': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  'say-fox-r': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  'say-bar': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
   horror: `400 %SIZE% Creepster, "Ma Shan Zheng", cursive`,
   shock: `400 %SIZE% Bangers, "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
   trailer: `900 %SIZE% ${SERIF}`,
@@ -756,43 +756,50 @@ function textRandom(text: string, salt = 0) {
   return () => ((seed = (seed * 1103 + 12345) & 0xffff) / 0xffff)
 }
 
-/** The show's talk bubble: the host's colour, a tail down to the left or
- *  right (towards whoever is talking), and a hard offset shadow. */
+/** The show's talk bubble, as pixel art: the host's colour, stepped corners,
+ *  a stepped tail down to the left or right (towards whoever is talking), and
+ *  a hard offset shadow. One block is 10 px, the size of one pixel of the
+ *  pixel font at 120 px. */
 function sayBubble(ctx: CanvasRenderingContext2D, cx: number, cy: number, tw: number, bh: number, style: string) {
+  const u = 10
+  const snap = (v: number) => Math.round(v / u) * u
   const fox = style.includes('fox')
   const right = style.endsWith('-r')
   const bar = style === 'say-bar'
-  const w = tw + (bar ? 160 : 110)
-  const h = bh + (bar ? 30 : 50)
-  const x0 = cx - w / 2
-  const y0 = cy - h / 2 - 20
-  const tx = right ? x0 + w * 0.74 : x0 + w * 0.26
-  const path = new Path2D()
-  path.roundRect(x0, y0, w, h, Math.min(46, h / 2))
-  const tail = new Path2D()
-  if (!bar) {
-    tail.moveTo(tx - 30, y0 + h - 6)
-    tail.lineTo(tx + (right ? 46 : -46), y0 + h + 62)
-    tail.lineTo(tx + 34, y0 + h - 6)
-    tail.closePath()
-  }
-  for (const [dx, dy, col] of [[10, 12, '#241a3d'], [0, 0, bar || fox ? '#ffc79a' : '#d6cdff']] as const) {
-    ctx.save()
-    ctx.translate(dx, dy)
+  const w = snap(tw + (bar ? 160 : 110))
+  const h = snap(bh + (bar ? 30 : 50))
+  const x0 = snap(cx - w / 2)
+  const y0 = snap(cy - h / 2 - 20)
+  const tx = snap(right ? x0 + w * 0.74 : x0 + w * 0.26)
+  const dir = right ? 1 : -1
+  // rectangles: the body as a stepped rounded box, the tail as a staircase
+  const rects: [number, number, number, number][] = [
+    [x0 + 3 * u, y0, w - 6 * u, h],
+    [x0 + u, y0 + u, w - 2 * u, h - 2 * u],
+    [x0, y0 + 3 * u, w, h - 6 * u],
+  ]
+  if (!bar)
+    for (let i = 0; i < 5; i++) {
+      const a = tx + dir * (2 + i) * u * 1.4
+      const b = tx - dir * (4 - 2 * i) * u
+      rects.push([Math.min(a, b), y0 + h + i * u - u, Math.abs(a - b), u])
+    }
+  const paint = (col: string, grow: number, dx: number, dy: number) => {
     ctx.fillStyle = col
-    ctx.strokeStyle = '#241a3d'
-    ctx.lineWidth = 10
-    ctx.lineJoin = 'round'
-    ctx.stroke(tail)
-    ctx.stroke(path)
-    ctx.fill(path)
-    ctx.fill(tail)
-    ctx.restore()
+    for (const [x, y, rw, rh] of rects) if (rw > 0) ctx.fillRect(snap(x - grow + dx), y - grow + dy, snap(rw + 2 * grow), rh + 2 * grow)
   }
-  if (bar) {
+  paint('#241a3d', u, u, u) // shadow
+  paint('#241a3d', u, 0, 0) // outline
+  paint(bar || fox ? '#ffc79a' : '#d6cdff', 0, 0, 0)
+  if (!bar) {
+    // Y2K shine: a white glint in the top-left corner
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(x0 + 2 * u, y0 + 2 * u, 3 * u, u)
+    ctx.fillRect(x0 + 2 * u, y0 + 3 * u, u, u)
+  } else {
     // (a title bar: no tail, an ink stripe at its left end)
     ctx.fillStyle = '#241a3d'
-    ctx.fillRect(x0 + 28, y0 + 20, 14, h - 40)
+    ctx.fillRect(x0 + 3 * u, y0 + 2 * u, u, h - 4 * u)
   }
 }
 

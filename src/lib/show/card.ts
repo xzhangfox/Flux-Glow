@@ -4,7 +4,7 @@
 // be put on, and a "reveal" (for the New Year chart) starts on a question
 // mark and turns into the cover, rank, song and artist.
 
-import { fontReady } from '../textFonts'
+import { PIXEL, fontReady } from '../textFonts'
 import { DISCO } from './avatars'
 
 export type Badge = 'none' | 'xmas' | 'newyear'
@@ -22,8 +22,9 @@ export const CARD_H = 1080
 /** How long a new card is on, seconds (a reveal: long enough to see both). */
 export const cardLen = (c: CardSpec) => (c.reveal ? c.reveal.at + 2.2 : 2.5)
 
-const SANS = '"Smiley Sans", "Noto Sans SC", "PingFang SC", sans-serif'
-const BIG = 'Anton, "Smiley Sans", sans-serif'
+// pixel font, at multiples of its 12 px grid so the pixels stay square
+const SANS = `${PIXEL}, "Smiley Sans", "Noto Sans SC", "PingFang SC", sans-serif`
+const BIG = SANS
 const IMG = { x: 110, y: 120, w: 1060, h: 840 }
 const TXT = { x: 1260, w: 560 }
 
@@ -138,7 +139,7 @@ function record(ctx: CanvasRenderingContext2D, cx: number, cy: number, R: number
   ctx.fill()
   if (question) {
     ctx.fillStyle = DISCO.ink
-    ctx.font = `400 ${Math.round(R * 0.5)}px ${BIG}`
+    ctx.font = `400 ${Math.round(R * 0.5 / 12) * 12}px ${BIG}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText('?', cx, cy + R * 0.02)
@@ -157,13 +158,13 @@ function words(ctx: CanvasRenderingContext2D, spec: CardSpec, question: boolean)
   if (spec.reveal) {
     const rv = spec.reveal
     ctx.fillStyle = DISCO.peach
-    ctx.font = `400 230px ${BIG}`
+    ctx.font = `400 240px ${BIG}`
     ctx.fillText(question ? '#?' : `#${rv.rank.replace(/^#/, '') || '?'}`, x, 400)
     ctx.font = `400 84px ${SANS}`
     ctx.fillStyle = DISCO.cream
     const title = wrap(ctx, question ? '? ? ?' : rv.title || ' ', TXT.w, 2)
     title.forEach((l, i) => ctx.fillText(l, x, 540 + i * 100))
-    ctx.font = `400 54px ${SANS}`
+    ctx.font = `400 60px ${SANS}`
     ctx.fillStyle = DISCO.husky
     if (!question && rv.artist) ctx.fillText(wrap(ctx, rv.artist, TXT.w, 1)[0], x, 560 + title.length * 100)
     if (spec.text) {
@@ -173,7 +174,7 @@ function words(ctx: CanvasRenderingContext2D, spec: CardSpec, question: boolean)
     }
     return
   }
-  ctx.font = `400 88px ${SANS}`
+  ctx.font = `400 84px ${SANS}`
   const lines = spec.text ? wrap(ctx, spec.text, TXT.w, 5) : []
   const lh = 112
   const top = CARD_H / 2 - (lines.length * lh) / 2 + 80
@@ -198,7 +199,7 @@ function badge(ctx: CanvasRenderingContext2D, b: Badge) {
   ctx.fillRect(-300, 140, 600, 8)
   ctx.fillRect(-300, 228, 600, 8)
   ctx.fillStyle = fg
-  ctx.font = `400 ${b === 'xmas' ? 50 : 40}px ${BIG}`
+  ctx.font = `400 ${b === 'xmas' ? 48 : 36}px ${BIG}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(label, 0, 191)

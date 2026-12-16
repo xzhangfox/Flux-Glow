@@ -28,7 +28,7 @@ export interface Pose {
   /** how far the upper lids are down, 0 (as drawn) .. 1 (shut) */
   lid: number
   mouth: 'smile' | 'flat' | 'open' | 'o' | 'grin' | 'wobble' | 'smirk' | 'cry'
-  /** blank = dotted (speechless), happy = ^ ^ (laughing), shut = > < (sobbing) */
+  /** blank = dotted (speechless), happy = ^ ^ (laughing), shut = arched shut (sobbing) */
   eyes?: 'open' | 'blank' | 'happy' | 'shut'
   /** iris size, 1 as drawn; small = shocked, scared */
   pupil?: number
@@ -117,9 +117,9 @@ function eye(ctx: CanvasRenderingContext2D, host: Host, pose: Pose, side: 1 | -1
       ctx.moveTo(cx - 64, cy + 24)
       ctx.quadraticCurveTo(cx, cy - 70, cx + 64, cy + 24)
     } else {
-      ctx.moveTo(cx - 56, cy - 44)
-      ctx.lineTo(cx + 50, cy)
-      ctx.lineTo(cx - 56, cy + 44)
+      // squeezed shut and crying: a flatter arch, sloping down to the outside
+      ctx.moveTo(cx - 66, cy + 34)
+      ctx.quadraticCurveTo(cx - 10, cy - 30, cx + 60, cy + 6)
     }
     ctx.stroke()
     return
@@ -285,7 +285,7 @@ export function drawHost(ctx: CanvasRenderingContext2D, host: Host, pose: Pose =
   ctx.fill()
   mouth(ctx, host, pose)
   if (pose.tears) both(ctx, () => tears(ctx, host, pose.tears!))
-  if (pose.joy) both(ctx, () => sweatDrop(ctx, 252, fox ? 586 : 560, 0.45 * pose.joy!))
+  if (pose.joy) both(ctx, () => joyTears(ctx, host, pose.joy!))
   if (pose.gloom) gloom(ctx, pose.gloom)
   if (pose.sweat) sweatDrop(ctx, 690, 430 + 60 * pose.sweat, 1)
   if (pose.sparkle) {
@@ -313,18 +313,43 @@ function blush(ctx: CanvasRenderingContext2D, y: number, a: number) {
   ctx.restore()
 }
 
-/** Streams running down from the eye, `a` = how far (0..1). */
+/** 😭: wide streams pouring straight down from under the shut eye. */
 function tears(ctx: CanvasRenderingContext2D, host: Host, a: number) {
-  const [x, y] = host === 'fox' ? [350, 650] : [356, 640]
+  const [x, y] = host === 'fox' ? [356, 644] : [366, 618]
   const p = new Path2D()
   p.moveTo(x, y)
-  p.bezierCurveTo(x - 40, y + 120 * a, x - 90, y + 200 * a, x - 64, y + 230 * a)
+  p.bezierCurveTo(x - 6, y + 80, x - 24, y + 160, x - 20, y + 300)
+  stream(ctx, p, a, 64)
+}
+
+/** 😂: tears jetting out of the outer eye corner and arcing down. */
+function joyTears(ctx: CanvasRenderingContext2D, host: Host, a: number) {
+  const [x, y] = host === 'fox' ? [292, 598] : [300, 570]
+  const p = new Path2D()
+  p.moveTo(x, y)
+  p.bezierCurveTo(x - 90, y - 70, x - 170, y - 20, x - 180, y + 120)
+  stream(ctx, p, a, 46)
+  const s = 0.62 * a
+  if (s > 0.05) {
+    // the drop at the end of the jet
+    ctx.save()
+    ctx.translate(x - 180, y + 130)
+    ctx.scale(s, s)
+    const d = P('M0 -60 C 10 -30 40 -5 40 22 A 40 40 0 1 1 -40 22 C -40 -5 -10 -30 0 -60Z')
+    fillStroke(ctx, d, '#8fd8ff', DISCO.ink, 16)
+    ctx.restore()
+  }
+}
+
+/** A blue stream along `p`, drawn `a` (0..1) of the way, with an ink edge. */
+function stream(ctx: CanvasRenderingContext2D, p: Path2D, a: number, w: number) {
   ctx.save()
   ctx.lineCap = 'round'
-  fillStroke(ctx, p, null, DISCO.ink, 58)
-  fillStroke(ctx, p, null, '#8fd8ff', 34)
+  ctx.setLineDash([600 * a, 2000])
+  fillStroke(ctx, p, null, DISCO.ink, w + 24)
+  fillStroke(ctx, p, null, '#8fd8ff', w)
+  ctx.setLineDash([])
   ctx.restore()
-  sweatDrop(ctx, x - 64, y + 230 * a + 30, 0.5 * a)
 }
 
 /** Manga gloom: lines hanging down the forehead. */
@@ -436,7 +461,7 @@ const SHARED: Record<string, { label: string; len: number; pose: (t: number, hos
     len: 1.2,
     pose: (t) => {
       const b = Math.abs(Math.sin(t * 13)) * (1 - ease(t, 1.2))
-      return { lookX: 0, lookY: 0, lid: 0, eyes: 'happy', mouth: 'grin', joy: ease(t - 0.2, 0.3), dy: -36 * b, tilt: 0.05 * Math.sin(t * 13) }
+      return { lookX: 0, lookY: 0, lid: 0, eyes: 'happy', mouth: 'grin', joy: ease(t - 0.15, 0.5), dy: -36 * b, tilt: 0.05 * Math.sin(t * 13) }
     },
   },
   extra: {
@@ -486,7 +511,52 @@ function shared(host: Host): Record<string, Reaction> {
   )
 }
 
-/** A reaction drawn at `t` on a square canvas `px` across (transparent). */
+/** Pixels across the head's 1000 box: the pixel-art resolution. */
+const GRID = 80
+
+// Every colour the heads use; each pixel snaps to the nearest one.
+const PALETTE = [
+  DISCO.ink, DISCO.husky, DISCO.huskyDark, DISCO.fox, DISCO.foxDark, DISCO.cream, DISCO.snow, DISCO.blue, DISCO.amber,
+  '#e7defd', '#ffffff', '#8fd8ff', '#c2405e', '#8e2346', '#ff8fab', '#ff6f9c', '#d63f73',
+].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)))
+
+let low: HTMLCanvasElement | null = null
+
+/** Snaps a small drawing to the palette with hard (on/off) edges, then rims it with one white pixel. */
+function pixelate(c: CanvasRenderingContext2D) {
+  const img = c.getImageData(0, 0, GRID, GRID)
+  const d = img.data
+  const solid = new Uint8Array(GRID * GRID)
+  for (let i = 0; i < GRID * GRID; i++) {
+    const o = i * 4
+    if (d[o + 3] < 120) {
+      d[o + 3] = 0
+      continue
+    }
+    solid[i] = 1
+    let best = PALETTE[0]
+    let bd = Infinity
+    for (const p of PALETTE) {
+      const e = (p[0] - d[o]) ** 2 + (p[1] - d[o + 1]) ** 2 + (p[2] - d[o + 2]) ** 2
+      if (e < bd) [bd, best] = [e, p]
+    }
+    d[o] = best[0]
+    d[o + 1] = best[1]
+    d[o + 2] = best[2]
+    d[o + 3] = 255
+  }
+  // Y2K sticker rim: transparent pixels touching the head turn white
+  for (let y = 0; y < GRID; y++)
+    for (let x = 0; x < GRID; x++) {
+      const i = y * GRID + x
+      if (solid[i]) continue
+      const near = (x > 0 && solid[i - 1]) || (x < GRID - 1 && solid[i + 1]) || (y > 0 && solid[i - GRID]) || (y < GRID - 1 && solid[i + GRID])
+      if (near) d.set([255, 255, 255, 255], i * 4)
+    }
+  c.putImageData(img, 0, 0)
+}
+
+/** A reaction drawn at `t` on a square canvas `px` across (transparent), as pixel art. */
 export function hostCanvas(id: string, t = 0, px = 512, into?: HTMLCanvasElement): HTMLCanvasElement {
   const r = REACTIONS[id] ?? REACTIONS.husky
   const c = into ?? document.createElement('canvas')
@@ -494,15 +564,24 @@ export function hostCanvas(id: string, t = 0, px = 512, into?: HTMLCanvasElement
     c.width = px
     c.height = px
   }
+  if (!low) {
+    low = document.createElement('canvas')
+    low.width = low.height = GRID
+  }
+  const l = low.getContext('2d', { willReadFrequently: true })!
+  l.clearRect(0, 0, GRID, GRID)
+  l.save()
+  // (the head fills 860 of the 1000 box: a margin all round)
+  l.scale(GRID / 1000, GRID / 1000)
+  l.translate(500, 520)
+  l.scale(1.05, 1.05)
+  l.translate(-500, -520)
+  drawHost(l, r.host, r.pose(t))
+  l.restore()
+  pixelate(l)
   const ctx = c.getContext('2d')!
   ctx.clearRect(0, 0, px, px)
-  ctx.save()
-  // (the head fills 860 of the 1000 box: a margin all round)
-  ctx.scale(px / 1000, px / 1000)
-  ctx.translate(500, 520)
-  ctx.scale(1.05, 1.05)
-  ctx.translate(-500, -520)
-  drawHost(ctx, r.host, r.pose(t))
-  ctx.restore()
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(low, 0, 0, px, px)
   return c
 }
