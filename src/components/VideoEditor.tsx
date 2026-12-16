@@ -32,7 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { askClaude, emotion, pickBeats, type EmotionId, type MouthAt, type Pick } from '../lib/show/emotions'
+import { askGemini, emotion, pickBeats, type EmotionId, type MouthAt, type Pick } from '../lib/show/emotions'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
@@ -1268,9 +1268,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   }
   // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
   const [autoBusy, setAutoBusy] = useState<string | null>(null)
-  // who picks the moments: the on-device word lists, or Claude reading the captions
-  const [autoBrain, setAutoBrain] = useState<'rules' | 'claude'>(() => (localStorage.getItem('glow_auto_brain') === 'claude' ? 'claude' : 'rules'))
-  const chooseBrain = (b: 'rules' | 'claude') => {
+  // who picks the moments: the on-device word lists, or Gemini reading the captions
+  const [autoBrain, setAutoBrain] = useState<'rules' | 'gemini'>(() => (localStorage.getItem('glow_auto_brain') === 'gemini' ? 'gemini' : 'rules'))
+  const chooseBrain = (b: 'rules' | 'gemini') => {
     setAutoBrain(b)
     localStorage.setItem('glow_auto_brain', b)
   }
@@ -1305,10 +1305,10 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const ids = { husky: wornBy('husky')!, fox: wornBy('fox')! }
     const mouth: MouthAt = (h, t) => an.mouthAt(ids[h], t)
     let picks: Map<number, Pick> | undefined
-    if (autoBrain === 'claude' && lines.length) {
-      setAutoBusy('Claude is reading the captions…')
+    if (autoBrain === 'gemini' && lines.length) {
+      setAutoBusy('Gemini is reading the captions…')
       try {
-        picks = await askClaude(lines, mouth)
+        picks = await askGemini(lines, mouth)
       } catch (e) {
         showToast(`${(e as Error).message} — used the on-device picks instead`)
       }

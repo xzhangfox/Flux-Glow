@@ -1,12 +1,12 @@
-import Anthropic from '@anthropic-ai/sdk'
+import { GoogleGenAI, ThinkingLevel } from '@google/genai'
 
-// The show's auto edit, "Claude" mode: Claude reads the captions (with who
+// The show's auto edit, "Gemini" mode: Gemini reads the captions (with who
 // said each line) and picks the lines that get a host reaction, which host
 // reacts, the emotion and the bubble's words. The app then places them like
 // its own on-device picks (src/lib/show/emotions.ts pickBeats).
 //
 // ponytail: no sign-in on Glow, so anyone who scripts this endpoint spends
-// the key's credit; the caps below bound one call (~a cent). Upgrade path:
+// the key's credit; the caps below bound one call (well under a cent). Upgrade path:
 // the Flux sign-in + token balance Finance's api/gemini.ts uses.
 
 // (same ids as EMOTIONS in src/lib/show/emotions.ts)
@@ -24,6 +24,7 @@ const EMOTIONS = {
 type EmotionId = keyof typeof EMOTIONS
 const IDS = Object.keys(EMOTIONS) as EmotionId[]
 
+const MODEL = 'gemini-3-flash-preview'
 const MAX_LINES = 400
 const MAX_CHARS = 30000
 
@@ -96,31 +97,35 @@ export async function POST(req: Request): Promise<Response> {
     const origin = req.headers.get('origin')
     if (origin && new URL(origin).host !== new URL(req.url).host) throw new HttpError(403, 'Not allowed from this site.')
     const lines = readLines(await req.json().catch(() => null))
-    if (!process.env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Claude isn’t set up on the server yet (ANTHROPIC_API_KEY).')
+    const apiKey = process.env.GEMINI_API_KEY
+    if (!apiKey) throw new HttpError(503, 'Gemini isn’t set up on the server yet (GEMINI_API_KEY).')
 
     const transcript = lines.map((l, i) => `${i} [${l.start.toFixed(1)}–${l.end.toFixed(1)}s] ${l.who ?? '?'}: ${l.text}`).join('\n')
-    const client = new Anthropic()
-    const res = await client.beta.messages.create({
-      model: 'claude-opus-5-5',
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
-      system: SYSTEM,
-      messages: [{ role: 'user', content: transcript }],
+    const res = await new GoogleGenAI({ apiKey }).models.generateContent({
+      model: MODEL,
+      contents: transcript,
+      config: {
+        systemInstruction: SYSTEM,
+        responseMimeType: 'application/json',
+        responseJsonSchema: SCHEMA,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
     })
-    if (res.stop_reason === 'refusal') throw new HttpError(422, 'Claude declined these captions.')
-    const text = res.content.find((b) => b.type === 'text')
-    const parsed = JSON.parse(text && text.type === 'text' ? text.text : '{}') as { picks?: { line: number; emotion: string; host: string; say: string }[] }
+    let parsed: { picks?: { line: number; emotion: string; host: string; say: string }[] }
+    try {
+      parsed = JSON.parse(res.text ?? '')
+    } catch {
+      throw new HttpError(502, 'Gemini’s answer couldn’t be read.')
+    }
     // (checked again: the app only trusts what it can place)
     const picks = (parsed.picks ?? [])
       .filter((p) => Number.isInteger(p.line) && p.line >= 0 && p.line < lines.length && IDS.includes(p.emotion as EmotionId) && (p.host === 'husky' || p.host === 'fox'))
       .map((p) => ({ line: p.line, emotion: p.emotion, host: p.host, say: String(p.say ?? '').trim().slice(0, 16) }))
     return Response.json({ picks })
   } catch (err) {
-    const status = err instanceof HttpError ? err.status : err instanceof Anthropic.APIError ? 502 : 500
+    const status = err instanceof HttpError ? err.status : 502
     if (status >= 500) console.error('[glow] beats', err)
-    const message = err instanceof HttpError ? err.message : err instanceof Anthropic.RateLimitError ? 'Claude is busy, try again in a minute.' : 'Claude couldn’t read the captions.'
+    const message = err instanceof HttpError ? err.message : 'Gemini couldn’t read the captions.'
     return Response.json({ error: message }, { status })
   }
 }

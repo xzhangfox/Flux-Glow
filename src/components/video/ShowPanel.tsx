@@ -19,9 +19,9 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onClearAut
   /** a whole emotion beat (sticker, bubble, sounds, effect) for a host at the playhead */
   onEmotion: (id: EmotionId, host: 'husky' | 'fox') => void
   /** the auto edit: why it can't run (or null), what it's doing (or null), whether it's made anything */
-  auto: { blocked: string | null; busy: string | null; made: boolean; brain: 'rules' | 'claude' }
+  auto: { blocked: string | null; busy: string | null; made: boolean; brain: 'rules' | 'gemini' }
   onAuto: () => void
-  onBrain: (b: 'rules' | 'claude') => void
+  onBrain: (b: 'rules' | 'gemini') => void
   onClearAuto: () => void
   onBubble: (text: string, who: BubbleWho, tail: 'l' | 'r') => void
   onCard: (card: CardSpec, editId?: number) => void
@@ -62,16 +62,16 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onClearAut
                 </button>
               )}
               <div className="ml-auto flex gap-1 flex-shrink-0" role="radiogroup" aria-label="Who picks the moments">
-                {(['rules', 'claude'] as const).map((b) => (
+                {(['rules', 'gemini'] as const).map((b) => (
                   <button key={b} role="radio" aria-checked={auto.brain === b} disabled={!!auto.busy} onClick={() => onBrain(b)} className={seg(auto.brain === b)}>
-                    {b === 'rules' ? 'On device' : 'Claude'}
+                    {b === 'rules' ? 'On device' : 'Gemini'}
                   </button>
                 ))}
               </div>
             </div>
             <p className="text-[11px] text-white/60 mt-1.5 leading-snug">
-              {auto.busy ?? auto.blocked ?? (auto.brain === 'claude'
-                ? 'Captions, then Claude reads them and picks the moments, who reacts and what the bubble says. All on the tracks to change.'
+              {auto.busy ?? auto.blocked ?? (auto.brain === 'gemini'
+                ? 'Captions, then Gemini reads them and picks the moments, who reacts and what the bubble says. All on the tracks to change.'
                 : 'Captions, then a reaction, bubble, sound and effect wherever the hosts laugh, gasp, roll their eyes… All on the tracks to change.')}
             </p>
           </div>

@@ -14,7 +14,7 @@
     "postinstall": "node scripts/copy-mediapipe-wasm.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.22.0",
+    "@google/genai": "^1.52.0",
     "@huggingface/transformers": "^4.3.2",
     "@mediapipe/tasks-vision": "^1.0.1",
     "lottie-web": "^5.13.0",
