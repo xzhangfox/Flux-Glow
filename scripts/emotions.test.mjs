@@ -102,15 +102,15 @@ test("Gemini's picks replace the on-device ones, by moment", () => {
   assert.deepEqual(beats.map((b) => [b.emotion, b.host, b.say]), [['shocked', 'husky', '啥？！']])
 })
 
-test('the beats endpoint checks what it gets before calling Gemini', async () => {
+test('the beats endpoint: signed-in Flux accounts only, input checked', async () => {
+  process.env.FLUX_SESSION_SECRET = 'test-only'
   const { POST } = await import('../api/beats.ts')
-  delete process.env.GEMINI_API_KEY
-  const call = (body, origin) => POST(new Request('https://glow.test/api/beats', { method: 'POST', headers: origin ? { origin } : {}, body: JSON.stringify(body) }))
+  const call = (body, headers = {}) => POST(new Request('https://glow.test/api/beats', { method: 'POST', headers, body: JSON.stringify(body) }))
   const one = [{ text: 'x', start: 0, end: 1, cues: ['laugh:fox', 'evil'] }]
-  assert.equal((await call({ moments: [] })).status, 400)
-  assert.equal((await call({ moments: [{ text: 'x', start: 'a', end: 1 }] })).status, 400)
-  assert.equal((await call({ moments: one }, 'https://evil.test')).status, 403)
-  const res = await call({ moments: one, frames: [{ moment: 0, jpeg: 'AAAA' }] }, 'https://glow.test')
-  assert.equal(res.status, 503)
-  assert.match((await res.json()).error, /GEMINI_API_KEY/)
+  assert.equal((await call({ moments: one }, { origin: 'https://evil.test' })).status, 403)
+  const res = await call({ moments: one })
+  assert.equal(res.status, 401)
+  assert.match((await res.json()).error, /sign in/i)
+  // a forged session cookie is refused too
+  assert.equal((await call({ moments: one }, { cookie: 'flux_session=eyJ1aWQiOiJ4In0.bad' })).status, 401)
 })

@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "test:blink": "node --experimental-strip-types --test scripts/blink.test.mjs",
     "test:worn": "node --experimental-strip-types --test scripts/worn.test.mjs",
-    "test:emotions": "node --experimental-strip-types --test scripts/emotions.test.mjs",
+    "test:emotions": "node --experimental-strip-types --import ./scripts/ts-resolve.mjs --test scripts/emotions.test.mjs",
     "preview": "vite preview",
     "postinstall": "node scripts/copy-mediapipe-wasm.js"
   },

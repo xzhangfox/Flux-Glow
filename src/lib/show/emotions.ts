@@ -8,6 +8,7 @@
 import type { SceneKind } from '../video/scene'
 import type { FaceNow } from '../video/analyze'
 import type { Host } from './avatars'
+import { setTokens } from '../account.ts'
 import { laughs, shouts, type Sound, type Span } from './cues.ts'
 
 export type EmotionId = 'eyeroll' | 'speechless' | 'shy' | 'shocked' | 'scared' | 'shrink' | 'lol' | 'extra' | 'sob'
@@ -298,9 +299,10 @@ export async function askGemini(moments: Moment[], frames: { moment: number; jpe
   }
   if (!picks) {
     const res = await fetch('/api/beats', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
-    const data = (await res.json().catch(() => ({}))) as { picks?: ({ moment: number } & Pick)[]; error?: string }
+    const data = (await res.json().catch(() => ({}))) as { picks?: ({ moment: number } & Pick)[]; tokens?: number; error?: string }
     if (!res.ok || !data.picks) throw new Error(data.error ?? `Gemini couldn't be reached (${res.status})`)
     picks = data.picks
+    if (typeof data.tokens === 'number') setTokens(data.tokens)
     try {
       localStorage.setItem(key, JSON.stringify(picks))
     } catch {

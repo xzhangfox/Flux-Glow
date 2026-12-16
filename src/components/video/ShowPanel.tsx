@@ -19,7 +19,7 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPause
   /** a whole emotion beat (sticker, bubble, sounds, effect) for a host at the playhead */
   onEmotion: (id: EmotionId, host: 'husky' | 'fox') => void
   /** the auto edit: why it can't run (or null), what it's doing (or null), whether it's made anything */
-  auto: { blocked: string | null; busy: string | null; made: boolean; brain: 'rules' | 'gemini'; cutPauses: boolean }
+  auto: { blocked: string | null; busy: string | null; made: boolean; brain: 'rules' | 'gemini'; cutPauses: boolean; signedIn: boolean }
   onAuto: () => void
   onBrain: (b: 'rules' | 'gemini') => void
   onCutPauses: (on: boolean) => void
@@ -75,7 +75,9 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPause
               Cut the pauses nobody talks in
             </label>
             <p className="text-[11px] text-white/60 mt-1.5 leading-snug">
-              {auto.busy ?? auto.blocked ?? (auto.brain === 'gemini'
+              {auto.busy ?? auto.blocked ?? (auto.brain === 'gemini' && !auto.signedIn
+                ? 'Gemini needs your Flux account (1 Flux Token a clip): Auto edit asks you to sign in. On device is free.'
+                : auto.brain === 'gemini'
                 ? 'Captions, laughs and faces found here; Gemini then reads the talk, looks at the key moments and picks where the hosts react and what the bubbles say. All on the tracks to change.'
                 : 'Captions, then a reaction, bubble, sound and effect wherever the hosts laugh, gasp, say something that calls for one… All on the tracks to change.')}
             </p>

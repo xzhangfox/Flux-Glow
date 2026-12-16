@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject, type SVGProps } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject, type SVGProps } from 'react'
 import { DEFAULT_PARAMS, faceFocus, processFaces, type EditParams, type FaceEdit, type NumericParam } from '../lib/pipeline'
 import { analyzeVideo, preloadVideoModels, type PersonInfo, type VideoAnalysis } from '../lib/video/analyze'
 import { canExportVideo, exportVideo, fpsChoices, planExport, probeSource, sizeChoices, type BitrateTier, type ExportResult, type SourceInfo } from '../lib/video/export'
@@ -87,6 +87,8 @@ import {
   IconMic,
 } from './icons'
 import { moodSample } from './MoodChips'
+import AccountSheet from './AccountSheet'
+import { currentUser, subscribeAccount } from '../lib/account'
 
 // The video editor: every person found in the clip gets their own Beauty,
 // Shape, Look and Effect — or one setting for everyone — over a frame-wide
@@ -1271,6 +1273,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   }
   // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
   const [autoBusy, setAutoBusy] = useState<string | null>(null)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const signedInUser = useSyncExternalStore(subscribeAccount, currentUser)
   // who picks the moments: the on-device word lists, or Gemini reading the captions
   const [autoBrain, setAutoBrain] = useState<'rules' | 'gemini'>(() => (localStorage.getItem('glow_auto_brain') === 'gemini' ? 'gemini' : 'rules'))
   const chooseBrain = (b: 'rules' | 'gemini') => {
@@ -1306,6 +1310,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const why = autoBlocked()
     const an = analysisRef.current
     if (why || !an) return showToast(why ?? 'Still analysing the clip')
+    if (autoBrain === 'gemini' && !currentUser()) return setAccountOpen(true)
     videoRef.current?.pause()
     setAutoBusy('Listening and writing captions…')
     clearAuto()
@@ -1809,6 +1814,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         </div>
       )}
 
+      {accountOpen && <AccountSheet why="The Gemini auto edit costs a little to run (1 Flux Token a clip), so it needs an account." onClose={() => setAccountOpen(false)} />}
       {toast && (
         <div key={toast.key} className="fg-toast absolute left-1/2 z-30 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 backdrop-blur-md text-xs font-medium text-white" style={{ top: '42%' }}>
           <IconCheck className="w-3.5 h-3.5 text-primary" />
@@ -1901,7 +1907,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               <ShowPanel
                 onHost={(id) => void addOverlay({ type: 'art', id })}
                 onEmotion={(id, host) => void addBeat(id, host)}
-                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0, brain: autoBrain, cutPauses: autoCutPauses }}
+                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0, brain: autoBrain, cutPauses: autoCutPauses, signedIn: !!signedInUser }}
                 onBrain={chooseBrain}
                 onCutPauses={chooseCutPauses}
                 onAuto={() => void runAutoEdit()}
