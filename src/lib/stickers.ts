@@ -802,9 +802,22 @@ function sayBubble(ctx: CanvasRenderingContext2D, cx: number, cy: number, tw: nu
     ctx.fillStyle = col
     for (const [x, y, rw, rh] of rects) if (rw > 0) ctx.fillRect(snap(x - grow + dx), y - grow + dy, snap(rw + 2 * grow), rh + 2 * grow)
   }
-  paint('#241a3d', 2 * u, u, u) // shadow
-  paint('#241a3d', 2 * u, 0, 0) // outline, two blocks thick
-  paint(bar || fox ? '#ffc79a' : '#d6cdff', 0, 0, 0)
+  // a thick block: an ink edge round the whole volume, a darker side going
+  // three blocks down-right, a thinner ink line round the face, then the face
+  // with a light top-left and dark bottom-right bevel
+  const [face, light, dark] = bar || fox ? ['#ffc79a', '#ffe6d1', '#e08a52'] : ['#d6cdff', '#f1edff', '#9d8de8']
+  for (let k = 3; k >= 0; k--) paint('#241a3d', 2 * u, k * u, k * u)
+  for (let k = 3; k >= 1; k--) paint('#4b3b80', 0, k * u, k * u)
+  paint('#241a3d', u, 0, 0)
+  paint(face, 0, 0, 0)
+  ctx.fillStyle = light
+  ctx.fillRect(x0 + 3 * u, y0, w - 6 * u, u)
+  ctx.fillRect(x0, y0 + 3 * u, u, h - 6 * u)
+  ctx.fillStyle = dark
+  ctx.fillRect(x0 + 3 * u, y0 + h - u, w - 6 * u, u)
+  ctx.fillRect(x0 + w - u, y0 + 3 * u, u, h - 6 * u)
+  ctx.fillStyle = face // (the tail runs on from the face: no bevel line across it)
+  for (const [x, y, rw, rh] of rects.slice(3)) if (rw > 0) ctx.fillRect(snap(x), y, snap(rw), rh)
   if (!bar) {
     // Y2K shine: a white glint in the top-left corner
     ctx.fillStyle = '#ffffff'

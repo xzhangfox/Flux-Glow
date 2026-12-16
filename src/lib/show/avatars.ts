@@ -289,11 +289,11 @@ export function drawHost(ctx: CanvasRenderingContext2D, host: Host, pose: Pose =
   const fox = host === 'fox'
   const main = fox ? DISCO.fox : DISCO.husky
   const pale = fox ? DISCO.cream : DISCO.snow
+  ctx.save()
   ctx.translate(500 + (pose.dx ?? 0), 560 + (pose.dy ?? 0))
   ctx.rotate(pose.tilt ?? 0)
   ctx.scale(pose.scale ?? 1, pose.scale ?? 1)
   ctx.translate(-500, -560)
-  if (pose.shock) both(ctx, () => shockLines(ctx, pose.shock!))
   // outline first, wide, so every part sits inside a clean ink edge
   both(ctx, () => fillStroke(ctx, P(fox ? FOX_HALF : HUSKY_HALF), DISCO.ink, DISCO.ink, 34))
   both(ctx, () => {
@@ -325,6 +325,9 @@ export function drawHost(ctx: CanvasRenderingContext2D, host: Host, pose: Pose =
     star(ctx, 800, 250, 70 * pose.sparkle)
     star(ctx, 870, 380, 36 * pose.sparkle)
   }
+  ctx.restore()
+  // (the marks stay put while the head jolts under them)
+  if (pose.shock) bangs(ctx, pose.shock)
   ctx.restore()
 }
 
@@ -429,19 +432,26 @@ function gloom(ctx: CanvasRenderingContext2D, a: number) {
   ctx.restore()
 }
 
-/** Pop lines out by the ears (the left side; mirrored). */
-function shockLines(ctx: CanvasRenderingContext2D, a: number) {
-  ctx.save()
-  ctx.strokeStyle = DISCO.ink
-  ctx.lineWidth = 18
-  ctx.lineCap = 'round'
-  for (const [x1, y1, x2, y2] of [[150, 300, 90, 240], [130, 390, 50, 380], [150, 480, 80, 520]]) {
+/** Three big red exclamation marks fanned out over the top-right ear. */
+function bangs(ctx: CanvasRenderingContext2D, a: number) {
+  for (const [i, [x, y, r, k]] of [[690, 250, -0.05, 1.35], [815, 285, 0.28, 1.2], [905, 375, 0.6, 1.05]].entries()) {
+    const pop = Math.min(1, Math.max(0, a * 3 - i * 0.6))
+    if (pop <= 0) continue
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(r)
+    ctx.scale(k * pop, k * pop)
+    const bar = P('M-36 -120 L36 -120 L22 10 L-22 10Z')
+    fillStroke(ctx, bar, '#ff2d55', DISCO.ink, 16)
     ctx.beginPath()
-    ctx.moveTo(x1, y1)
-    ctx.lineTo(x1 + (x2 - x1) * a, y1 + (y2 - y1) * a)
+    ctx.arc(0, 52, 26, 0, Math.PI * 2)
+    ctx.fillStyle = '#ff2d55'
+    ctx.fill()
+    ctx.lineWidth = 16
+    ctx.strokeStyle = DISCO.ink
     ctx.stroke()
+    ctx.restore()
   }
-  ctx.restore()
 }
 
 function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
@@ -478,6 +488,21 @@ type Reaction = { host: Host; label: string; len: number; pose: (t: number) => P
 
 /** Expressions both hosts have (the husky gets its worried brow where it fits). */
 const SHARED: Record<string, { label: string; len: number; pose: (t: number, host: Host) => Pose }> = {
+  eyeroll: {
+    label: 'Eye roll',
+    len: 1,
+    pose: (t) => {
+      // eyes swing up and round, the lids drop half, then it holds
+      const e = ease(t, 0.8)
+      const a = -Math.PI / 2 - (1 - e) * Math.PI * 0.9
+      return { lookX: Math.cos(a) * 0.9 * e + (1 - e) * 0.35, lookY: Math.sin(a) * 0.95, lid: 0.45 * e, mouth: 'flat', brow: 'flat' }
+    },
+  },
+  speechless: {
+    label: 'Speechless',
+    len: 1,
+    pose: (t) => ({ lookX: 0, lookY: 0, lid: 0.15, mouth: 'flat', eyes: 'blank', brow: 'flat', sweat: Math.min(1, t / 0.9) }),
+  },
   shy: {
     label: 'Shy',
     len: 1,
@@ -490,8 +515,10 @@ const SHARED: Record<string, { label: string; len: number; pose: (t: number, hos
     label: 'Shocked',
     len: 0.8,
     pose: (t) => {
-      const j = Math.sin(Math.PI * Math.min(1, t / 0.35))
-      return { lookX: 0, lookY: 0, lid: 0, pupil: 0.42, mouth: 'o', brow: 'up', shock: ease(t, 0.3), scale: 1 + 0.1 * j, dy: -50 * j }
+      // a big jolt up and back, shaking as it lands
+      const j = Math.sin(Math.PI * Math.min(1, t / 0.3))
+      const shake = 18 * Math.sin(t * 90) * Math.max(0, 1 - t / 0.7)
+      return { lookX: 0, lookY: 0, lid: 0, pupil: 0.42, mouth: 'o', brow: 'up', shock: ease(t, 0.35), scale: 1 + 0.15 * j, dy: -30 * j, dx: shake, tilt: 0.08 * Math.sin(t * 70) * Math.max(0, 1 - t / 0.6) }
     },
   },
   scared: {
@@ -511,10 +538,11 @@ const SHARED: Record<string, { label: string; len: number; pose: (t: number, hos
   },
   shrink: {
     label: 'Shrink',
-    len: 0.8,
+    len: 1,
     pose: (t) => {
-      const e = ease(t, 0.6)
-      return { lookX: 0.6 * e, lookY: 0.3 * e, lid: 0.3 * e, mouth: 'wobble', brow: 'up', sweat: 0.6 * e, scale: 1 - 0.42 * e, dy: 240 * e }
+      // shrinking away, trembling all the way down
+      const e = ease(t, 0.8)
+      return { lookX: 0.6 * e, lookY: 0.3 * e, lid: 0.3 * e, mouth: 'wobble', brow: 'up', sweat: 0.6 * e, scale: 1 - 0.64 * e, dy: 330 * e, dx: 14 * Math.sin(t * 75) }
     },
   },
   lol: {
@@ -543,26 +571,8 @@ const SHARED: Record<string, { label: string; len: number; pose: (t: number, hos
 /** The reactions, each a pose over time (t, seconds; held at its end). Husky set first, then fox. */
 export const REACTIONS: Record<string, Reaction> = {
   husky: { host: 'husky', label: 'Husky', len: 0, pose: () => REST },
-  'husky-speechless': {
-    host: 'husky',
-    label: 'Speechless',
-    len: 1,
-    pose: (t) => ({ lookX: 0, lookY: 0, lid: 0.15, mouth: 'flat', eyes: 'blank', brow: 'flat', sweat: Math.min(1, t / 0.9) }),
-  },
   ...shared('husky'),
   fox: { host: 'fox', label: 'Fox', len: 0, pose: () => ({ ...REST, lookX: 0.35 }) },
-  'fox-eyeroll': {
-    host: 'fox',
-    label: 'Eye roll',
-    len: 1,
-    pose: (t) => {
-      // eyes swing up and round, the lids drop half, then it holds
-      const u = Math.min(1, t / 0.8)
-      const e = u * u * (3 - 2 * u)
-      const a = -Math.PI / 2 - (1 - e) * Math.PI * 0.9
-      return { lookX: Math.cos(a) * 0.9 * e + (1 - e) * 0.35, lookY: Math.sin(a) * 0.95, lid: 0.45 * e, mouth: 'flat' }
-    },
-  },
   ...shared('fox'),
 }
 
@@ -640,14 +650,14 @@ export function hostCanvas(id: string, t = 0, px = 512, into?: HTMLCanvasElement
   const l = low.getContext('2d', { willReadFrequently: true })!
   l.clearRect(0, 0, GRID, GRID)
   l.save()
-  // (the head fills 860 of the 1000 box: a margin all round)
   l.scale(GRID / 1000, GRID / 1000)
-  l.translate(500, 520)
-  l.scale(1.05, 1.05)
+  l.translate(475, 490) // (up and left a little: room for the thickness; the mirror line lands on a pixel edge)
+  l.scale(0.98, 0.98)
   l.translate(-500, -520)
   drawHost(l, r.host, r.pose(t))
   l.restore()
   pixelate(l)
+  thicken(low, 1)
   // the glitch re-rolls a few times a second while the reaction moves, then holds
   let seed = Math.floor(Math.min(t, r.len) * 6) + 1
   for (const ch of id) seed = (seed * 31 + ch.charCodeAt(0)) & 0xffff
@@ -740,5 +750,31 @@ export function cyberGlitch(c: HTMLCanvasElement, cell: number, seed: number, am
   ctx.globalCompositeOperation = 'destination-over'
   ctx.drawImage(cyan, -cell, 0)
   ctx.drawImage(magenta, cell, 0)
+  ctx.restore()
+}
+
+/** Gives a flat pixel-art sticker some thickness: its silhouette stacked a few
+ *  pixels down and right behind it, a dark side and an ink edge. */
+export function thicken(c: HTMLCanvasElement, cell: number, depth = 3) {
+  const ctx = c.getContext('2d')!
+  const tint = (col: string) => {
+    const t = document.createElement('canvas')
+    t.width = c.width
+    t.height = c.height
+    const g = t.getContext('2d')!
+    g.drawImage(c, 0, 0)
+    g.globalCompositeOperation = 'source-in'
+    g.fillStyle = col
+    g.fillRect(0, 0, t.width, t.height)
+    return t
+  }
+  const side = tint('#4b3b80')
+  const edge = tint(DISCO.ink)
+  ctx.save()
+  ctx.globalCompositeOperation = 'destination-over'
+  for (let k = 1; k < depth; k++) ctx.drawImage(side, k * cell, k * cell)
+  ctx.drawImage(edge, depth * cell, depth * cell)
+  ctx.drawImage(edge, (depth - 1) * cell, depth * cell)
+  ctx.drawImage(edge, depth * cell, (depth - 1) * cell)
   ctx.restore()
 }
