@@ -103,8 +103,21 @@ const HUSKY_NOSE = 'M436 664 Q 500 640 564 664 Q 556 706 500 738 Q 444 706 436 6
 
 /** One eye (the left one; the right is mirrored, so `side` flips the look). */
 function eye(ctx: CanvasRenderingContext2D, host: Host, pose: Pose, side: 1 | -1) {
+  // drawn a little bigger than traced, around the eye's middle: cuter
+  const [cx, cy] = host === 'fox' ? [356, 620] : [366, 590]
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.scale(EYE_SCALE, EYE_SCALE)
+  ctx.translate(-cx, -cy)
+  eyeAt(ctx, host, pose, side)
+  ctx.restore()
+}
+
+const EYE_SCALE = 1.18
+
+function eyeAt(ctx: CanvasRenderingContext2D, host: Host, pose: Pose, side: 1 | -1) {
   const shape = P(host === 'fox' ? FOX_EYE : HUSKY_EYE)
-  let [cx, cy, rx, ry] = host === 'fox' ? [362, 620, 36, 56] : [372, 590, 46, 68]
+  let [cx, cy, rx, ry] = host === 'fox' ? [362, 620, 44, 62] : [372, 590, 54, 74]
   const col = host === 'fox' ? DISCO.amber : DISCO.blue
   if (pose.eyes === 'happy' || pose.eyes === 'shut') {
     // closed: ^ for laughing, > for squeezed shut (mirrored into < on the right)
@@ -155,7 +168,11 @@ function eye(ctx: CanvasRenderingContext2D, host: Host, pose: Pose, side: 1 | -1
     ctx.fill()
     ctx.fillStyle = '#ffffff'
     ctx.beginPath()
-    ctx.arc(lx - rx * 0.35, ly - ry * 0.45, 11, 0, Math.PI * 2)
+    ctx.arc(lx - rx * 0.35, ly - ry * 0.42, 16, 0, Math.PI * 2)
+    ctx.fill()
+    // a second, small sparkle low on the other side
+    ctx.beginPath()
+    ctx.arc(lx + rx * 0.4, ly + ry * 0.38, 8, 0, Math.PI * 2)
     ctx.fill()
   }
   // the upper lid, coming down in the face's colour
