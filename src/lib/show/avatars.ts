@@ -27,11 +27,25 @@ export interface Pose {
   lookY: number
   /** how far the upper lids are down, 0 (as drawn) .. 1 (shut) */
   lid: number
-  mouth: 'smile' | 'flat' | 'open'
-  /** blank, dotted eyes (speechless) */
-  blank?: boolean
+  mouth: 'smile' | 'flat' | 'open' | 'o' | 'grin' | 'wobble' | 'smirk' | 'cry'
+  /** blank = dotted (speechless), happy = ^ ^ (laughing), shut = > < (sobbing) */
+  eyes?: 'open' | 'blank' | 'happy' | 'shut'
+  /** iris size, 1 as drawn; small = shocked, scared */
+  pupil?: number
   sweat?: number
   brow?: 'angry' | 'flat' | 'up'
+  /** 0..1 amounts of the extras */
+  blush?: number
+  tears?: number
+  joy?: number
+  gloom?: number
+  shock?: number
+  sparkle?: number
+  /** the whole head: scale, tilt (radians), shift (in the 1000 box) */
+  scale?: number
+  tilt?: number
+  dx?: number
+  dy?: number
 }
 
 export const REST: Pose = { lookX: 0, lookY: 0, lid: 0, mouth: 'smile' }
@@ -90,14 +104,32 @@ const HUSKY_NOSE = 'M436 664 Q 500 640 564 664 Q 556 706 500 738 Q 444 706 436 6
 /** One eye (the left one; the right is mirrored, so `side` flips the look). */
 function eye(ctx: CanvasRenderingContext2D, host: Host, pose: Pose, side: 1 | -1) {
   const shape = P(host === 'fox' ? FOX_EYE : HUSKY_EYE)
-  const [cx, cy, rx, ry] = host === 'fox' ? [362, 620, 36, 56] : [372, 590, 46, 68]
+  let [cx, cy, rx, ry] = host === 'fox' ? [362, 620, 36, 56] : [372, 590, 46, 68]
   const col = host === 'fox' ? DISCO.amber : DISCO.blue
+  if (pose.eyes === 'happy' || pose.eyes === 'shut') {
+    // closed: ^ for laughing, > for squeezed shut (mirrored into < on the right)
+    ctx.strokeStyle = DISCO.ink
+    ctx.lineWidth = 22
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    if (pose.eyes === 'happy') {
+      ctx.moveTo(cx - 64, cy + 24)
+      ctx.quadraticCurveTo(cx, cy - 70, cx + 64, cy + 24)
+    } else {
+      ctx.moveTo(cx - 56, cy - 44)
+      ctx.lineTo(cx + 50, cy)
+      ctx.lineTo(cx - 56, cy + 44)
+    }
+    ctx.stroke()
+    return
+  }
   ctx.save()
   fillStroke(ctx, shape, '#ffffff', null)
   ctx.clip(shape)
   const lx = cx + pose.lookX * side * 34
   const ly = cy + pose.lookY * 46
-  if (pose.blank) {
+  if (pose.eyes === 'blank') {
     ctx.fillStyle = DISCO.ink
     ctx.beginPath()
     ctx.arc(cx, cy + 10, 11, 0, Math.PI * 2)
@@ -105,8 +137,11 @@ function eye(ctx: CanvasRenderingContext2D, host: Host, pose: Pose, side: 1 | -1
   } else {
     ctx.fillStyle = col
     ctx.beginPath()
-    ctx.ellipse(lx, ly, rx, ry, 0, 0, Math.PI * 2)
+    const k = pose.pupil ?? 1
+    ctx.ellipse(lx, ly, rx * k, ry * k, 0, 0, Math.PI * 2)
     ctx.fill()
+    rx *= k
+    ry *= k
     ctx.fillStyle = DISCO.ink
     ctx.beginPath()
     ctx.ellipse(lx + 4, ly + 2, rx * 0.4, ry * 0.62, 0, 0, Math.PI * 2)
@@ -155,15 +190,51 @@ function mouth(ctx: CanvasRenderingContext2D, host: Host, pose: Pose) {
   ctx.lineJoin = 'round'
   ctx.lineWidth = 14
   const y = host === 'fox' ? 770 : 738
+  const m = pose.mouth
+  if (m === 'grin' || m === 'cry') {
+    // wide open: laughing (a D) or wailing (an arch), with a tongue
+    const p = new Path2D()
+    if (m === 'grin') {
+      p.moveTo(404, y + 14)
+      p.quadraticCurveTo(500, y + 40, 596, y + 14)
+      p.quadraticCurveTo(590, y + 190, 500, y + 196)
+      p.quadraticCurveTo(410, y + 190, 404, y + 14)
+    } else {
+      p.moveTo(418, y + 126)
+      p.quadraticCurveTo(420, y + 16, 500, y + 16)
+      p.quadraticCurveTo(580, y + 16, 582, y + 126)
+      p.quadraticCurveTo(500, y + 104, 418, y + 126)
+    }
+    ctx.save()
+    fillStroke(ctx, p, '#8e2346', null)
+    ctx.clip(p)
+    ctx.fillStyle = '#ff8fab'
+    ctx.beginPath()
+    ctx.ellipse(500, m === 'grin' ? y + 186 : y + 130, 74, 52, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+    fillStroke(ctx, p, null, DISCO.ink, 14)
+    return
+  }
   ctx.beginPath()
   ctx.moveTo(500, y)
   ctx.lineTo(500, y + 26)
   ctx.stroke()
   ctx.beginPath()
-  if (pose.mouth === 'flat') {
+  if (m === 'o') {
+    ctx.ellipse(500, y + 76, 36, 46, 0, 0, Math.PI * 2)
+    ctx.fillStyle = '#8e2346'
+    ctx.fill()
+  } else if (m === 'wobble') {
+    ctx.moveTo(430, y + 52)
+    for (let i = 0; i < 4; i++) ctx.quadraticCurveTo(445 + i * 35, y + (i % 2 ? 66 : 30), 465 + i * 35, y + 48)
+  } else if (m === 'smirk') {
+    ctx.moveTo(446, y + 40)
+    ctx.quadraticCurveTo(514, y + 64, 576, y + 16)
+  } else if (m === 'flat') {
     ctx.moveTo(440, y + 44)
     ctx.lineTo(560, y + 44)
-  } else if (pose.mouth === 'open') {
+  } else if (m === 'open') {
     ctx.moveTo(420, y + 30)
     ctx.quadraticCurveTo(500, y + 120, 580, y + 30)
     ctx.closePath()
@@ -185,6 +256,11 @@ export function drawHost(ctx: CanvasRenderingContext2D, host: Host, pose: Pose =
   const fox = host === 'fox'
   const main = fox ? DISCO.fox : DISCO.husky
   const pale = fox ? DISCO.cream : DISCO.snow
+  ctx.translate(500 + (pose.dx ?? 0), 560 + (pose.dy ?? 0))
+  ctx.rotate(pose.tilt ?? 0)
+  ctx.scale(pose.scale ?? 1, pose.scale ?? 1)
+  ctx.translate(-500, -560)
+  if (pose.shock) both(ctx, () => shockLines(ctx, pose.shock!))
   // outline first, wide, so every part sits inside a clean ink edge
   both(ctx, () => fillStroke(ctx, P(fox ? FOX_HALF : HUSKY_HALF), DISCO.ink, DISCO.ink, 34))
   both(ctx, () => {
@@ -200,6 +276,7 @@ export function drawHost(ctx: CanvasRenderingContext2D, host: Host, pose: Pose =
     else ctx.ellipse(410, 392, 38, 22, 0, 0, Math.PI * 2)
     ctx.fill()
   })
+  if (pose.blush) both(ctx, () => blush(ctx, fox ? 712 : 690, pose.blush!))
   both(ctx, (side) => eye(ctx, host, pose, side))
   fillStroke(ctx, P(fox ? FOX_NOSE : HUSKY_NOSE), DISCO.ink, DISCO.ink, 6)
   ctx.fillStyle = 'rgba(255,255,255,0.55)'
@@ -207,8 +284,90 @@ export function drawHost(ctx: CanvasRenderingContext2D, host: Host, pose: Pose =
   ctx.ellipse(482, fox ? 712 : 664, 18, 8, -0.2, 0, Math.PI * 2)
   ctx.fill()
   mouth(ctx, host, pose)
+  if (pose.tears) both(ctx, () => tears(ctx, host, pose.tears!))
+  if (pose.joy) both(ctx, () => sweatDrop(ctx, 252, fox ? 586 : 560, 0.45 * pose.joy!))
+  if (pose.gloom) gloom(ctx, pose.gloom)
   if (pose.sweat) sweatDrop(ctx, 690, 430 + 60 * pose.sweat, 1)
+  if (pose.sparkle) {
+    star(ctx, 800, 250, 70 * pose.sparkle)
+    star(ctx, 870, 380, 36 * pose.sparkle)
+  }
   ctx.restore()
+}
+
+function blush(ctx: CanvasRenderingContext2D, y: number, a: number) {
+  ctx.save()
+  ctx.globalAlpha = a
+  ctx.fillStyle = '#ff6f9c'
+  ctx.beginPath()
+  ctx.ellipse(316, y, 62, 32, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#d63f73'
+  ctx.lineWidth = 9
+  for (const x of [290, 316, 342]) {
+    ctx.beginPath()
+    ctx.moveTo(x + 8, y - 14)
+    ctx.lineTo(x - 8, y + 14)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** Streams running down from the eye, `a` = how far (0..1). */
+function tears(ctx: CanvasRenderingContext2D, host: Host, a: number) {
+  const [x, y] = host === 'fox' ? [350, 650] : [356, 640]
+  const p = new Path2D()
+  p.moveTo(x, y)
+  p.bezierCurveTo(x - 40, y + 120 * a, x - 90, y + 200 * a, x - 64, y + 230 * a)
+  ctx.save()
+  ctx.lineCap = 'round'
+  fillStroke(ctx, p, null, DISCO.ink, 58)
+  fillStroke(ctx, p, null, '#8fd8ff', 34)
+  ctx.restore()
+  sweatDrop(ctx, x - 64, y + 230 * a + 30, 0.5 * a)
+}
+
+/** Manga gloom: lines hanging down the forehead. */
+function gloom(ctx: CanvasRenderingContext2D, a: number) {
+  ctx.save()
+  ctx.globalAlpha = 0.6
+  ctx.strokeStyle = DISCO.ink
+  ctx.lineWidth = 12
+  ctx.lineCap = 'round'
+  for (const [i, x] of [400, 450, 500, 550, 600].entries()) {
+    ctx.beginPath()
+    ctx.moveTo(x, 300)
+    ctx.lineTo(x, 300 + (90 + (i % 2) * 50) * a)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** Pop lines out by the ears (the left side; mirrored). */
+function shockLines(ctx: CanvasRenderingContext2D, a: number) {
+  ctx.save()
+  ctx.strokeStyle = DISCO.ink
+  ctx.lineWidth = 18
+  ctx.lineCap = 'round'
+  for (const [x1, y1, x2, y2] of [[150, 300, 90, 240], [130, 390, 50, 380], [150, 480, 80, 520]]) {
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x1 + (x2 - x1) * a, y1 + (y2 - y1) * a)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  const p = new Path2D()
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4 - Math.PI / 2
+    const d = i % 2 ? r * 0.3 : r
+    if (i) p.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d)
+    else p.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d)
+  }
+  p.closePath()
+  fillStroke(ctx, p, DISCO.amber, DISCO.ink, 8)
 }
 
 function sweatDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
@@ -224,9 +383,87 @@ function sweatDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s: numbe
   ctx.restore()
 }
 
-/** The reactions, each a pose over time (t, seconds; held at its end). */
-export const REACTIONS: Record<string, { host: Host; label: string; len: number; pose: (t: number) => Pose }> = {
+const ease = (t: number, d: number) => {
+  const u = Math.min(1, Math.max(0, t / d))
+  return u * u * (3 - 2 * u)
+}
+
+type Reaction = { host: Host; label: string; len: number; pose: (t: number) => Pose }
+
+/** Expressions both hosts have (the husky gets its worried brow where it fits). */
+const SHARED: Record<string, { label: string; len: number; pose: (t: number, host: Host) => Pose }> = {
+  shy: {
+    label: 'Shy',
+    len: 1,
+    pose: (t) => {
+      const e = ease(t, 0.6)
+      return { lookX: 0.55 * e, lookY: 0.6 * e, lid: 0.35 * e, mouth: 'wobble', brow: 'up', blush: e, tilt: 0.1 * e }
+    },
+  },
+  shocked: {
+    label: 'Shocked',
+    len: 0.8,
+    pose: (t) => {
+      const j = Math.sin(Math.PI * Math.min(1, t / 0.35))
+      return { lookX: 0, lookY: 0, lid: 0, pupil: 0.42, mouth: 'o', brow: 'up', shock: ease(t, 0.3), scale: 1 + 0.1 * j, dy: -50 * j }
+    },
+  },
+  scared: {
+    label: 'Scared',
+    len: 1.2,
+    pose: (t) => ({
+      lookX: 0.3,
+      lookY: 0.1,
+      lid: 0,
+      pupil: 0.5,
+      mouth: 'wobble',
+      brow: 'up',
+      gloom: ease(t, 0.6),
+      sweat: ease(t, 1),
+      dx: 10 * Math.sin(t * 70) * (1 - t / 1.2),
+    }),
+  },
+  shrink: {
+    label: 'Shrink',
+    len: 0.8,
+    pose: (t) => {
+      const e = ease(t, 0.6)
+      return { lookX: 0.6 * e, lookY: 0.3 * e, lid: 0.3 * e, mouth: 'wobble', brow: 'up', sweat: 0.6 * e, scale: 1 - 0.42 * e, dy: 240 * e }
+    },
+  },
+  lol: {
+    label: 'LOL',
+    len: 1.2,
+    pose: (t) => {
+      const b = Math.abs(Math.sin(t * 13)) * (1 - ease(t, 1.2))
+      return { lookX: 0, lookY: 0, lid: 0, eyes: 'happy', mouth: 'grin', joy: ease(t - 0.2, 0.3), dy: -36 * b, tilt: 0.05 * Math.sin(t * 13) }
+    },
+  },
+  extra: {
+    label: 'Extra',
+    len: 1,
+    pose: (t) => {
+      const e = ease(t, 0.6)
+      return { lookX: -0.6 * e, lookY: -0.5 * e, lid: 0.5 * e, mouth: 'smirk', brow: 'flat', blush: 0.45 * e, sparkle: ease(t - 0.3, 0.4), tilt: -0.14 * e }
+    },
+  },
+  sob: {
+    label: 'Sobbing',
+    len: 1.2,
+    pose: (t) => ({ lookX: 0, lookY: 0, lid: 0, eyes: 'shut', mouth: 'cry', brow: 'up', tears: ease(t, 0.9), dy: 10 * Math.sin(t * 22) * (1 - t / 1.2) }),
+  },
+}
+
+/** The reactions, each a pose over time (t, seconds; held at its end). Husky set first, then fox. */
+export const REACTIONS: Record<string, Reaction> = {
   husky: { host: 'husky', label: 'Husky', len: 0, pose: () => REST },
+  'husky-speechless': {
+    host: 'husky',
+    label: 'Speechless',
+    len: 1,
+    pose: (t) => ({ lookX: 0, lookY: 0, lid: 0.15, mouth: 'flat', eyes: 'blank', brow: 'flat', sweat: Math.min(1, t / 0.9) }),
+  },
+  ...shared('husky'),
   fox: { host: 'fox', label: 'Fox', len: 0, pose: () => ({ ...REST, lookX: 0.35 }) },
   'fox-eyeroll': {
     host: 'fox',
@@ -240,12 +477,13 @@ export const REACTIONS: Record<string, { host: Host; label: string; len: number;
       return { lookX: Math.cos(a) * 0.9 * e + (1 - e) * 0.35, lookY: Math.sin(a) * 0.95, lid: 0.45 * e, mouth: 'flat' }
     },
   },
-  'husky-speechless': {
-    host: 'husky',
-    label: 'Speechless',
-    len: 1,
-    pose: (t) => ({ lookX: 0, lookY: 0, lid: 0.15, mouth: 'flat', blank: true, brow: 'flat', sweat: Math.min(1, t / 0.9) }),
-  },
+  ...shared('fox'),
+}
+
+function shared(host: Host): Record<string, Reaction> {
+  return Object.fromEntries(
+    Object.entries(SHARED).map(([k, r]) => [`${host}-${k}`, { host, label: r.label, len: r.len, pose: (t: number) => r.pose(t, host) }]),
+  )
 }
 
 /** A reaction drawn at `t` on a square canvas `px` across (transparent). */

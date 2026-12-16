@@ -38,17 +38,23 @@ export function ShowPanel({ onHost, onBubble, onCard, editing, onDoneEditing }: 
 
       {tab === 'talk' && (
         <>
-          <p className={head}>Hosts</p>
-          <div className="flex gap-2 mb-3">
-            {hosts.map((a) => (
-              <button key={a.id} onClick={() => onHost(a.id)} aria-label={`Add ${a.label}`} className="flex flex-col items-center gap-1 active:scale-95 transition">
-                <span className="w-14 h-14 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center">
-                  <img src={artThumb(a)} alt="" className="w-12 h-12 object-contain" draggable={false} />
-                </span>
-                <span className="text-[10px] text-white/70 leading-none">{a.label}</span>
-              </button>
-            ))}
-          </div>
+          {(['husky', 'fox'] as const).map((h) => (
+            <div key={h}>
+              <p className={head}>{h === 'husky' ? 'Husky' : 'Fox'}</p>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {hosts
+                  .filter((a) => a.host?.startsWith(h))
+                  .map((a) => (
+                    <button key={a.id} onClick={() => onHost(a.id)} aria-label={`Add ${h} ${a.label}`} className="w-14 flex flex-col items-center gap-1 active:scale-95 transition">
+                      <span className="w-14 h-14 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center">
+                        <img src={artThumb(a)} alt="" className="w-12 h-12 object-contain" draggable={false} />
+                      </span>
+                      <span className="text-[10px] text-white/70 leading-none">{a.host === h ? 'Plain' : a.label}</span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          ))}
 
           <p className={head}>Talk bubble</p>
           <div className="flex gap-2 mb-2">
