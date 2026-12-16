@@ -1,6 +1,6 @@
 import { CJK_HEAVY, PIXEL, fontReady } from './textFonts'
 import { ANIM_EMOJI, EMOJI_3D } from './stickerPacks'
-import { REACTIONS, hostCanvas } from './show/avatars'
+import { REACTIONS, cyberGlitch, hostCanvas } from './show/avatars'
 import type { AnimationConfigWithData } from 'lottie-web'
 
 // Stickers for a captured/edited photo. Every sticker — preset art, emoji,
@@ -746,6 +746,7 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
     }
   })
   if (style === 'glitch') sliceGlitch(ctx, c.width, c.height, text)
+  if (style.startsWith('say-')) cyberGlitch(c, 10, Math.floor(textRandom(text + style, 5)() * 0xffff), { slices: 1, shift: 2, noise: 7, bits: 5 }) // (light: the words must stay readable)
   return trimCanvas(c, 6)
 }
 

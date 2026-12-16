@@ -117,9 +117,9 @@ function eye(ctx: CanvasRenderingContext2D, host: Host, pose: Pose, side: 1 | -1
       ctx.moveTo(cx - 64, cy + 24)
       ctx.quadraticCurveTo(cx, cy - 70, cx + 64, cy + 24)
     } else {
-      // squeezed shut and crying: a flatter arch, sloping down to the outside
-      ctx.moveTo(cx - 66, cy + 34)
-      ctx.quadraticCurveTo(cx - 10, cy - 30, cx + 60, cy + 6)
+      // squeezed shut and crying: an almost flat line, barely arched
+      ctx.moveTo(cx - 64, cy + 8)
+      ctx.quadraticCurveTo(cx, cy - 14, cx + 64, cy + 8)
     }
     ctx.stroke()
     return
@@ -315,7 +315,7 @@ function blush(ctx: CanvasRenderingContext2D, y: number, a: number) {
 
 /** 😭: wide streams pouring straight down from under the shut eye. */
 function tears(ctx: CanvasRenderingContext2D, host: Host, a: number) {
-  const [x, y] = host === 'fox' ? [356, 644] : [366, 618]
+  const [x, y] = host === 'fox' ? [356, 676] : [366, 646]
   const p = new Path2D()
   p.moveTo(x, y)
   p.bezierCurveTo(x - 6, y + 80, x - 24, y + 160, x - 20, y + 300)
@@ -579,9 +579,69 @@ export function hostCanvas(id: string, t = 0, px = 512, into?: HTMLCanvasElement
   drawHost(l, r.host, r.pose(t))
   l.restore()
   pixelate(l)
+  // the glitch re-rolls a few times a second while the reaction moves, then holds
+  let seed = Math.floor(Math.min(t, r.len) * 6) + 1
+  for (const ch of id) seed = (seed * 31 + ch.charCodeAt(0)) & 0xffff
+  cyberGlitch(low, 1, seed)
   const ctx = c.getContext('2d')!
   ctx.clearRect(0, 0, px, px)
   ctx.imageSmoothingEnabled = false
   ctx.drawImage(low, 0, 0, px, px)
   return c
+}
+
+/** A light cyberpunk glitch over a pixel-art canvas whose pixels are `cell`
+ *  px: a couple of rows slipped sideways, a sprinkle of cyan / magenta / white
+ *  noise pixels and a few broken-off bits, and a cyan / magenta colour split
+ *  along the edges. Same `seed`, same glitch. */
+export function cyberGlitch(c: HTMLCanvasElement, cell: number, seed: number, amount = { slices: 2, shift: 3, noise: 16, bits: 5 }) {
+  let s = seed & 0xffff || 1
+  const rnd = () => (s = (s * 1103 + 12345) & 0xffff) / 0xffff
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  const { width: w, height: h } = c
+  const snap = (v: number) => Math.floor(v / cell) * cell
+  for (let k = 0; k < amount.slices; k++) {
+    const y = snap(h * (0.25 + rnd() * 0.55))
+    const bh = cell * (1 + Math.floor(rnd() * 2))
+    const dx = cell * (rnd() < 0.5 ? -1 : 1) * (1 + Math.floor(rnd() * amount.shift))
+    const band = ctx.getImageData(0, y, w, bh)
+    ctx.clearRect(0, y, w, bh)
+    ctx.putImageData(band, dx, y)
+  }
+  const d = ctx.getImageData(0, 0, w, h).data
+  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && d[(Math.floor(y) * w + Math.floor(x)) * 4 + 3] > 0
+  const cols = ['#00f0ff', '#ff2bd6', '#ffffff']
+  let noise = 0
+  let bits = 0
+  for (let k = 0; k < 400 && (noise < amount.noise || bits < amount.bits); k++) {
+    const x = snap(rnd() * w)
+    const y = snap(rnd() * h)
+    const m = cell / 2
+    const inside = solid(x + m, y + m)
+    // bits only just off the edge: transparent here, solid a few pixels in
+    const edge = !inside && (solid(x + m - 3 * cell, y + m) || solid(x + m + 3 * cell, y + m))
+    if (inside ? noise >= amount.noise : !edge || bits >= amount.bits) continue
+    if (inside) noise++
+    else bits++
+    ctx.fillStyle = cols[Math.floor(rnd() * 3)]
+    ctx.fillRect(x, y, cell * (inside ? 1 : 1 + Math.floor(rnd() * 2)), cell)
+  }
+  const tint = (col: string) => {
+    const t = document.createElement('canvas')
+    t.width = w
+    t.height = h
+    const g = t.getContext('2d')!
+    g.drawImage(c, 0, 0)
+    g.globalCompositeOperation = 'source-in'
+    g.fillStyle = col
+    g.fillRect(0, 0, w, h)
+    return t
+  }
+  const cyan = tint('#00f0ff')
+  const magenta = tint('#ff2bd6')
+  ctx.save()
+  ctx.globalCompositeOperation = 'destination-over'
+  ctx.drawImage(cyan, -cell, 0)
+  ctx.drawImage(magenta, cell, 0)
+  ctx.restore()
 }
