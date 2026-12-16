@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { emotionOf, pickBeats, speakerOf, bubbleWords, emotion, findMoments, beatsFrom } from '../src/lib/show/emotions.ts'
+import { emotionOf, pickBeats, speakerOf, bubbleWords, emotion, findMoments, beatsFrom, hookOf } from '../src/lib/show/emotions.ts'
 import { soundOf, laughs, pauses } from '../src/lib/show/cues.ts'
+import { TimeMap } from '../src/lib/video/timemap.ts'
 
 // a steady little wobble, so the faces have a usual spread
 const jit = (t, k) => 0.01 * Math.sin(t * (7 + k) + k)
@@ -113,4 +114,28 @@ test('the beats endpoint: signed-in Flux accounts only, input checked', async ()
   assert.match((await res.json()).error, /sign in/i)
   // a forged session cookie is refused too
   assert.equal((await call({ moments: one }, { cookie: 'flux_session=eyJ1aWQiOiJ4In0.bad' })).status, 401)
+})
+
+test('the hook: the line that got the laugh, with the laugh', () => {
+  const lines = [
+    { text: '你知道吗我昨天中奖了', start: 0.2, end: 1.6 },
+    { text: '我买了一张彩票结果中了五块钱', start: 3.0, end: 4.4 },
+  ]
+  const moments = findMoments(lines, face, soundOf(clip(lines, [5, 6.2]), 0), { start: 0, end: 10 })
+  const h = hookOf(moments, beatsFrom(moments, null))
+  assert.ok(h[0] >= 2.5 && h[0] <= 3 && h[1] >= 6 && h[1] - h[0] <= 5, JSON.stringify(h))
+})
+
+test('a cold open plays first, then everything from the start', () => {
+  const map = new TimeMap({ start: 0, end: 10 }, [[6, 7]], [], [], [4, 6.5])
+  assert.equal(map.duration, 2.5 + 9)
+  assert.equal(map.src(1), 5) // in the cold open
+  assert.equal(map.src(2.5), 0) // then from the start
+  // source times map to their own place, not the cold open
+  assert.equal(map.out(5), 2.5 + 5)
+  assert.ok(map.spans(4, 5).every((x) => !x.seg.intro))
+  assert.equal(map.simple, false)
+  // too short to be one, or none: the plain map
+  assert.equal(new TimeMap({ start: 0, end: 10 }, [], [], [], [4, 4.5]).intro, null)
+  assert.equal(new TimeMap({ start: 0, end: 10 }, [], [], [], [2, 20]).intro.s1, 8) // (6 s at most)
 })

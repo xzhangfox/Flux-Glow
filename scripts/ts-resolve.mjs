@@ -1,5 +1,6 @@
-// Lets node run the server code as Vercel does: `./x.js` imports there name
-// `./x.ts` files. (node --import ./scripts/ts-resolve.mjs)
+// Lets node run the app's and server's TypeScript as the bundlers do:
+// `./x.js` (server) and `./x` (app) imports name `./x.ts` files.
+// (node --experimental-strip-types --import ./scripts/ts-resolve.mjs)
 import { registerHooks } from 'node:module'
 
 registerHooks({
@@ -7,8 +8,8 @@ registerHooks({
     try {
       return next(spec, ctx)
     } catch (e) {
-      if (spec.startsWith('.') && spec.endsWith('.js')) return next(spec.slice(0, -3) + '.ts', ctx)
-      throw e
+      if (!spec.startsWith('.')) throw e
+      return next(spec.endsWith('.js') ? spec.slice(0, -3) + '.ts' : spec + '.ts', ctx)
     }
   },
 })

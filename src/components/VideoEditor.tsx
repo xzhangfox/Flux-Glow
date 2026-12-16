@@ -32,7 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { askGemini, beatsFrom, emotion, findMoments, framed, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { askGemini, beatsFrom, emotion, findMoments, framed, hookOf, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
 import { grabFrames, pauses, soundOf, type Sound } from '../lib/show/cues'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
@@ -297,6 +297,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [musicBusy, setMusicBusy] = useState(false)
   const [speeds, setSpeeds] = useState<Speed[]>([])
   const [freezes, setFreezes] = useState<Freeze[]>([])
+  // the cold open: a part (source seconds) played first as a hook
+  const [intro, setIntro] = useState<Range | null>(null)
   // (the part picked: a speed, or a still)
   const [selTime, setSelTime] = useState<{ kind: 'speed' | 'freeze'; id: number } | null>(null)
   const audioRef = useRef<PreviewAudio | null>(null)
@@ -309,7 +311,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
-  const timeMap = useMemo(() => new TimeMap({ start: trim.start, end: trim.end ?? duration }, cuts, speeds, freezes), [trim, duration, cuts, speeds, freezes])
+  const timeMap = useMemo(() => new TimeMap({ start: trim.start, end: trim.end ?? duration }, cuts, speeds, freezes, intro), [trim, duration, cuts, speeds, freezes, intro])
   const [aspect, setAspect] = useState(9 / 16)
   const [showBefore, setShowBefore] = useState(false)
   const [tags, setTags] = useState<{ id: number; x0: number; y0: number; x1: number; y1: number }[]>([])
@@ -463,6 +465,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           setMusic(d.music ?? null)
           setSpeeds(d.speeds ?? [])
           setFreezes(d.freezes ?? [])
+          setIntro(d.intro ?? null)
           reserveTimeIds([...(d.speeds ?? []), ...(d.freezes ?? [])].map((x) => x.id))
           const ov = await loadOverlays(d.overlays)
           if (ac.signal.aborted) return
@@ -645,6 +648,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       let o: number
       if (cur && still(cur)) o = clock.o + (now - clock.at) / 1000
       else if (cur && v.currentTime >= cur.s1 - 1e-3) o = cur.o1
+      // (inside the part playing — the cold open's source plays again later, so not map.out)
+      else if (cur && v.currentTime >= cur.s0 - 0.05) o = cur.o0 + Math.max(0, v.currentTime - cur.s0) / cur.rate
       else o = map.out(v.currentTime)
       if (o >= map.duration - 0.01) {
         quiet.current.pause = 0
@@ -686,6 +691,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         setTime(v.currentTime)
       }
       raf = requestAnimationFrame(step)
+    }
+    // (played from the start: the cold open first)
+    const map0 = state.current.timeMap
+    if (map0.intro && v.currentTime <= map0.start + 0.05) {
+      cur = map0.segs[0]
+      v.currentTime = map0.intro.s0
     }
     raf = requestAnimationFrame(step)
     return () => {
@@ -869,7 +880,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const customised = (id: number) => !!per[id] && !sameParams(per[id], all)
 
   // ---- Undo, and the draft kept on this device ----
-  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes])
+  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro])
   const applyHist = useCallback((v: typeof histValue) => {
     dirty.current = true
     setAll(v.all)
@@ -885,6 +896,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setMusic(v.music)
     setSpeeds(v.speeds)
     setFreezes(v.freezes)
+    setIntro(v.intro)
     setSelTime(null)
     audioRef.current?.setVolume(v.volume)
     setSelOv((id) => (id !== null && v.overlays.some((o) => o.id === id) ? id : null))
@@ -928,7 +940,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [histValue, phase, source, fixedCam])
-  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes })
+  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro })
 
   // ---- Scrubbing and the cut ----
   const end = trim.end ?? duration
@@ -1294,8 +1306,17 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setAutoCutPauses(on)
     localStorage.setItem('glow_auto_pauses', on ? '1' : '0')
   }
+  // the cold open the auto edit chose (null: none, or the person's own)
+  const autoIntro = useRef(false)
+  const [autoHook, setAutoHook] = useState(() => localStorage.getItem('glow_auto_hook') !== '0')
+  const chooseHook = (on: boolean) => {
+    setAutoHook(on)
+    localStorage.setItem('glow_auto_hook', on ? '1' : '0')
+  }
   const clearAuto = () => {
     dirty.current = true
+    if (autoIntro.current) setIntro(null)
+    autoIntro.current = false
     const made = autoCuts.current
     autoCuts.current = []
     if (made.length) setCuts((c) => c.filter(([a, b]) => !made.some(([x, y]) => Math.abs(a - x) < 1e-3 && Math.abs(b - y) < 1e-3)))
@@ -1339,6 +1360,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     // pauses nobody talks in, cut (keeping a breath each side)
     const said = (a: number, b: number) => lines.some((l) => l.start < b && l.end > a)
     const gaps: Range[] = !autoCutPauses || !sound ? [] : pauses(sound, 1.2).filter((p) => !said(p.start, p.end) && !beats.some((b) => b.at > p.start - 0.5 && b.at < p.end + 0.5)).map((p) => [p.start + 0.25, p.end - 0.25] as Range)
+    // the strongest moment, played first as a hook
+    const hook = autoHook ? hookOf(moments, beats) : null
+    if (hook) {
+      autoIntro.current = true
+      setIntro([Math.max(trim.start, hook[0]), Math.min(end, hook[1])])
+    }
     if (gaps.length) {
       autoCuts.current = gaps
       setCuts((c) => tidy([...c, ...gaps], trim.start, end))
@@ -1357,7 +1384,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setSounds((l) => [...l, ...snd])
     setScenes((l) => [...l, ...sc])
     setAutoBusy(null)
-    showToast(`Auto edit: ${lines.length} captions, ${beats.length} moments${gaps.length ? `, ${gaps.length} pauses cut` : ''} — all on the tracks to change`)
+    showToast(`Auto edit: ${lines.length} captions, ${beats.length} moments${gaps.length ? `, ${gaps.length} pauses cut` : ''}${hook ? ', a cold open' : ''} — all on the tracks to change`)
     renderSoon()
   }
   const saveCard = async (card: CardSpec, editId?: number) => {
@@ -1610,6 +1637,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         scenes: snapshot.scenes,
         speeds: snapshot.speeds,
         freezes: snapshot.freezes,
+        intro: snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,
         faceAt,
       })
       lastExport.current = res.blob
@@ -1907,7 +1935,13 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               <ShowPanel
                 onHost={(id) => void addOverlay({ type: 'art', id })}
                 onEmotion={(id, host) => void addBeat(id, host)}
-                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0, brain: autoBrain, cutPauses: autoCutPauses, signedIn: !!signedInUser }}
+                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0 || autoIntro.current, brain: autoBrain, cutPauses: autoCutPauses, signedIn: !!signedInUser, hook: autoHook, intro: timeMap.intro }}
+                onHook={chooseHook}
+                onClearIntro={() => {
+                  dirty.current = true
+                  autoIntro.current = false
+                  setIntro(null)
+                }}
                 onBrain={chooseBrain}
                 onCutPauses={chooseCutPauses}
                 onAuto={() => void runAutoEdit()}

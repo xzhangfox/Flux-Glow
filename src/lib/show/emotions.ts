@@ -311,3 +311,21 @@ export async function askGemini(moments: Moment[], frames: { moment: number; jpe
   }
   return new Map(picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment]).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
 }
+
+/** The cold open: the strongest beat's moment, with the line and its
+ *  reaction around it (2.5–5 s; null: no beat). */
+export function hookOf(moments: Moment[], beats: Beat[]): [number, number] | null {
+  let best: { m: Moment; w: number } | null = null
+  for (const b of beats) {
+    const m = moments.find((x) => Math.abs(x.at - b.at) < 1e-6)
+    if (!m) continue
+    // (a laugh heard is the surest sign it landed)
+    const w = m.score + m.cues.length * 0.3 + (m.cues.some((c) => c.startsWith('laugh')) ? 1 : 0)
+    if (!best || w > best.w) best = { m, w }
+  }
+  if (!best) return null
+  const { m } = best
+  const a = Math.max(0, (m.line?.start ?? m.at - 1) - 0.3)
+  const b = Math.max(m.line?.end ?? m.end, m.at + 2.2) + 0.3
+  return [a, Math.min(Math.max(b, a + 2.5), a + 5)]
+}
