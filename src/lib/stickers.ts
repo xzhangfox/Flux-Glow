@@ -759,7 +759,7 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
     }
   })
   if (style === 'glitch') sliceGlitch(ctx, c.width, c.height, text)
-  if (style.startsWith('say-')) cyberGlitch(c, 10, Math.floor(textRandom(text + style, 5)() * 0xffff), { slices: 1, shift: 2, noise: 7, bits: 5 }) // (light: the words must stay readable)
+  if (style.startsWith('say-')) cyberGlitch(c, 10, Math.floor(textRandom(text + style, 5)() * 0xffff), { slices: 2, shift: 2, noise: 10, bits: 5, edge: 3 })
   return trimCanvas(c, 6)
 }
 
@@ -802,8 +802,8 @@ function sayBubble(ctx: CanvasRenderingContext2D, cx: number, cy: number, tw: nu
     ctx.fillStyle = col
     for (const [x, y, rw, rh] of rects) if (rw > 0) ctx.fillRect(snap(x - grow + dx), y - grow + dy, snap(rw + 2 * grow), rh + 2 * grow)
   }
-  paint('#241a3d', u, u, u) // shadow
-  paint('#241a3d', u, 0, 0) // outline
+  paint('#241a3d', 2 * u, u, u) // shadow
+  paint('#241a3d', 2 * u, 0, 0) // outline, two blocks thick
   paint(bar || fox ? '#ffc79a' : '#d6cdff', 0, 0, 0)
   if (!bar) {
     // Y2K shine: a white glint in the top-left corner

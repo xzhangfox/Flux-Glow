@@ -566,7 +566,7 @@ const PALETTE = [
 
 let low: HTMLCanvasElement | null = null
 
-/** Snaps a small drawing to the palette with hard (on/off) edges, then rims it with one white pixel. */
+/** Snaps a small drawing to the palette with hard (on/off) edges, then rims it with a ring of ink and a ring of white. */
 function pixelate(c: CanvasRenderingContext2D) {
   const img = c.getImageData(0, 0, GRID, GRID)
   const d = img.data
@@ -589,14 +589,22 @@ function pixelate(c: CanvasRenderingContext2D) {
     d[o + 2] = best[2]
     d[o + 3] = 255
   }
-  // Y2K sticker rim: transparent pixels touching the head turn white
-  for (let y = 0; y < GRID; y++)
-    for (let x = 0; x < GRID; x++) {
-      const i = y * GRID + x
-      if (solid[i]) continue
-      const near = (x > 0 && solid[i - 1]) || (x < GRID - 1 && solid[i + 1]) || (y > 0 && solid[i - GRID]) || (y < GRID - 1 && solid[i + GRID])
-      if (near) d.set([255, 255, 255, 255], i * 4)
+  // a heavy outline: one more ring of ink pixels, then the white Y2K sticker rim
+  const ring = (rgb: number[]) => {
+    const add: number[] = []
+    for (let y = 0; y < GRID; y++)
+      for (let x = 0; x < GRID; x++) {
+        const i = y * GRID + x
+        if (solid[i]) continue
+        if ((x > 0 && solid[i - 1]) || (x < GRID - 1 && solid[i + 1]) || (y > 0 && solid[i - GRID]) || (y < GRID - 1 && solid[i + GRID])) add.push(i)
+      }
+    for (const i of add) {
+      solid[i] = 1
+      d.set([...rgb, 255], i * 4)
     }
+  }
+  ring(PALETTE[0])
+  ring([255, 255, 255])
   c.putImageData(img, 0, 0)
 }
 
@@ -635,40 +643,68 @@ export function hostCanvas(id: string, t = 0, px = 512, into?: HTMLCanvasElement
 }
 
 /** A light cyberpunk glitch over a pixel-art canvas whose pixels are `cell`
- *  px: a couple of rows slipped sideways, a sprinkle of cyan / magenta / white
- *  noise pixels and a few broken-off bits, and a cyan / magenta colour split
- *  along the edges. Same `seed`, same glitch. */
-export function cyberGlitch(c: HTMLCanvasElement, cell: number, seed: number, amount = { slices: 2, shift: 3, noise: 16, bits: 5 }) {
+ *  px, kept to the outline and outer edge (the face and the words stay clean):
+ *  a couple of rows of the edge slipped sideways, a sprinkle of cyan / magenta
+ *  / white noise pixels on the edge and a few broken-off bits just outside it,
+ *  and a cyan / magenta colour split along the edges. Same `seed`, same glitch.
+ *  `edge`: how many pixels in from the outside count as edge. */
+export function cyberGlitch(c: HTMLCanvasElement, cell: number, seed: number, amount = { slices: 2, shift: 3, noise: 16, bits: 5, edge: 4 }) {
   let s = seed & 0xffff || 1
   const rnd = () => (s = (s * 1103 + 12345) & 0xffff) / 0xffff
   const ctx = c.getContext('2d', { willReadFrequently: true })!
   const { width: w, height: h } = c
-  const snap = (v: number) => Math.floor(v / cell) * cell
-  for (let k = 0; k < amount.slices; k++) {
-    const y = snap(h * (0.25 + rnd() * 0.55))
-    const bh = cell * (1 + Math.floor(rnd() * 2))
-    const dx = cell * (rnd() < 0.5 ? -1 : 1) * (1 + Math.floor(rnd() * amount.shift))
-    const band = ctx.getImageData(0, y, w, bh)
-    ctx.clearRect(0, y, w, bh)
-    ctx.putImageData(band, dx, y)
+  const W = Math.floor(w / cell)
+  const H = Math.floor(h / cell)
+  const img = ctx.getImageData(0, 0, w, h)
+  const d = img.data
+  // on the cell grid: solid cells, and interior ones (solid `edge` cells all round)
+  const solid = new Uint8Array(W * H)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) solid[y * W + x] = d[((y * cell + (cell >> 1)) * w + x * cell + (cell >> 1)) * 4 + 3] > 0 ? 1 : 0
+  const at = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && solid[y * W + x] === 1
+  const inner = new Uint8Array(W * H)
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!solid[y * W + x]) continue
+      let ok = 1
+      for (let dy = -amount.edge; dy <= amount.edge && ok; dy++) for (let dx = -amount.edge; dx <= amount.edge; dx++) if (!at(x + dx, y + dy)) (ok = 0)
+      inner[y * W + x] = ok
+    }
+  const copyCell = (from: Uint8ClampedArray, fx: number, tx: number, y: number) => {
+    for (let py = y * cell; py < (y + 1) * cell; py++) {
+      const row = py * w * 4
+      for (let i = 0; i < cell * 4; i++) d[row + tx * cell * 4 + i] = fx < 0 ? 0 : from[row + fx * cell * 4 + i]
+    }
   }
-  const d = ctx.getImageData(0, 0, w, h).data
-  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && d[(Math.floor(y) * w + Math.floor(x)) * 4 + 3] > 0
+  const orig = new Uint8ClampedArray(d)
+  for (let k = 0; k < amount.slices; k++) {
+    const y0 = Math.floor(H * (0.25 + rnd() * 0.55))
+    const bh = 1 + Math.floor(rnd() * 2)
+    const dx = (rnd() < 0.5 ? -1 : 1) * (1 + Math.floor(rnd() * amount.shift))
+    for (let y = y0; y < Math.min(H, y0 + bh); y++)
+      for (let x = 0; x < W; x++) {
+        if (inner[y * W + x]) continue // the middle stays put
+        const sx = x - dx
+        const inRange = sx >= 0 && sx < W
+        if (inRange && inner[y * W + sx]) continue
+        copyCell(orig, inRange ? sx : -1, x, y)
+      }
+  }
+  ctx.putImageData(img, 0, 0)
   const cols = ['#00f0ff', '#ff2bd6', '#ffffff']
   let noise = 0
   let bits = 0
-  for (let k = 0; k < 400 && (noise < amount.noise || bits < amount.bits); k++) {
-    const x = snap(rnd() * w)
-    const y = snap(rnd() * h)
-    const m = cell / 2
-    const inside = solid(x + m, y + m)
+  for (let k = 0; k < 600 && (noise < amount.noise || bits < amount.bits); k++) {
+    const x = Math.floor(rnd() * W)
+    const y = Math.floor(rnd() * H)
+    const i = y * W + x
+    const onEdge = solid[i] && !inner[i]
     // bits only just off the edge: transparent here, solid a few pixels in
-    const edge = !inside && (solid(x + m - 3 * cell, y + m) || solid(x + m + 3 * cell, y + m))
-    if (inside ? noise >= amount.noise : !edge || bits >= amount.bits) continue
-    if (inside) noise++
+    const off = !solid[i] && (at(x - 3, y) || at(x + 3, y))
+    if (onEdge ? noise >= amount.noise : !off || bits >= amount.bits) continue
+    if (onEdge) noise++
     else bits++
     ctx.fillStyle = cols[Math.floor(rnd() * 3)]
-    ctx.fillRect(x, y, cell * (inside ? 1 : 1 + Math.floor(rnd() * 2)), cell)
+    ctx.fillRect(x * cell, y * cell, cell * (onEdge ? 1 : 1 + Math.floor(rnd() * 2)), cell)
   }
   const tint = (col: string) => {
     const t = document.createElement('canvas')
