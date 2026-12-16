@@ -6,7 +6,9 @@
 // hosts get one, from what's said and from their mouths.
 
 import type { SceneKind } from '../video/scene'
+import type { FaceNow } from '../video/analyze'
 import type { Host } from './avatars'
+import { laughs, shouts, type Sound, type Span } from './cues.ts'
 
 export type EmotionId = 'eyeroll' | 'speechless' | 'shy' | 'shocked' | 'scared' | 'shrink' | 'lol' | 'extra' | 'sob'
 
@@ -66,15 +68,15 @@ export interface Beat {
   line: Said | null
 }
 
-/** A host's mouth at `t` (eye distances), or null when not seen. */
-export type MouthAt = (host: Host, t: number) => { open: number; wide: number } | null
+/** A host's face at `t` (analyze.ts faceAt), or null when not seen. */
+export type FaceAt = (host: Host, t: number) => FaceNow | null
 
 /** How much each host's mouth moves over `t0..t1`: the spread of how open
  *  it is, sampled (talking opens and closes it). */
-function talking(mouth: MouthAt, host: Host, t0: number, t1: number): number {
+function talking(face: FaceAt, host: Host, t0: number, t1: number): number {
   const v: number[] = []
   for (let t = t0; t <= t1; t += 0.1) {
-    const m = mouth(host, t)
+    const m = face(host, t)
     if (m) v.push(m.open)
   }
   if (v.length < 3) return 0
@@ -83,9 +85,9 @@ function talking(mouth: MouthAt, host: Host, t0: number, t1: number): number {
 }
 
 /** Who said `line`: the host whose mouth moves most through it. */
-export function speakerOf(line: Said, mouth: MouthAt): Host | null {
-  const h = talking(mouth, 'husky', line.start, line.end)
-  const f = talking(mouth, 'fox', line.start, line.end)
+export function speakerOf(line: Said, face: FaceAt): Host | null {
+  const h = talking(face, 'husky', line.start, line.end)
+  const f = talking(face, 'fox', line.start, line.end)
   if (Math.max(h, f) < 0.02) return null
   return h > f ? 'husky' : 'fox'
 }
@@ -109,76 +111,201 @@ export function bubbleWords(line: string, e: Emotion): string {
   return t.length > 0 && t.length <= 8 ? t : e.say
 }
 
-export interface PickOptions {
-  /** the clip's span (s) */
-  start: number
-  end: number
-  /** at least this long between two beats (s) */
-  gap?: number
-  /** the lines' beats chosen elsewhere (Gemini, by line index), in place
-   *  of the word lists; gasps are still found from the mouths */
-  picks?: Map<number, Pick>
-}
-
-/** A line's beat as Gemini chose it (api/beats.ts). */
+/** A line's beat (or a moment's): which emotion, on which host, the bubble's words. */
 export interface Pick {
   emotion: EmotionId
   host: Host
   say: string
 }
 
-/** Asks Gemini (api/beats.ts) which lines get a beat. Throws with a
- *  message to show when it can't. */
-export async function askGemini(lines: Said[], mouth: MouthAt): Promise<Map<number, Pick>> {
-  const res = await fetch('/api/beats', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ lines: lines.map((l) => ({ ...l, who: speakerOf(l, mouth) })) }),
-  })
-  const data = (await res.json().catch(() => ({}))) as { picks?: ({ line: number } & Pick)[]; error?: string }
-  if (!res.ok || !data.picks) throw new Error(data.error ?? `Gemini couldn't be reached (${res.status})`)
-  return new Map(data.picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion)).map((p) => [p.line, { emotion: p.emotion, host: p.host, say: p.say }]))
+/** A moment worth a look: a line said, or a laugh or gasp between lines. */
+export interface Moment {
+  start: number
+  end: number
+  /** where a beat would go (s) */
+  at: number
+  text: string
+  line: Said | null
+  /** who said it, as their mouths tell */
+  who: Host | null
+  /** what was seen and heard: laugh, loud, and laugh/gasp/smile/brows with
+   *  the host (`laugh:fox`) */
+  cues: string[]
+  /** the on-device pick, and how sure it is */
+  rule: Pick | null
+  score: number
 }
 
-/** Where the hosts get a beat: lines whose words call for an emotion (on
- *  whoever said them), and gasps — a mouth suddenly wide open with no
- *  line about — as shocked. Spaced out, the stronger cue first. */
-export function pickBeats(lines: Said[], mouth: MouthAt, o: PickOptions): Beat[] {
-  const gap = o.gap ?? 3
-  const cands: (Beat & { score: number })[] = []
-  lines.forEach((line, i) => {
-    const pick = o.picks?.get(i)
-    const hit = o.picks ? pick && { id: pick.emotion, word: '' } : emotionOf(line.text)
-    if (!hit) return
-    const host = pick?.host ?? speakerOf(line, mouth) ?? 'fox'
-    const e = emotion(hit.id)
-    // (on the word: about where in the line it's said; mid-line for Gemini's)
-    const frac = hit.word ? Math.min(0.8, line.text.toLowerCase().indexOf(hit.word) / Math.max(1, line.text.length)) : 0.5
-    const at = Math.min(line.end - 0.2, line.start + (line.end - line.start) * frac + 0.2)
-    cands.push({ emotion: hit.id, host, at: Math.max(line.start, at), say: pick?.say || bubbleWords(line.text, e), line, score: 2 })
+const HOSTS: Host[] = ['husky', 'fox']
+const other = (h: Host): Host => (h === 'fox' ? 'husky' : 'fox')
+
+/** A host's usual face over the clip, and how much it varies: to tell a
+ *  smile or raised brows from their resting face. */
+function usual(face: FaceAt, host: Host, t0: number, t1: number) {
+  const v: Record<'smile' | 'brow' | 'open', number[]> = { smile: [], brow: [], open: [] }
+  const step = Math.max(0.2, (t1 - t0) / 1500)
+  for (let t = t0; t < t1; t += step) {
+    const f = face(host, t)
+    if (f) for (const k of ['smile', 'brow', 'open'] as const) if (Number.isFinite(f[k])) v[k].push(f[k])
+  }
+  const stat = (a: number[]) => {
+    if (a.length < 10) return null
+    a.sort((x, y) => x - y)
+    const med = a[a.length >> 1]
+    const dev = a.map((x) => Math.abs(x - med)).sort((x, y) => x - y)[a.length >> 1] * 1.48 || 1e-3
+    return { med, dev }
+  }
+  return { smile: stat(v.smile), brow: stat(v.brow), open: stat(v.open) }
+}
+
+/** The moment in `t0..t1` a host's `k` is furthest above their usual, in
+ *  spreads (z), or null below 2.5. */
+function peak(face: FaceAt, host: Host, u: ReturnType<typeof usual>, k: 'smile' | 'brow' | 'open', t0: number, t1: number) {
+  const st = u[k]
+  if (!st) return null
+  let best: { t: number; z: number } | null = null
+  for (let t = t0; t <= t1; t += 0.1) {
+    const f = face(host, t)
+    const z = f ? (f[k] - st.med) / st.dev : 0
+    if (z > 2.5 && (!best || z > best.z)) best = { t, z }
+  }
+  return best
+}
+
+/** The moments in a talk worth a beat, with the on-device pick for each:
+ *  - a line whose words call for an emotion: on whoever said it;
+ *  - a line followed by a laugh: LOL, on whoever laughs (else the listener);
+ *  - a laugh between lines: LOL; a gasp (mouth suddenly wide open, brows up):
+ *    shocked.
+ *  Every line is a moment, with what was seen and heard on it, so the
+ *  Gemini picker can choose others. */
+export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o: { start: number; end: number }): Moment[] {
+  const u = { husky: usual(face, 'husky', o.start, o.end), fox: usual(face, 'fox', o.start, o.end) }
+  const laughSpans = sound ? laughs(sound) : []
+  const loud = sound ? shouts(sound) : []
+  const overlaps = (a: Span, t0: number, t1: number) => a.start < t1 && a.end > t0
+  // who laughs: the host whose face smiles (or mouth opens) most through it
+  const laugher = (sp: Span): Host | null => {
+    let best: { h: Host; z: number } | null = null
+    for (const h of HOSTS) {
+      const z = Math.max(peak(face, h, u[h], 'smile', sp.start, sp.end)?.z ?? 0, peak(face, h, u[h], 'open', sp.start, sp.end)?.z ?? 0)
+      if (z > 0 && (!best || z > best.z)) best = { h, z }
+    }
+    return best?.h ?? null
+  }
+  const used = new Set<Span>()
+  const out: Moment[] = lines.map((line) => {
+    const who = speakerOf(line, face)
+    const cues: string[] = []
+    const after = laughSpans.find((sp) => overlaps(sp, line.start, line.end + 1.2))
+    if (after) used.add(after)
+    const lh = after && laugher(after)
+    if (after) cues.push(lh ? `laugh:${lh}` : 'laugh')
+    if (loud.some((sp) => overlaps(sp, line.start, line.end))) cues.push('loud')
+    for (const h of HOSTS) {
+      if (peak(face, h, u[h], 'smile', line.start, line.end + 0.8)) cues.push(`smile:${h}`)
+      if (peak(face, h, u[h], 'brow', line.start, line.end + 0.8)) cues.push(`brows:${h}`)
+    }
+    const hit = emotionOf(line.text)
+    let rule: Pick | null = null
+    let score = 0
+    let at = (line.start + line.end) / 2
+    if (hit) {
+      const e = emotion(hit.id)
+      // (on the word: about where in the line it's said)
+      const frac = Math.min(0.8, line.text.toLowerCase().indexOf(hit.word) / Math.max(1, line.text.length))
+      at = Math.min(line.end - 0.2, line.start + (line.end - line.start) * frac + 0.2)
+      rule = { emotion: hit.id, host: who ?? 'fox', say: bubbleWords(line.text, e) }
+      score = hit.id === 'lol' && after ? 2.5 : 2
+    } else if (after) {
+      at = Math.max(line.start, after.start + 0.2)
+      rule = { emotion: 'lol', host: lh ?? (who ? other(who) : 'fox'), say: emotion('lol').say }
+      score = 1.5 + after.strength / 2
+    }
+    return { start: line.start, end: line.end, at: Math.max(line.start, at), text: line.text, line, who, cues, rule, score }
   })
-  // gasps: a mouth open much wider than it's been just before, outside the lines said
   const spoken = (t: number) => lines.some((l) => t >= l.start - 0.3 && t <= l.end + 0.3)
-  for (const host of ['husky', 'fox'] as Host[]) {
+  // laughs between lines
+  for (const sp of laughSpans) {
+    if (used.has(sp)) continue
+    const h = laugher(sp)
+    out.push({ start: sp.start, end: sp.end, at: sp.start + 0.2, text: '', line: null, who: null, cues: [h ? `laugh:${h}` : 'laugh'], rule: { emotion: 'lol', host: h ?? 'fox', say: emotion('lol').say }, score: 1.5 + sp.strength / 2 })
+  }
+  // gasps: a mouth open much wider than it's been just before (or brows shot up), outside the lines said
+  for (const host of HOSTS) {
     let base: number | null = null
     for (let t = o.start; t < o.end; t += 0.1) {
-      const m = mouth(host, t)
+      const m = face(host, t)
       if (!m) continue
       base = base === null ? m.open : base * 0.9 + m.open * 0.1
-      if (m.open > 0.55 && m.open > base * 2.2 && !spoken(t)) {
-        cands.push({ emotion: 'shocked', host, at: t, say: emotion('shocked').say, line: null, score: 1 })
-        t += gap
+      const brows = u[host].brow && Number.isFinite(m.brow) ? (m.brow - u[host].brow!.med) / u[host].brow!.dev : 0
+      if (((m.open > 0.55 && m.open > base * 2.2) || (brows > 4 && m.open > 0.3)) && !spoken(t)) {
+        out.push({ start: t - 0.3, end: t + 0.7, at: t, text: '', line: null, who: null, cues: [`gasp:${host}`], rule: { emotion: 'shocked', host, say: emotion('shocked').say }, score: 1 })
+        t += 3
         base = null
       }
     }
   }
-  cands.sort((a, b) => b.score - a.score || a.at - b.at)
+  return out.filter((m) => m.at >= o.start && m.at <= o.end - 0.5).sort((a, b) => a.start - b.start)
+}
+
+/** The beats: each moment's pick (Gemini's, by moment index, when given;
+ *  else the on-device one), spaced out, the surer first. */
+export function beatsFrom(moments: Moment[], picks: Map<number, Pick> | null, gap = 3): Beat[] {
+  const cands = moments.flatMap((m, i) => {
+    const p = picks ? picks.get(i) : m.rule
+    return p ? [{ m, p, score: picks ? 2 + m.cues.length / 10 : m.score }] : []
+  })
+  cands.sort((a, b) => b.score - a.score || a.m.at - b.m.at)
   const out: Beat[] = []
-  for (const c of cands) {
-    if (c.at < o.start || c.at > o.end - 0.5) continue
-    if (out.some((b) => Math.abs(b.at - c.at) < gap)) continue
-    const { score: _, ...beat } = c
-    out.push(beat)
+  for (const { m, p } of cands) {
+    if (out.some((b) => Math.abs(b.at - m.at) < gap)) continue
+    out.push({ emotion: p.emotion, host: p.host, at: m.at, say: p.say || emotion(p.emotion).say, line: m.line })
   }
   return out.sort((a, b) => a.at - b.at)
+}
+
+/** Where the hosts get a beat, all on the device (see findMoments). */
+export const pickBeats = (lines: Said[], face: FaceAt, o: { start: number; end: number; gap?: number; sound?: Sound | null }): Beat[] =>
+  beatsFrom(findMoments(lines, face, o.sound ?? null, o), null, o.gap)
+
+/** The moments Gemini gets a frame of: the busiest (most cues, surest picks). */
+export function framed(moments: Moment[], n = 24): number[] {
+  return moments
+    .map((m, i) => ({ i, w: m.cues.length + m.score }))
+    .filter((x) => x.w > 0)
+    .sort((a, b) => b.w - a.w)
+    .slice(0, n)
+    .map((x) => x.i)
+    .sort((a, b) => a - b)
+}
+
+/** Asks Gemini (api/beats.ts) which moments get a beat, with frames of
+ *  some (index into `moments`, base64 JPEG). The same question twice (same
+ *  clip, same captions) is answered from this browser's memory, unpaid.
+ *  Throws with a message to show when it can't. */
+export async function askGemini(moments: Moment[], frames: { moment: number; jpeg: string }[]): Promise<Map<number, Pick>> {
+  const body = JSON.stringify({
+    moments: moments.map((m) => ({ text: m.text, start: +m.start.toFixed(2), end: +m.end.toFixed(2), who: m.who, cues: m.cues })),
+    frames,
+  })
+  const key = 'glow_beats:' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  let picks: ({ moment: number } & Pick)[] | null = null
+  try {
+    picks = JSON.parse(localStorage.getItem(key) ?? 'null')
+  } catch {
+    picks = null
+  }
+  if (!picks) {
+    const res = await fetch('/api/beats', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    const data = (await res.json().catch(() => ({}))) as { picks?: ({ moment: number } & Pick)[]; error?: string }
+    if (!res.ok || !data.picks) throw new Error(data.error ?? `Gemini couldn't be reached (${res.status})`)
+    picks = data.picks
+    try {
+      localStorage.setItem(key, JSON.stringify(picks))
+    } catch {
+      /* (full: just not remembered) */
+    }
+  }
+  return new Map(picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment]).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
 }

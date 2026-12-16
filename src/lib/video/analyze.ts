@@ -155,13 +155,24 @@ export interface VideoAnalysis {
    *  shot. (A head the preview has nothing else to go by for, as on a frame
    *  just jumped to.) */
   poseAt(id: number, t: number): { pose: Pose; gap: number } | null
-  /** Person `id`'s mouth at the analysed frame nearest `t` (in the shot `t`
-   *  is in, within a third of a second): open and wide, in eye distances. */
-  mouthAt(id: number, t: number): { open: number; wide: number } | null
+  /** Person `id`'s face at the analysed frame nearest `t` (in the shot `t`
+   *  is in, within a third of a second), in eye distances: the mouth open
+   *  and wide, the corners lifted (a smile), the brows over the eyes, the
+   *  eyes open. */
+  faceAt(id: number, t: number): FaceNow | null
   /** Joins `from` into `into` (the user says they're the same person). */
   merge(from: number, into: number): void
   /** As it stands now (people merged), as plain data. */
   data(): AnalysisData
+}
+
+/** A face's expression at a moment (see faceAt). */
+export interface FaceNow {
+  open: number
+  wide: number
+  smile: number
+  brow: number
+  eye: number
 }
 
 export interface AnalyzeProgress {
@@ -342,7 +353,7 @@ function medianSig(vs: Float32Array[]): Float32Array | null {
 
 // ---- Timelines ---------------------------------------------------------------------
 
-const POSE_N = 10
+const POSE_N = 13
 /** A head's pose (pose.ts), packed: its place in fractions of a W × H frame
  *  (depth as x), its size in fractions of the width, its turn — then its
  *  mouth: how open (lip gap) and how wide (corner to corner), in eye
@@ -351,7 +362,16 @@ function packPose(lm: Float32Array, W: number, H: number): Float32Array {
   const p = poseOf(lm, W, H)
   const d = (a: number, b: number) => Math.hypot((lm[a * 3] - lm[b * 3]) * W, (lm[a * 3 + 1] - lm[b * 3 + 1]) * H)
   const s = Math.max(1e-6, p.s)
-  return Float32Array.of(p.o[0] / W, p.o[1] / H, p.o[2] / W, p.s / W, ...p.q, d(13, 14) / s, d(61, 291) / s)
+  const y = (a: number) => lm[a * 3 + 1] * H
+  // (the face's expression: mouth open/wide; corners above the lips' middle = a smile; brows over the
+  // upper lids; lids apart; all in eye distances, both sides averaged)
+  return Float32Array.of(
+    p.o[0] / W, p.o[1] / H, p.o[2] / W, p.s / W, ...p.q,
+    d(13, 14) / s, d(61, 291) / s,
+    ((y(13) + y(14)) / 2 - (y(61) + y(291)) / 2) / s,
+    (d(105, 159) + d(334, 386)) / 2 / s,
+    (d(159, 145) + d(386, 374)) / 2 / s,
+  )
 }
 
 /** Where a face is, frame after frame: analysed-frame indices and boxes
@@ -1318,7 +1338,7 @@ async function makeAnalysis(people: Kept[], times: Float64Array, shots: Shots, W
       ])!
       return { pose: { o: mid.o, s: mid.s, q: near.q }, gap }
     },
-    mouthAt(id, t) {
+    faceAt(id, t) {
       const p = byId.get(id)
       if (!p) return null
       const s = shotAt(t)
@@ -1331,7 +1351,7 @@ async function makeAnalysis(people: Kept[], times: Float64Array, shots: Shots, W
       }
       if (best < 0) return null
       const v = p.tl.poseAt(best)
-      return { open: v[8], wide: v[9] }
+      return { open: v[8], wide: v[9], smile: v[10], brow: v[11], eye: v[12] }
     },
     seenWithin(id, t0, t1) {
       const p = byId.get(id)

@@ -14,14 +14,15 @@ const seg = (on: boolean) => `h-8 px-3 rounded-full text-[11.5px] font-semibold 
 const field = 'w-full min-w-0 h-9 px-3 rounded-xl bg-white/[0.08] border border-white/15 text-[13px] text-white placeholder:text-white/40 outline-none focus:border-primary/70'
 const head = 'text-[10.5px] font-semibold uppercase tracking-wide text-white/45 mb-1.5'
 
-export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onClearAuto, onBubble, onCard, editing, onDoneEditing }: {
+export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPauses, onClearAuto, onBubble, onCard, editing, onDoneEditing }: {
   onHost: (artId: string) => void
   /** a whole emotion beat (sticker, bubble, sounds, effect) for a host at the playhead */
   onEmotion: (id: EmotionId, host: 'husky' | 'fox') => void
   /** the auto edit: why it can't run (or null), what it's doing (or null), whether it's made anything */
-  auto: { blocked: string | null; busy: string | null; made: boolean; brain: 'rules' | 'gemini' }
+  auto: { blocked: string | null; busy: string | null; made: boolean; brain: 'rules' | 'gemini'; cutPauses: boolean }
   onAuto: () => void
   onBrain: (b: 'rules' | 'gemini') => void
+  onCutPauses: (on: boolean) => void
   onClearAuto: () => void
   onBubble: (text: string, who: BubbleWho, tail: 'l' | 'r') => void
   onCard: (card: CardSpec, editId?: number) => void
@@ -69,10 +70,14 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onClearAut
                 ))}
               </div>
             </div>
+            <label className="mt-2 flex items-center gap-2 text-[11.5px] text-white/75">
+              <input type="checkbox" checked={auto.cutPauses} disabled={!!auto.busy} onChange={(e) => onCutPauses(e.target.checked)} className="accent-primary" />
+              Cut the pauses nobody talks in
+            </label>
             <p className="text-[11px] text-white/60 mt-1.5 leading-snug">
               {auto.busy ?? auto.blocked ?? (auto.brain === 'gemini'
-                ? 'Captions, then Gemini reads them and picks the moments, who reacts and what the bubble says. All on the tracks to change.'
-                : 'Captions, then a reaction, bubble, sound and effect wherever the hosts laugh, gasp, roll their eyes… All on the tracks to change.')}
+                ? 'Captions, laughs and faces found here; Gemini then reads the talk, looks at the key moments and picks where the hosts react and what the bubbles say. All on the tracks to change.'
+                : 'Captions, then a reaction, bubble, sound and effect wherever the hosts laugh, gasp, say something that calls for one… All on the tracks to change.')}
             </p>
           </div>
 

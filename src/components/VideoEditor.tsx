@@ -32,7 +32,8 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { askGemini, emotion, pickBeats, type EmotionId, type MouthAt, type Pick } from '../lib/show/emotions'
+import { askGemini, beatsFrom, emotion, findMoments, framed, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { grabFrames, pauses, soundOf, type Sound } from '../lib/show/cues'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
@@ -1057,12 +1058,14 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   // ---- Auto captions (computer only) ----
   /** Captions for what's said, put on the caption track (replacing the
    *  last ones): the lines, in the clip's seconds, or null on failure. */
-  const runCaptions = async (): Promise<CaptionLine[] | null> => {
+  /** Captions the clip (replacing earlier captions); `heard` gets the sound it decoded. */
+  const runCaptions = async (heard?: (audio: Float32Array) => void): Promise<CaptionLine[] | null> => {
     if (!source) return null
     setCapStatus({ kind: 'audio' })
     try {
       const audio = await speechAudio(source, trim.start, end)
       if (!audio) throw new Error('this clip has no sound')
+      heard?.(audio)
       // (a mock for trying the panel without the model: ?captions=mock; ?captions=show for a two-host talk)
       const mock = new URLSearchParams(location.search).get('captions')
       const chunks = mock === 'mock'
@@ -1280,8 +1283,18 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     if (wornBy('husky') === null || wornBy('fox') === null) return 'Put the Husky Head and the Fox Head on the two hosts first.'
     return null
   }
+  // the pauses the auto edit cut (cuts carry no mark of their own)
+  const autoCuts = useRef<Range[]>([])
+  const [autoCutPauses, setAutoCutPauses] = useState(() => localStorage.getItem('glow_auto_pauses') !== '0')
+  const chooseCutPauses = (on: boolean) => {
+    setAutoCutPauses(on)
+    localStorage.setItem('glow_auto_pauses', on ? '1' : '0')
+  }
   const clearAuto = () => {
     dirty.current = true
+    const made = autoCuts.current
+    autoCuts.current = []
+    if (made.length) setCuts((c) => c.filter(([a, b]) => !made.some(([x, y]) => Math.abs(a - x) < 1e-3 && Math.abs(b - y) < 1e-3)))
     setOverlays((l) => l.filter((o) => !o.auto))
     setSounds((l) => l.filter((c) => !c.auto))
     setScenes((l) => l.filter((c) => !c.auto))
@@ -1296,24 +1309,35 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     videoRef.current?.pause()
     setAutoBusy('Listening and writing captions…')
     clearAuto()
-    const lines = await runCaptions()
+    let sound: Sound | null = null
+    const lines = await runCaptions((audio) => (sound = soundOf(audio, trim.start)))
     if (!lines) {
       setAutoBusy(null)
       return showToast("Couldn't caption the clip — see Captions")
     }
     setAutoBusy('Finding the moments…')
     const ids = { husky: wornBy('husky')!, fox: wornBy('fox')! }
-    const mouth: MouthAt = (h, t) => an.mouthAt(ids[h], t)
-    let picks: Map<number, Pick> | undefined
-    if (autoBrain === 'gemini' && lines.length) {
-      setAutoBusy('Gemini is reading the captions…')
+    const face: HostFaceAt = (h, t) => an.faceAt(ids[h], t)
+    const moments = findMoments(lines, face, sound, { start: trim.start, end })
+    let picks: Map<number, Pick> | null = null
+    if (autoBrain === 'gemini' && moments.length && source) {
+      setAutoBusy('Gemini is watching the key moments…')
       try {
-        picks = await askGemini(lines, mouth)
+        const look = framed(moments)
+        const jpegs = await grabFrames(source, look.map((i) => moments[i].at))
+        picks = await askGemini(moments, look.flatMap((i, k) => (jpegs[k] ? [{ moment: i, jpeg: jpegs[k]! }] : [])))
       } catch (e) {
         showToast(`${(e as Error).message} — used the on-device picks instead`)
       }
     }
-    const beats = pickBeats(lines, mouth, { start: trim.start, end, picks })
+    const beats = beatsFrom(moments, picks)
+    // pauses nobody talks in, cut (keeping a breath each side)
+    const said = (a: number, b: number) => lines.some((l) => l.start < b && l.end > a)
+    const gaps: Range[] = !autoCutPauses || !sound ? [] : pauses(sound, 1.2).filter((p) => !said(p.start, p.end) && !beats.some((b) => b.at > p.start - 0.5 && b.at < p.end + 0.5)).map((p) => [p.start + 0.25, p.end - 0.25] as Range)
+    if (gaps.length) {
+      autoCuts.current = gaps
+      setCuts((c) => tidy([...c, ...gaps], trim.start, end))
+    }
     const ov: Overlay[] = []
     const snd: SoundClip[] = []
     const sc: SceneClip[] = []
@@ -1328,7 +1352,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setSounds((l) => [...l, ...snd])
     setScenes((l) => [...l, ...sc])
     setAutoBusy(null)
-    showToast(`Auto edit: ${lines.length} captions and ${beats.length} moments — all on the tracks to change`)
+    showToast(`Auto edit: ${lines.length} captions, ${beats.length} moments${gaps.length ? `, ${gaps.length} pauses cut` : ''} — all on the tracks to change`)
     renderSoon()
   }
   const saveCard = async (card: CardSpec, editId?: number) => {
@@ -1877,8 +1901,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               <ShowPanel
                 onHost={(id) => void addOverlay({ type: 'art', id })}
                 onEmotion={(id, host) => void addBeat(id, host)}
-                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto), brain: autoBrain }}
+                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0, brain: autoBrain, cutPauses: autoCutPauses }}
                 onBrain={chooseBrain}
+                onCutPauses={chooseCutPauses}
                 onAuto={() => void runAutoEdit()}
                 onClearAuto={clearAuto}
                 onBubble={(text, who, tail) => void addBubble(text, who, tail)}
