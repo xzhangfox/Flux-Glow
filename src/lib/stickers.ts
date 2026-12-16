@@ -488,9 +488,22 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
       case 'say-husky-r':
       case 'say-fox-l':
       case 'say-fox-r':
-      case 'say-bar':
-        fill(line, cx, y + 4, '#241a3d')
+      case 'say-bar': {
+        // bold neon pixel letters on a 3D block: a thin ink edge, a stepped
+        // ink extrusion down-right and a magenta side; each layer drawn twice,
+        // 4 px apart, for the bold
+        const at = (col: string | CanvasGradient, dx: number, dy: number) => {
+          ctx.fillStyle = col
+          ctx.fillText(line, cx - 14 + dx, y - 12 + dy)
+          ctx.fillText(line, cx - 10 + dx, y - 12 + dy)
+        }
+        for (let k = 22; k >= 8; k -= 2) at('#241a3d', k, k)
+        for (const [ox, oy] of [[-5, -5], [0, -5], [5, -5], [-5, 0], [5, 0], [-5, 5], [0, 5], [5, 5]]) at('#241a3d', ox, oy)
+        at('#ff2bd6', 7, 7)
+        at('#241a3d', 3, 3)
+        at(vgrad(y - 12, ['#ffffff', '#00f0ff', '#00b8ff']), 0, 0)
         break
+      }
       case 'horror': {
         ctx.shadowColor = 'rgba(120,0,0,0.9)'
         ctx.shadowBlur = 24

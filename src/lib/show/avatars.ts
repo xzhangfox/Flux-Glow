@@ -117,9 +117,16 @@ function eye(ctx: CanvasRenderingContext2D, host: Host, pose: Pose, side: 1 | -1
       ctx.moveTo(cx - 64, cy + 24)
       ctx.quadraticCurveTo(cx, cy - 70, cx + 64, cy + 24)
     } else {
-      // squeezed shut and crying: an almost flat line, barely arched
-      ctx.moveTo(cx - 64, cy + 8)
-      ctx.quadraticCurveTo(cx, cy - 14, cx + 64, cy + 8)
+      // 😭: shut in a soft arch with a little lash flick at each end,
+      // under a worried brow that rises towards the middle
+      ctx.moveTo(cx - 62, cy + 16)
+      ctx.quadraticCurveTo(cx, cy - 30, cx + 62, cy + 16)
+      ctx.moveTo(cx - 62, cy + 16)
+      ctx.lineTo(cx - 76, cy + 34)
+      ctx.moveTo(cx + 62, cy + 16)
+      ctx.lineTo(cx + 74, cy + 36)
+      ctx.moveTo(cx - 60, cy - 72)
+      ctx.quadraticCurveTo(cx + 10, cy - 80, cx + 58, cy - 128)
     }
     ctx.stroke()
     return
@@ -200,10 +207,12 @@ function mouth(ctx: CanvasRenderingContext2D, host: Host, pose: Pose) {
       p.quadraticCurveTo(590, y + 190, 500, y + 196)
       p.quadraticCurveTo(410, y + 190, 404, y + 14)
     } else {
-      p.moveTo(418, y + 126)
-      p.quadraticCurveTo(420, y + 16, 500, y + 16)
-      p.quadraticCurveTo(580, y + 16, 582, y + 126)
-      p.quadraticCurveTo(500, y + 104, 418, y + 126)
+      // wailing: tall and round on top, wobbly along the bottom lip
+      p.moveTo(500, y + 6)
+      p.bezierCurveTo(556, y + 6, 588, y + 76, 584, y + 124)
+      p.quadraticCurveTo(542, y + 104, 500, y + 120)
+      p.quadraticCurveTo(458, y + 104, 416, y + 124)
+      p.bezierCurveTo(412, y + 76, 444, y + 6, 500, y + 6)
     }
     ctx.save()
     fillStroke(ctx, p, '#8e2346', null)
@@ -212,6 +221,13 @@ function mouth(ctx: CanvasRenderingContext2D, host: Host, pose: Pose) {
     ctx.beginPath()
     ctx.ellipse(500, m === 'grin' ? y + 186 : y + 130, 74, 52, 0, 0, Math.PI * 2)
     ctx.fill()
+    if (m === 'cry') {
+      // top teeth
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.ellipse(500, y + 12, 50, 18, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
     ctx.restore()
     fillStroke(ctx, p, null, DISCO.ink, 14)
     return
@@ -313,13 +329,41 @@ function blush(ctx: CanvasRenderingContext2D, y: number, a: number) {
   ctx.restore()
 }
 
-/** 😭: wide streams pouring straight down from under the shut eye. */
+/** 😭: a stream widening down from under the shut eye into a puddle, drops flying off it. */
 function tears(ctx: CanvasRenderingContext2D, host: Host, a: number) {
-  const [x, y] = host === 'fox' ? [356, 676] : [366, 646]
+  const [x, y] = host === 'fox' ? [362, 650] : [372, 622]
+  const bottom = 930
+  const end = y + (bottom - y) * Math.min(1, a / 0.7)
   const p = new Path2D()
-  p.moveTo(x, y)
-  p.bezierCurveTo(x - 6, y + 80, x - 24, y + 160, x - 20, y + 300)
-  stream(ctx, p, a, 64)
+  p.moveTo(x - 26, y)
+  p.lineTo(x + 26, y)
+  p.lineTo(x + 34, end)
+  p.lineTo(x - 60, end)
+  p.closePath()
+  fillStroke(ctx, p, '#46a8e0', DISCO.ink, 18)
+  const g = Math.max(0, (a - 0.6) / 0.4)
+  if (g > 0) {
+    // the puddle, wobbly along its top
+    const q = new Path2D()
+    const w = 150 * g
+    q.moveTo(x - w - 20, bottom + 24)
+    q.quadraticCurveTo(x - w - 30, bottom - 10, x - w + 10, bottom - 14)
+    q.quadraticCurveTo(x - w / 2, bottom - 34, x - 40, bottom - 24)
+    q.quadraticCurveTo(x, bottom - 40, x + 40, bottom - 20)
+    q.quadraticCurveTo(x + w * 0.6, bottom - 18, x + w * 0.6, bottom + 8)
+    q.quadraticCurveTo(x + w * 0.6, bottom + 40, x - 20, bottom + 40)
+    q.quadraticCurveTo(x - w, bottom + 46, x - w - 20, bottom + 24)
+    fillStroke(ctx, q, '#46a8e0', DISCO.ink, 16)
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.ellipse(x - 30, bottom - 6, 12, 8, -0.4, 0, Math.PI * 2)
+    ctx.fill()
+    // drops flying out sideways
+    sweatDrop(ctx, x - 150 - 40 * g, bottom - 120, 0.5 * g)
+    sweatDrop(ctx, x - 190 - 30 * g, bottom - 10, 0.36 * g)
+  }
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(x - 6, y + 80, 12, Math.max(0, (end - y) * 0.45))
 }
 
 /** 😂: tears jetting out of the outer eye corner and arcing down. */
