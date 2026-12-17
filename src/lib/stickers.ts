@@ -1,4 +1,6 @@
 import { CJK_HEAVY, fontReady } from './textFonts'
+import { ANIM_EMOJI, EMOJI_3D } from './stickerPacks'
+import type { AnimationConfigWithData } from 'lottie-web'
 
 // Stickers for a captured/edited photo. Every sticker — preset art, emoji,
 // styled text or the user's own photo — is turned into one bitmap when it's
@@ -106,7 +108,7 @@ const burst = (text: string, fill: string, color: string) => {
 }
 const sparkle4 = (x: number, y: number, r: number, fill: string) => `<path d="M${x} ${y - r}Q${x + r * 0.18} ${y - r * 0.18} ${x + r} ${y}Q${x + r * 0.18} ${y + r * 0.18} ${x} ${y + r}Q${x - r * 0.18} ${y + r * 0.18} ${x - r} ${y}Q${x - r * 0.18} ${y - r * 0.18} ${x} ${y - r}z" fill="${fill}" stroke="#f5b400" stroke-width="3" stroke-linejoin="round"/>`
 
-export const ART_GROUPS = ['Cute', 'React', 'Live', 'Doodle'] as const
+export const ART_GROUPS = ['Animated', '3D', 'Cute', 'React', 'Live', 'Doodle'] as const
 export type ArtGroup = (typeof ART_GROUPS)[number]
 
 /** Live-stream and short-video sticker art: drawn for this app (no logos
@@ -153,21 +155,93 @@ const MORE_ART: { id: string; label: string; group: ArtGroup; svg: string }[] = 
 ]
 
 const REACT_BASE = new Set(['wow', 'love', 'omg', 'cute'])
-export const ART: { id: string; label: string; group: ArtGroup; svg: string }[] = [
-  ...BASE_ART.map((a) => ({ ...a, group: (REACT_BASE.has(a.id) ? 'React' : 'Cute') as ArtGroup })),
+/** A preset sticker: drawn here (`svg`), an image file (`url`), or an
+ *  animation (`lottie`, with `url` its still for the picker). */
+export interface Art {
+  id: string
+  label: string
+  group: ArtGroup
+  svg?: string
+  url?: string
+  lottie?: string
+}
+export const ART: Art[] = [
+  ...ANIM_EMOJI.map(([f, label]): Art => ({ id: `a-${f}`, label, group: 'Animated', lottie: `/stickers/anim/${f}.json`, url: `/stickers/anim-thumb/${f}.svg` })),
+  ...EMOJI_3D.map(([f, label]): Art => ({ id: `3d-${f}`, label, group: '3D', url: `/stickers/3d/${f}.webp` })),
+  ...BASE_ART.map((a): Art => ({ ...a, group: REACT_BASE.has(a.id) ? 'React' : 'Cute' })),
   ...MORE_ART,
 ]
+export const findArt = (id: string) => ART.find((a) => a.id === id) ?? ART[ART.length - 1]
 
-export const EMOJI = ['😍', '🥰', '😎', '🤩', '🥳', '😜', '😘', '🙈', '✨', '💖', '💕', '🔥', '🌈', '⭐', '🌸', '🍓', '🍒', '🎀', '👑', '🦋', '🐱', '🐶', '🐰', '🐻', '🍀', '☁️', '⚡', '💫', '🎉', '💯', '🫶', '👀', '😂', '🤣', '😭', '🥺', '😱', '🤯', '🫠', '💀', '👏', '🙌', '👍', '💪', '🎁', '🎶', '📍', '❤️‍🔥']
+/** What the picker shows for a sticker. */
+export const artThumb = (a: Art) => a.url ?? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(a.svg!)
 
-export function artImage(svgText: string): Promise<HTMLImageElement> {
+function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
     img.onerror = reject
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText)
+    img.src = src
   })
 }
+
+/** An animated sticker, played frame by frame on its own canvas: `frame(t)`
+ *  draws the frame `t` seconds in (looping) and returns the canvas. */
+export interface ArtFrames {
+  frame: (t: number) => HTMLCanvasElement
+  ratio: number
+}
+const LOTTIE_PX = 360
+let lottieLib: Promise<typeof import('lottie-web/build/player/lottie_light_canvas').default> | null = null
+const lottieData = new Map<string, Promise<unknown>>()
+export async function artFrames(a: Art): Promise<ArtFrames | null> {
+  if (!a.lottie) return null
+  lottieLib ??= import('lottie-web/build/player/lottie_light_canvas').then((m) => m.default)
+  let data = lottieData.get(a.lottie)
+  if (!data) {
+    data = fetch(a.lottie).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
+    data.catch(() => lottieData.delete(a.lottie!))
+    lottieData.set(a.lottie, data)
+  }
+  const [lottie, json] = await Promise.all([lottieLib, data])
+  const c = document.createElement('canvas')
+  c.width = c.height = LOTTIE_PX
+  const ctx = c.getContext('2d')!
+  // (a copy of the data each time: the player keeps state in it)
+  // No container: it draws only into our canvas, at the canvas's size.
+  const config = { renderer: 'canvas', loop: true, autoplay: false, animationData: structuredClone(json), rendererSettings: { context: ctx, clearCanvas: true } }
+  const anim = lottie.loadAnimation(config as unknown as AnimationConfigWithData<'canvas'>)
+  const total = Math.max(1, Math.floor(anim.totalFrames))
+  const rate = anim.frameRate || 30
+  let shown = -1
+  const frame = (t: number) => {
+    const f = Math.floor(Math.max(0, t) * rate) % total
+    if (f !== shown) {
+      anim.goToAndStop(f, true)
+      shown = f
+    }
+    return c
+  }
+  return { frame, ratio: 1 }
+}
+
+/** A still bitmap of a preset sticker (an animated one: a frame from it). */
+export async function artStill(a: Art): Promise<{ img: CanvasImageSource; ratio: number }> {
+  const anim = await artFrames(a)
+  if (anim) {
+    const src = anim.frame(0.6)
+    const c = document.createElement('canvas')
+    c.width = src.width
+    c.height = src.height
+    c.getContext('2d')!.drawImage(src, 0, 0)
+    return { img: c, ratio: 1 }
+  }
+  const im = await loadImage(artThumb(a))
+  return { img: im, ratio: im.naturalHeight / im.naturalWidth || 1 }
+}
+
+export const EMOJI = ['😍', '🥰', '😎', '🤩', '🥳', '😜', '😘', '🙈', '✨', '💖', '💕', '🔥', '🌈', '⭐', '🌸', '🍓', '🍒', '🎀', '👑', '🦋', '🐱', '🐶', '🐰', '🐻', '🍀', '☁️', '⚡', '💫', '🎉', '💯', '🫶', '👀', '😂', '🤣', '😭', '🥺', '😱', '🤯', '🫠', '💀', '👏', '🙌', '👍', '💪', '🎁', '🎶', '📍', '❤️‍🔥']
+
 
 export function emojiCanvas(char: string): HTMLCanvasElement {
   const c = document.createElement('canvas')
@@ -188,6 +262,26 @@ export interface TextStyle {
 // variety-show "flower text", comic, 3D, glitch, brush…). The looks are drawn
 // here; the fonts are open-licensed (src/lib/textFonts.ts, docs/ASSETS.md).
 export const TEXT_STYLES: TextStyle[] = [
+  { id: 'title', label: 'Title' },
+  { id: 'reels', label: 'Reels' },
+  { id: 'vlog', label: 'Vlog' },
+  { id: 'bubbly', label: 'Bubbly' },
+  { id: 'hand', label: 'Handwrite' },
+  { id: 'elegant', label: 'Elegant' },
+  { id: 'tube', label: 'Neon tube' },
+  { id: 'cyber', label: 'Cyber' },
+  { id: 'cursive', label: 'Ink' },
+  { id: 'horror', label: 'Horror' },
+  { id: 'shock', label: 'Shock' },
+  { id: 'trailer', label: 'Trailer' },
+  { id: 'stamp', label: 'Top secret' },
+  { id: 'love', label: 'Love' },
+  { id: 'blush', label: 'Blush' },
+  { id: 'blue', label: 'Blue' },
+  { id: 'tears', label: 'Tears' },
+  { id: 'deadpan', label: 'Deadpan' },
+  { id: 'rage', label: 'Rage' },
+  { id: 'cozy', label: 'Cozy' },
   { id: 'pop', label: 'Pop' },
   { id: 'classic', label: 'Box' },
   { id: 'boxdark', label: 'Dark box' },
@@ -212,7 +306,29 @@ export const TEXT_STYLES: TextStyle[] = [
 ]
 
 const SANS = `Manrope, "Arial Black", Arial, ${CJK_HEAVY}`
+const SMILEY = `"Smiley Sans", ${CJK_HEAVY}`
+const SERIF = '"Noto Serif SC", "Songti SC", serif'
 const FONT: Record<string, string> = {
+  horror: `400 %SIZE% Creepster, "Ma Shan Zheng", cursive`,
+  shock: `400 %SIZE% Bangers, "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
+  trailer: `900 %SIZE% ${SERIF}`,
+  stamp: `900 %SIZE% "Special Elite", ${SERIF}`,
+  love: `400 %SIZE% "Great Vibes", "ZCOOL XiaoWei", cursive`,
+  blush: `400 %SIZE% "Titan One", "ZCOOL KuaiLe", ${CJK_HEAVY}`,
+  blue: `700 %SIZE% ${SERIF}`,
+  tears: `400 %SIZE% "Titan One", "ZCOOL KuaiLe", ${CJK_HEAVY}`,
+  deadpan: `700 %SIZE% ${SANS}`,
+  rage: `400 %SIZE% Bangers, "Ma Shan Zheng", ${CJK_HEAVY}`,
+  cozy: `700 %SIZE% Caveat, "Long Cang", cursive`,
+  title: `400 %SIZE% ${SMILEY}`,
+  reels: `400 %SIZE% Anton, ${SMILEY}`,
+  vlog: `400 %SIZE% "Bebas Neue", ${SMILEY}`,
+  bubbly: `400 %SIZE% "Titan One", "ZCOOL KuaiLe", ${CJK_HEAVY}`,
+  hand: `400 %SIZE% "Zhi Mang Xing", cursive`,
+  elegant: `italic 700 %SIZE% "Playfair Display", "ZCOOL XiaoWei", serif`,
+  tube: `400 %SIZE% Monoton, ${SMILEY}`,
+  cyber: `400 %SIZE% "Rubik Glitch", ${SMILEY}`,
+  cursive: `400 %SIZE% "Liu Jian Mao Cao", cursive`,
   script: `italic 700 %SIZE% "Snell Roundhand", "Brush Script MT", "Segoe Script", "Long Cang", cursive`,
   variety: `400 %SIZE% "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
   comic: `400 %SIZE% Bangers, "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
@@ -242,10 +358,12 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
   const font = textFont(style, size)
   const measure = document.createElement('canvas').getContext('2d')!
   measure.font = font
+  const spacing = style === 'vlog' ? '0.08em' : style === 'trailer' ? '0.22em' : ''
+  if (spacing) (measure as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = spacing
   const lines = text.split('\n').slice(0, 3)
   const widths = lines.map((l) => Math.max(measure.measureText(l).width, size * 0.5))
   const tw = Math.max(...widths, size)
-  const tall = style === 'retro' || style === 'neonscript' || style === 'brush'
+  const tall = style === 'retro' || style === 'neonscript' || style === 'brush' || style === 'hand' || style === 'cursive' || style === 'horror' || style === 'love' || style === 'cozy'
   const lineH = size * (tall ? 1.4 : 1.18)
   const pad = size * 0.7
   const c = document.createElement('canvas')
@@ -253,6 +371,7 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
   c.height = Math.ceil(lineH * lines.length + pad * 2)
   const ctx = c.getContext('2d', { willReadFrequently: true })!
   ctx.font = font
+  if (spacing) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = spacing
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
@@ -302,6 +421,18 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
     ctx.fillRect(-tw / 2 - 50, -blockH / 2 - 18, 18, blockH + 36)
     ctx.restore()
   }
+  if (style === 'shock') starburst(ctx, cx, c.height / 2, tw / 2 + 70, blockH / 2 + 60, text)
+  if (style === 'stamp') {
+    ctx.save()
+    ctx.translate(cx, c.height / 2)
+    ctx.rotate(-0.07)
+    ctx.strokeStyle = '#d4202a'
+    ctx.lineWidth = 12
+    ctx.strokeRect(-tw / 2 - 44, -blockH / 2 - 26, tw + 88, blockH + 52)
+    ctx.lineWidth = 4
+    ctx.strokeRect(-tw / 2 - 28, -blockH / 2 - 12, tw + 56, blockH + 24)
+    ctx.restore()
+  }
   const box = LINE_BOX[style]
   if (box) {
     ctx.fillStyle = box.bg
@@ -317,6 +448,82 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
   lines.forEach((line, i) => {
     const y = y0 + i * lineH
     switch (style) {
+      case 'horror': {
+        ctx.shadowColor = 'rgba(120,0,0,0.9)'
+        ctx.shadowBlur = 24
+        stroke(line, cx, y, 10, '#1a0000')
+        ctx.shadowColor = 'transparent'
+        drips(ctx, cx - widths[i] / 2, y + size * 0.25, widths[i], size, line)
+        fill(line, cx, y, vgrad(y, ['#ff3b3b', '#c00000', '#6e0000']))
+        break
+      }
+      case 'shock':
+        stroke(line, cx, y, 26, '#111')
+        stroke(line, cx, y, 14, '#e8132b')
+        fill(line, cx, y, vgrad(y, ['#fff7a8', '#ffd400', '#ff9a00']))
+        break
+      case 'trailer':
+        ctx.shadowColor = 'rgba(255,255,255,0.45)'
+        ctx.shadowBlur = 18
+        fill(line, cx, y, vgrad(y, ['#ffffff', '#dfe6ee', '#9aa7b5']))
+        ctx.shadowBlur = 0
+        ctx.fillStyle = '#c8102e'
+        ctx.fillRect(cx - widths[i] / 2, y - size * 0.62, widths[i], 5)
+        ctx.fillRect(cx - widths[i] / 2, y + size * 0.58, widths[i], 5)
+        break
+      case 'stamp':
+        ctx.save()
+        ctx.translate(cx, c.height / 2)
+        ctx.rotate(-0.07)
+        fill(line, 0, y - c.height / 2, '#d4202a')
+        ctx.restore()
+        break
+      case 'love':
+        ctx.shadowColor = '#ff4f9a'
+        ctx.shadowBlur = 26
+        stroke(line, cx, y, 8, '#fff')
+        ctx.shadowBlur = 0
+        fill(line, cx, y, vgrad(y, ['#ffd6ea', '#ff6fae', '#e0186e']))
+        heart(ctx, cx + widths[i] / 2 + size * 0.28, y - size * 0.3, size * 0.32, '#ff3d7f')
+        break
+      case 'blush':
+        stroke(line, cx, y, 22, '#fff')
+        fill(line, cx, y, vgrad(y, ['#ffb3cf', '#ff7aa8']))
+        for (const sx of [-1, 1]) blushMark(ctx, cx + sx * (widths[i] / 2 - size * 0.3), y + size * 0.2, size * 0.32)
+        break
+      case 'blue':
+        ctx.shadowColor = 'rgba(40,90,220,0.9)'
+        ctx.shadowBlur = 22
+        fill(line, cx, y, vgrad(y, ['#ffffff', '#cfe0ff', '#7ea7ff']))
+        ctx.shadowBlur = 0
+        rainLines(ctx, cx, y, widths[i], size, line)
+        break
+      case 'tears':
+        stroke(line, cx, y, 22, '#fff')
+        stroke(line, cx, y, 8, '#1f4fa8')
+        fill(line, cx, y, vgrad(y, ['#c9ecff', '#4aa8ff', '#2b6fe0']))
+        tearDrops(ctx, cx, y, widths[i], size, line)
+        break
+      case 'deadpan':
+        stroke(line, cx, y, 12, '#2b2b2b')
+        fill(line, cx, y, '#d6d6d6')
+        if (i === 0) sweat(ctx, cx + widths[i] / 2 + size * 0.15, y - size * 0.45, size * 0.4)
+        break
+      case 'rage':
+        ctx.shadowColor = 'rgba(255,60,0,0.95)'
+        ctx.shadowBlur = 30
+        stroke(line, cx, y, 22, '#2a0000')
+        ctx.shadowBlur = 0
+        fill(line, cx, y, vgrad(y, ['#ffe259', '#ff7a00', '#e01010']))
+        if (i === 0) angerMark(ctx, cx + widths[i] / 2 + size * 0.25, y - size * 0.45, size * 0.6)
+        break
+      case 'cozy':
+        ctx.shadowColor = 'rgba(90,50,10,0.55)'
+        ctx.shadowBlur = 6
+        ctx.shadowOffsetY = 5
+        fill(line, cx, y, '#fff1d6')
+        ctx.shadowColor = 'transparent'
+        break
       case 'pop':
         stroke(line, cx, y, 18, '#111')
         fill(line, cx, y, '#fff')
@@ -416,6 +623,67 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
         stroke(line, cx, y, 18, '#fff')
         fill(line, cx, y, '#141414')
         break
+      case 'title': {
+        // Bold slanted title: a colour block shadow, a thick white rim, ink
+        // face (the look of Chinese short-video cover titles).
+        stroke(line, cx + 10, y + 12, 26, '#2f5bff')
+        fill(line, cx + 10, y + 12, '#2f5bff')
+        stroke(line, cx, y, 26, '#fff')
+        fill(line, cx, y, '#111')
+        break
+      }
+      case 'reels':
+        ctx.shadowColor = 'rgba(0,0,0,0.55)'
+        ctx.shadowBlur = 14
+        ctx.shadowOffsetY = 6
+        stroke(line, cx, y, 16, '#000')
+        ctx.shadowColor = 'transparent'
+        fill(line, cx, y, '#fff')
+        break
+      case 'vlog':
+        ctx.shadowColor = 'rgba(0,0,0,0.4)'
+        ctx.shadowBlur = 10
+        fill(line, cx, y, '#fff')
+        ctx.shadowBlur = 0
+        ctx.fillStyle = '#ffd400'
+        ctx.fillRect(cx - widths[i] / 2, y + size * 0.42, widths[i], 8)
+        break
+      case 'bubbly':
+        stroke(line, cx, y + 8, 34, '#4a1240')
+        stroke(line, cx, y, 30, '#fff')
+        stroke(line, cx, y, 10, '#4a1240')
+        fill(line, cx, y, vgrad(y, ['#ffd1f0', '#ff5fa8', '#ff8a3d']))
+        break
+      case 'hand':
+        ctx.shadowColor = 'rgba(0,0,0,0.5)'
+        ctx.shadowBlur = 8
+        ctx.shadowOffsetY = 3
+        fill(line, cx, y, '#fff')
+        ctx.shadowColor = 'transparent'
+        break
+      case 'elegant':
+        ctx.shadowColor = 'rgba(40,20,0,0.45)'
+        ctx.shadowBlur = 10
+        fill(line, cx, y, vgrad(y, ['#fff6dc', '#e9cf94', '#c79a4b']))
+        ctx.shadowColor = 'transparent'
+        break
+      case 'tube':
+        ctx.shadowColor = '#ff3d9a'
+        ctx.shadowBlur = 34
+        fill(line, cx, y, '#ff6ab8')
+        ctx.shadowBlur = 10
+        fill(line, cx, y, '#ffe6f3')
+        ctx.shadowBlur = 0
+        break
+      case 'cyber':
+        fill(line, cx - 6, y, '#00f0ff')
+        fill(line, cx + 6, y, '#ff1f8f')
+        fill(line, cx, y, '#f4ff3b')
+        break
+      case 'cursive':
+        stroke(line, cx, y, 16, 'rgba(255,255,255,0.92)')
+        fill(line, cx, y, '#121212')
+        break
       case 'marker':
         ctx.save()
         ctx.translate(cx, y)
@@ -436,6 +704,147 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
   })
   if (style === 'glitch') sliceGlitch(ctx, c.width, c.height, text)
   return trimCanvas(c, 6)
+}
+
+/** A repeatable random source for a text (so a redraw matches). */
+function textRandom(text: string, salt = 0) {
+  let seed = 7 + salt
+  for (const ch of text) seed = (seed * 31 + ch.charCodeAt(0)) & 0xffff
+  return () => ((seed = (seed * 1103 + 12345) & 0xffff) / 0xffff)
+}
+
+/** Blood drips hanging under a line of text. */
+function drips(ctx: CanvasRenderingContext2D, x0: number, y: number, w: number, size: number, text: string) {
+  const r = textRandom(text, 3)
+  const n = Math.max(3, Math.round(w / (size * 0.55)))
+  ctx.fillStyle = '#a80000'
+  for (let k = 0; k < n; k++) {
+    if (r() < 0.35) continue
+    const x = x0 + ((k + 0.2 + r() * 0.6) / n) * w
+    const len = size * (0.15 + r() * 0.45)
+    const dw = size * (0.035 + r() * 0.035)
+    ctx.beginPath()
+    ctx.moveTo(x - dw, y - size * 0.1)
+    ctx.lineTo(x - dw * 0.7, y + len)
+    ctx.arc(x, y + len, dw * 0.75, Math.PI, 0, true)
+    ctx.lineTo(x + dw, y - size * 0.1)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(x, y + len + dw * 1.6, dw * 0.85, 0, Math.PI * 2)
+    ctx.fill()
+  }
+}
+
+/** A jagged comic starburst behind the text. */
+function starburst(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, text: string) {
+  const r = textRandom(text, 9)
+  const pts = 22
+  for (const [scale, color] of [[1.12, '#111'], [1, '#e8132b'], [0.86, '#fff']] as const) {
+    ctx.beginPath()
+    for (let k = 0; k < pts * 2; k++) {
+      const a = (k / (pts * 2)) * Math.PI * 2
+      const out = k % 2 === 0 ? 1 + r() * 0.12 : 0.72
+      ctx.lineTo(cx + Math.cos(a) * rx * out * scale, cy + Math.sin(a) * ry * out * scale)
+    }
+    ctx.closePath()
+    ctx.fillStyle = color
+    ctx.fill()
+  }
+}
+
+/** A heart, centred at (x, y), `s` across. */
+function heart(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(0.25)
+  ctx.beginPath()
+  ctx.moveTo(0, s * 0.35)
+  ctx.bezierCurveTo(-s * 0.6, -s * 0.05, -s * 0.35, -s * 0.55, 0, -s * 0.22)
+  ctx.bezierCurveTo(s * 0.35, -s * 0.55, s * 0.6, -s * 0.05, 0, s * 0.35)
+  ctx.fillStyle = color
+  ctx.strokeStyle = '#fff'
+  ctx.lineWidth = s * 0.1
+  ctx.stroke()
+  ctx.fill()
+  ctx.restore()
+}
+
+/** Pink cheeks with three little strokes. */
+function blushMark(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save()
+  ctx.fillStyle = 'rgba(255,110,150,0.75)'
+  ctx.beginPath()
+  ctx.ellipse(x, y, s * 0.55, s * 0.28, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#ff4f86'
+  ctx.lineWidth = s * 0.07
+  ctx.lineCap = 'round'
+  for (let k = -1; k <= 1; k++) {
+    ctx.beginPath()
+    ctx.moveTo(x + k * s * 0.22 - s * 0.06, y + s * 0.12)
+    ctx.lineTo(x + k * s * 0.22 + s * 0.06, y - s * 0.12)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** Slanted rain streaks over a line. */
+function rainLines(ctx: CanvasRenderingContext2D, cx: number, y: number, w: number, size: number, text: string) {
+  const r = textRandom(text, 5)
+  ctx.save()
+  ctx.strokeStyle = 'rgba(200,220,255,0.7)'
+  ctx.lineWidth = 3
+  ctx.lineCap = 'round'
+  for (let k = 0; k < Math.round(w / 40); k++) {
+    const x = cx - w / 2 - size * 0.2 + r() * (w + size * 0.4)
+    const yy = y - size * 0.7 + r() * size * 1.4
+    const l = size * (0.12 + r() * 0.18)
+    ctx.beginPath()
+    ctx.moveTo(x, yy)
+    ctx.lineTo(x - l * 0.25, yy + l)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** A drop shape (tear, sweat), point up. */
+function drop(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, fillColor: string) {
+  ctx.beginPath()
+  ctx.moveTo(x, y - s * 0.6)
+  ctx.bezierCurveTo(x + s * 0.1, y - s * 0.3, x + s * 0.4, y - s * 0.05, x + s * 0.4, y + s * 0.18)
+  ctx.arc(x, y + s * 0.18, s * 0.4, 0, Math.PI)
+  ctx.bezierCurveTo(x - s * 0.4, y - s * 0.05, x - s * 0.1, y - s * 0.3, x, y - s * 0.6)
+  ctx.fillStyle = fillColor
+  ctx.fill()
+  ctx.strokeStyle = '#fff'
+  ctx.lineWidth = s * 0.08
+  ctx.stroke()
+}
+
+function tearDrops(ctx: CanvasRenderingContext2D, cx: number, y: number, w: number, size: number, text: string) {
+  const r = textRandom(text, 7)
+  const n = Math.max(2, Math.round(w / (size * 1.2)))
+  for (let k = 0; k < n; k++) drop(ctx, cx - w / 2 + ((k + 0.3 + r() * 0.4) / n) * w, y + size * (0.62 + r() * 0.25), size * (0.22 + r() * 0.1), '#58b6ff')
+}
+
+/** An anime sweat drop. */
+const sweat = (ctx: CanvasRenderingContext2D, x: number, y: number, s: number) => drop(ctx, x, y, s, '#7cc8ff')
+
+/** An anime anger mark (four bent strokes). */
+function angerMark(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.strokeStyle = '#ff1a1a'
+  ctx.lineWidth = s * 0.16
+  ctx.lineCap = 'round'
+  for (let k = 0; k < 4; k++) {
+    ctx.rotate(Math.PI / 2)
+    ctx.beginPath()
+    ctx.moveTo(s * 0.12, -s * 0.45)
+    ctx.quadraticCurveTo(s * 0.12, -s * 0.12, s * 0.45, -s * 0.12)
+    ctx.stroke()
+  }
+  ctx.restore()
 }
 
 /** Shifts a few horizontal bands sideways (a "glitch"), the same way for the

@@ -1,4 +1,4 @@
-import { ART, artImage, emojiCanvas, photoSticker, textCanvas, textReady } from '../stickers'
+import { artFrames, artStill, emojiCanvas, findArt, photoSticker, textCanvas, textReady } from '../stickers'
 
 // Text and stickers laid over a video, each for a stretch of time: where it
 // sits (a center, a width as a fraction of the frame's width, a rotation —
@@ -102,6 +102,8 @@ export interface Overlay {
   id: number
   src: OverlaySource
   img: CanvasImageSource
+  /** An animated sticker's frames: the bitmap `t` seconds after it starts. */
+  frame?: (t: number) => CanvasImageSource
   /** height / width of the bitmap */
   ratio: number
   /** center, normalized to the frame */
@@ -204,9 +206,14 @@ export const newOverlayId = () => nextId++
 export const reserveOverlayIds = (ids: number[]) => void (nextId = Math.max(nextId, ...ids.map((i) => i + 1)))
 
 /** The bitmap for an overlay's source. */
-export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasImageSource; ratio: number }> {
+export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasImageSource; ratio: number; frame?: (t: number) => CanvasImageSource }> {
   let img: CanvasImageSource
   let ratio: number
+  if (src.type === 'art') {
+    const a = findArt(src.id)
+    const anim = await artFrames(a)
+    if (anim) return { img: anim.frame(0), ratio: anim.ratio, frame: anim.frame }
+  }
   if (src.type === 'text') {
     await textReady(src.text, src.style)
     const c = textCanvas(src.text, src.style)
@@ -216,10 +223,7 @@ export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasIma
     img = emojiCanvas(src.char)
     ratio = 1
   } else if (src.type === 'art') {
-    const a = ART.find((x) => x.id === src.id) ?? ART[0]
-    const im = await artImage(a.svg)
-    img = im
-    ratio = im.naturalHeight / im.naturalWidth || 1
+    ;({ img, ratio } = await artStill(findArt(src.id)))
   } else {
     const c = await photoSticker(src.blob instanceof File ? src.blob : new File([src.blob], 'photo', { type: src.blob.type }))
     img = c
@@ -231,7 +235,7 @@ export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasIma
 /** A label for the timeline. */
 export function overlayLabel(o: Pick<Overlay, 'src'>) {
   const s = o.src
-  return s.type === 'text' ? s.text : s.type === 'emoji' ? s.char : s.type === 'art' ? (ART.find((a) => a.id === s.id)?.label ?? 'Sticker') : 'Photo'
+  return s.type === 'text' ? s.text : s.type === 'emoji' ? s.char : s.type === 'art' ? findArt(s.id).label : 'Photo'
 }
 
 /** Rows for the timeline: overlays that overlap in time go on separate
@@ -380,16 +384,16 @@ export function drawOverlays(ctx: CanvasRenderingContext2D, list: Overlay[], t: 
       ctx.rect(-w / 2 + w * p.hide, -h / 2, w * (p.reveal - p.hide), h)
       ctx.clip()
     }
-    ctx.drawImage(o.img, -w / 2, -h / 2, w, h)
+    ctx.drawImage(o.frame ? o.frame(t - o.start) : o.img, -w / 2, -h / 2, w, h)
     ctx.restore()
   }
 }
 
 // ---- Saving --------------------------------------------------------------------------
 
-export type SavedOverlay = Omit<Overlay, 'img' | 'ratio'>
+export type SavedOverlay = Omit<Overlay, 'img' | 'ratio' | 'frame'>
 
-export const saveOverlay = ({ img: _img, ratio: _ratio, ...rest }: Overlay): SavedOverlay => rest
+export const saveOverlay = ({ img: _img, ratio: _ratio, frame: _frame, ...rest }: Overlay): SavedOverlay => rest
 
 export async function loadOverlays(list: SavedOverlay[]): Promise<Overlay[]> {
   const out: Overlay[] = []

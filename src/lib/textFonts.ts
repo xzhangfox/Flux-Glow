@@ -1,13 +1,16 @@
 // Display fonts for text stickers and video titles. All are free to use
-// commercially and embed (SIL Open Font License, or Apache 2.0 for Luckiest
-// Guy and Permanent Marker), served by Google Fonts; see docs/ASSETS.md.
+// commercially and embed (SIL Open Font License, or Apache 2.0 for Special Elite, Luckiest
+// Guy and Permanent Marker), served by Google Fonts, except Smiley Sans
+// (得意黑, OFL), served from public/fonts/; see docs/ASSETS.md.
 // They're only fetched when text is first styled, and Google's CSS splits the
 // Chinese ones into small pieces by character, so only the characters
 // actually typed are downloaded.
 
 const CSS =
   'https://fonts.googleapis.com/css2?family=Bangers&family=Bungee&family=Luckiest+Guy&family=Pacifico&family=Permanent+Marker' +
-  '&family=Ma+Shan+Zheng&family=Long+Cang&family=ZCOOL+KuaiLe&family=ZCOOL+QingKe+HuangYou&family=Noto+Sans+SC:wght@700;900&display=swap'
+  '&family=Anton&family=Bebas+Neue&family=Titan+One&family=Monoton&family=Rubik+Glitch&family=Playfair+Display:ital,wght@1,700' +
+  '&family=Creepster&family=Special+Elite&family=Great+Vibes&family=Caveat:wght@700&family=Noto+Serif+SC:wght@700;900' +
+  '&family=Ma+Shan+Zheng&family=Long+Cang&family=ZCOOL+KuaiLe&family=ZCOOL+QingKe+HuangYou&family=ZCOOL+XiaoWei&family=Zhi+Mang+Xing&family=Liu+Jian+Mao+Cao&family=Noto+Sans+SC:wght@700;900&display=swap'
 
 /** Chinese fallback after a Latin display font (which has no CJK glyphs). */
 export const CJK_HEAVY = '"Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'
@@ -20,6 +23,8 @@ function link() {
   l.rel = 'stylesheet'
   l.href = CSS
   document.head.appendChild(l)
+  // 得意黑 is slanted by design; registered as the normal style of its family.
+  if (typeof FontFace !== 'undefined') document.fonts.add(new FontFace('Smiley Sans', 'url(/fonts/smiley-sans.woff2) format("woff2")', { display: 'swap' }))
 }
 
 /** Resolves once the faces in `font` that `text` needs are loaded (or after

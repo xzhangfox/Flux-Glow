@@ -11,7 +11,7 @@ import { ART_LOOP, KEY_SNAP, NEW_LEN, withKey, drawOverlays, followFrom, loadOve
 import { loadDraft, saveDraft, sigOf, type DraftEdits } from '../lib/video/draft'
 import { stripFrames } from '../lib/video/strip'
 import { useHistory } from '../lib/history'
-import { ART, hitSticker } from '../lib/stickers'
+import { hitSticker } from '../lib/stickers'
 import Timeline, { type TimelineHandle } from './video/Timeline'
 import OverlayPanel from './video/OverlayPanel'
 import DanmakuPanel, { type DanmakuStyle } from './video/DanmakuPanel'
@@ -30,6 +30,8 @@ import MusicPanel from './video/MusicPanel'
 import { PreviewAudio } from '../lib/video/previewAudio'
 import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type SceneClip, type SceneKind } from '../lib/video/scene'
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
+import { MoodPanel } from './video/MoodPanel'
+import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
 import { EFFECTS, EFFECT_THUMBS, effectsChanged, findEffect, onEffectReady, prepareEffect } from '../lib/effects'
@@ -77,7 +79,9 @@ import {
   IconVolume,
   IconVolumeOff,
   IconWand,
+  IconMood,
 } from './icons'
+import { moodSample } from './MoodChips'
 
 // The video editor: every person found in the clip gets their own Beauty,
 // Shape, Look and Effect — or one setting for everyone — over a frame-wide
@@ -99,7 +103,7 @@ const colorOf = (id: number) => PERSON_COLORS[(id - 1) % PERSON_COLORS.length]
 const STRIP_FRAMES = 24
 
 type Phase = 'preparing' | 'analyzing' | 'ready' | 'error'
-type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed' | 'captions'
+type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed' | 'captions' | 'moods'
 /** Panels about the clip's timeline, not the people in it. */
 const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut', 'scenes', 'scene', 'music', 'speed', 'captions'])
 type Target = 'all' | number
@@ -1043,7 +1047,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const addFromPanel = (req: StickerRequest) => {
     if (req.kind === 'text') void addOverlay({ type: 'text', text: req.text, style: req.style })
     else if (req.kind === 'emoji') void addOverlay({ type: 'emoji', char: req.char })
-    else if (req.kind === 'art') void addOverlay({ type: 'art', id: ART.find((a) => a.svg === req.svg)?.id ?? ART[0].id })
+    else if (req.kind === 'art') void addOverlay({ type: 'art', id: req.id })
     else void addOverlay({ type: 'photo', blob: req.file })
   }
   // ---- Auto captions (computer only) ----
@@ -1135,6 +1139,13 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setScenes((l) => l.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   }
   const selSceneClip = scenes.find((c) => c.id === selScene) ?? null
+
+  // ---- Moods: a matching text, sound and effect at once ----
+  const applyMood = async (m: Mood) => {
+    addScene(m.effects[0])
+    await addSound({ type: 'lib', id: m.sounds[0] })
+    await addOverlay({ type: 'text', text: moodSample(m), style: m.text[0] })
+  }
 
   // ---- Parts cut out ----
   const addCut = () => {
@@ -1646,6 +1657,15 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onDone={() => setSelDm(null)}
               />
             )}
+            {panel === 'moods' && (
+              <MoodPanel
+                onText={(text, style) => void addOverlay({ type: 'text', text, style })}
+                onSticker={(id) => void addOverlay({ type: 'art', id })}
+                onSound={(id) => void addSound({ type: 'lib', id })}
+                onEffect={addScene}
+                onApply={(m) => void applyMood(m)}
+              />
+            )}
             {panel === 'sounds' && (
               <SoundLibraryPanel
                 count={sounds.length}
@@ -2094,6 +2114,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
 
           {/* Tools */}
           <div className="flex items-center justify-between gap-0.5 mt-2 overflow-x-auto no-scrollbar -mx-1 px-1">
+            <TrayButton icon={IconMood} label="Mood" active={panel === 'moods'} onClick={() => setPanel((v) => (v === 'moods' ? null : 'moods'))} />
             <TrayButton icon={IconText} label="Text" active={panel === 'text'} dot={overlays.some((o) => o.src.type === 'text')} onClick={() => setPanel((v) => (v === 'text' ? null : 'text'))} />
             <TrayButton icon={IconSticker} label="Stickers" active={panel === 'stickers'} dot={overlays.some((o) => o.src.type !== 'text')} onClick={() => setPanel((v) => (v === 'stickers' ? null : 'stickers'))} />
             <TrayButton icon={IconFx} label="Scene" active={panel === 'scenes' || panel === 'scene'} dot={scenes.length > 0} onClick={() => setPanel((v) => (v === 'scenes' ? null : 'scenes'))} />

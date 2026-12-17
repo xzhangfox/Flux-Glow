@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import { SCENES, sceneLabel, type SceneClip, type SceneKind } from '../../lib/video/scene'
 import { IconClose } from '../icons'
+import MoodChips, { useMood } from '../MoodChips'
 
 // Scene effects: pick one to add it at the playhead (its length on the
 // timeline, from there); a picked one on the timeline: how strong, a copy,
 // or delete.
 
-const GROUPS = ['Camera', 'Look', 'Particles'] as const
+const GROUPS = ['Mood', 'Camera', 'Look', 'Particles'] as const
 
 export function SceneLibraryPanel({ count, onAdd, onClearAll }: { count: number; onAdd: (k: SceneKind) => void; onClearAll: () => void }) {
-  const [group, setGroup] = useState<(typeof GROUPS)[number]>('Camera')
+  const [group, setGroup] = useState<(typeof GROUPS)[number]>('Mood')
+  const [mood, setMood] = useMood()
+  const list = group === 'Mood' ? mood.effects.map((id) => SCENES.find((s) => s.id === id)!) : SCENES.filter((s) => s.group === group)
   return (
     <div>
       <div className="flex items-center justify-between h-7 mb-2">
@@ -25,8 +28,9 @@ export function SceneLibraryPanel({ count, onAdd, onClearAll }: { count: number;
           </button>
         ))}
       </div>
+      {group === 'Mood' && <MoodChips value={mood.id} onChange={setMood} className="mb-2" />}
       <div className="grid grid-cols-3 gap-1.5 mb-1">
-        {SCENES.filter((s) => s.group === group).map((s) => (
+        {list.map((s) => (
           <button key={s.id} onClick={() => onAdd(s.id)} aria-label={`Add ${s.label}`} className="h-11 rounded-xl border border-white/10 bg-white/[0.05] flex items-center gap-1.5 px-2 active:scale-95 transition">
             <span className="text-[17px] leading-none">{s.icon}</span>
             <span className="text-[11.5px] font-semibold text-white/85 truncate">{s.label}</span>

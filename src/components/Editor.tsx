@@ -28,7 +28,7 @@ import VideoReview from './VideoReview'
 import type { RecordView } from '../lib/video/render'
 import { downloadBlob, isIOS, isVideoFile, timestampedName } from '../lib/save'
 import { renderFaceThumbs } from '../lib/thumbs'
-import { artImage, drawStickers, emojiCanvas, photoSticker, placeSticker, textCanvas, textReady, type Sticker } from '../lib/stickers'
+import { artStill, drawStickers, findArt, emojiCanvas, photoSticker, placeSticker, textCanvas, textReady, type Sticker } from '../lib/stickers'
 import ZoomControl from './ZoomControl'
 import { DIGITAL_ZOOM_RANGE, cropZoom, wideZoom, type ZoomRange } from '../lib/zoom'
 import {
@@ -921,9 +921,7 @@ export default function Editor({
     let w = 0.3
     try {
       if (req.kind === 'art') {
-        const el = await artImage(req.svg)
-        img = el
-        ratio = el.naturalHeight / el.naturalWidth || 1
+        ;({ img, ratio } = await artStill(findArt(req.id)))
       } else if (req.kind === 'emoji') {
         img = emojiCanvas(req.char)
         ratio = 1
