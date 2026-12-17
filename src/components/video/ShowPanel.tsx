@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ART, artThumb } from '../../lib/stickers'
 import { cardImage, type Badge, type CardSpec } from '../../lib/show/card'
+import { EMOTIONS, type EmotionId } from '../../lib/show/emotions'
 import { IconImage, IconPlus } from '../icons'
 
 // The show kit (California Disco): the hosts' heads and reactions, talk
@@ -13,8 +14,21 @@ const seg = (on: boolean) => `h-8 px-3 rounded-full text-[11.5px] font-semibold 
 const field = 'w-full min-w-0 h-9 px-3 rounded-xl bg-white/[0.08] border border-white/15 text-[13px] text-white placeholder:text-white/40 outline-none focus:border-primary/70'
 const head = 'text-[10.5px] font-semibold uppercase tracking-wide text-white/45 mb-1.5'
 
-export function ShowPanel({ onHost, onBubble, onCard, editing, onDoneEditing }: {
+/** m:ss.s */
+const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
+
+export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPauses, onHook, onClearIntro, onClearAuto, onBubble, onCard, editing, onDoneEditing }: {
   onHost: (artId: string) => void
+  /** a whole emotion beat (sticker, bubble, sounds, effect) for a host at the playhead */
+  onEmotion: (id: EmotionId, host: 'husky' | 'fox') => void
+  /** the auto edit: why it can't run (or null), what it's doing (or null), whether it's made anything */
+  auto: { blocked: string | null; busy: string | null; made: boolean; brain: 'rules' | 'gemini'; cutPauses: boolean; signedIn: boolean; hook: boolean; intro: { s0: number; s1: number } | null }
+  onAuto: () => void
+  onBrain: (b: 'rules' | 'gemini') => void
+  onCutPauses: (on: boolean) => void
+  onHook: (on: boolean) => void
+  onClearIntro: () => void
+  onClearAuto: () => void
   onBubble: (text: string, who: BubbleWho, tail: 'l' | 'r') => void
   onCard: (card: CardSpec, editId?: number) => void
   editing?: { id: number; card: CardSpec } | null
@@ -38,6 +52,71 @@ export function ShowPanel({ onHost, onBubble, onCard, editing, onDoneEditing }: 
 
       {tab === 'talk' && (
         <>
+          <div className="mb-3 p-2.5 rounded-xl bg-primary/10 border border-primary/25">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={onAuto}
+                disabled={!!auto.busy}
+                aria-disabled={!!auto.blocked}
+                className={`h-9 px-3.5 rounded-xl text-[13px] font-semibold flex-shrink-0 active:scale-95 transition ${auto.blocked || auto.busy ? 'bg-white/10 text-white/50' : 'bg-primary text-black'}`}
+              >
+                {auto.busy ? 'Working…' : auto.made ? '✨ Auto edit again' : '✨ Auto edit'}
+              </button>
+              {auto.made && !auto.busy && (
+                <button onClick={onClearAuto} className="h-9 px-3 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] text-white/80 flex-shrink-0">
+                  Clear it
+                </button>
+              )}
+              <div className="ml-auto flex gap-1 flex-shrink-0" role="radiogroup" aria-label="Who picks the moments">
+                {(['rules', 'gemini'] as const).map((b) => (
+                  <button key={b} role="radio" aria-checked={auto.brain === b} disabled={!!auto.busy} onClick={() => onBrain(b)} className={seg(auto.brain === b)}>
+                    {b === 'rules' ? 'On device' : 'Gemini'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="mt-2 flex items-center gap-2 text-[11.5px] text-white/75">
+              <input type="checkbox" checked={auto.cutPauses} disabled={!!auto.busy} onChange={(e) => onCutPauses(e.target.checked)} className="accent-primary" />
+              Cut the pauses nobody talks in
+            </label>
+            <label className="mt-1 flex items-center gap-2 text-[11.5px] text-white/75">
+              <input type="checkbox" checked={auto.hook} disabled={!!auto.busy} onChange={(e) => onHook(e.target.checked)} className="accent-primary" />
+              Start with a hook: the best moment plays first
+            </label>
+            {auto.intro && (
+              <div className="mt-1.5 flex items-center gap-2 text-[11.5px] text-white/80">
+                <span>
+                  Cold open: {clock(auto.intro.s0)}–{clock(auto.intro.s1)} plays first
+                </span>
+                <button onClick={onClearIntro} className="h-6 px-2 rounded-full bg-white/10 text-white/80 text-[11px]">Remove</button>
+              </div>
+            )}
+            <p className="text-[11px] text-white/60 mt-1.5 leading-snug">
+              {auto.busy ?? auto.blocked ?? (auto.brain === 'gemini' && !auto.signedIn
+                ? 'Gemini needs your Flux account (1 Flux Token a clip): Auto edit asks you to sign in. On device is free.'
+                : auto.brain === 'gemini'
+                ? 'Captions, laughs and faces found here; Gemini then reads the talk, looks at the key moments and picks where the hosts react and what the bubbles say. All on the tracks to change.'
+                : 'Captions, then a reaction, bubble, sound and effect wherever the hosts laugh, gasp, say something that calls for one… All on the tracks to change.')}
+            </p>
+          </div>
+
+          <p className={head}>Emotions · sticker, bubble, sound and effect in one</p>
+          <div className="flex gap-1.5 mb-1.5">
+            {(['husky', 'fox'] as const).map((h) => (
+              <button key={h} onClick={() => setWho(h)} className={seg((who === 'bar' ? 'fox' : who) === h)}>
+                {h === 'husky' ? 'Husky' : 'Fox'}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {EMOTIONS.map((e) => (
+              <button key={e.id} onClick={() => onEmotion(e.id, who === 'husky' ? 'husky' : 'fox')} aria-label={`Add ${e.label}`} className="h-9 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] text-white/85 flex items-center gap-1 active:scale-95 transition">
+                <span className="text-[15px] leading-none">{e.icon}</span>
+                {e.label}
+              </button>
+            ))}
+          </div>
+
           {(['husky', 'fox'] as const).map((h) => (
             <div key={h}>
               <p className={head}>{h === 'husky' ? 'Husky' : 'Fox'}</p>

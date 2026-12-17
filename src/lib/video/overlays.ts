@@ -127,6 +127,8 @@ export interface Overlay {
   keys?: Key[]
   /** Made by auto captions (removed together, made again together). */
   caption?: boolean
+  /** Made by the show's auto edit (cleared together when it runs again). */
+  auto?: boolean
 }
 
 export interface Key {

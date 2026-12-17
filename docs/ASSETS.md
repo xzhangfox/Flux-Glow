@@ -93,3 +93,12 @@ suit each scene.
 
 - Husky and fox avatars (`avatars.ts`): original vector drawings traced from Glow's own 3D head effects (`huskyhead`, `foxhead`), recoloured with the show palette and turned into pixel art in code. No third-party art.
 - Talk bubbles and title bar (`stickers.ts`, `say-*` text styles) and the insert card (`card.ts`): drawn in code, pixel art. Font: Fusion Pixel 12px Proportional (简体), SIL OFL 1.1, by TakWolf, https://github.com/TakWolf/fusion-pixel-font (release 2026.08.11), self-hosted in `public/fonts/fusion-pixel/` as WOFF2 subsets taken from the npm package `@vp-tw/cjk-web-fonts-fusion-pixel-font` 0.0.1; licence text in `OFL.txt` there. Smiley Sans is the fallback.
+
+## Laughter model (`public/models/ced-mini.int8.onnx`)
+
+CED mini ([RicherMans/CED](https://github.com/RicherMans/CED), **Apache-2.0**),
+the int8 ONNX export published by
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/audio-tagging-models)
+(Apache-2.0). Trained on AudioSet; the app reads only its laughter classes
+(`src/lib/show/cues.ts` `LAUGH_CLASSES`). Runs in the browser, in the captions
+worker.

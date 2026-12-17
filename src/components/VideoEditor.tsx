@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject, type SVGProps } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject, type SVGProps } from 'react'
 import { DEFAULT_PARAMS, faceFocus, processFaces, type EditParams, type FaceEdit, type NumericParam } from '../lib/pipeline'
 import { analyzeVideo, preloadVideoModels, type PersonInfo, type VideoAnalysis } from '../lib/video/analyze'
 import { canExportVideo, exportVideo, fpsChoices, planExport, probeSource, sizeChoices, type BitrateTier, type ExportResult, type SourceInfo } from '../lib/video/export'
@@ -21,7 +21,7 @@ import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpe
 import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
 import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
-import { captionLines, speechAudio, transcribe } from '../lib/video/captions'
+import { captionLines, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
 import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
@@ -32,6 +32,8 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
+import { askGemini, beatsFrom, emotion, findMoments, framed, hookOf, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { grabFrames, laughsFrom, pauses, soundOf, type Sound } from '../lib/show/cues'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
@@ -85,6 +87,8 @@ import {
   IconMic,
 } from './icons'
 import { moodSample } from './MoodChips'
+import AccountSheet from './AccountSheet'
+import { currentUser, subscribeAccount } from '../lib/account'
 
 // The video editor: every person found in the clip gets their own Beauty,
 // Shape, Look and Effect — or one setting for everyone — over a frame-wide
@@ -293,6 +297,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [musicBusy, setMusicBusy] = useState(false)
   const [speeds, setSpeeds] = useState<Speed[]>([])
   const [freezes, setFreezes] = useState<Freeze[]>([])
+  // the cold open: a part (source seconds) played first as a hook
+  const [intro, setIntro] = useState<Range | null>(null)
   // (the part picked: a speed, or a still)
   const [selTime, setSelTime] = useState<{ kind: 'speed' | 'freeze'; id: number } | null>(null)
   const audioRef = useRef<PreviewAudio | null>(null)
@@ -305,7 +311,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
-  const timeMap = useMemo(() => new TimeMap({ start: trim.start, end: trim.end ?? duration }, cuts, speeds, freezes), [trim, duration, cuts, speeds, freezes])
+  const timeMap = useMemo(() => new TimeMap({ start: trim.start, end: trim.end ?? duration }, cuts, speeds, freezes, intro), [trim, duration, cuts, speeds, freezes, intro])
   const [aspect, setAspect] = useState(9 / 16)
   const [showBefore, setShowBefore] = useState(false)
   const [tags, setTags] = useState<{ id: number; x0: number; y0: number; x1: number; y1: number }[]>([])
@@ -459,6 +465,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           setMusic(d.music ?? null)
           setSpeeds(d.speeds ?? [])
           setFreezes(d.freezes ?? [])
+          setIntro(d.intro ?? null)
           reserveTimeIds([...(d.speeds ?? []), ...(d.freezes ?? [])].map((x) => x.id))
           const ov = await loadOverlays(d.overlays)
           if (ac.signal.aborted) return
@@ -641,6 +648,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       let o: number
       if (cur && still(cur)) o = clock.o + (now - clock.at) / 1000
       else if (cur && v.currentTime >= cur.s1 - 1e-3) o = cur.o1
+      // (inside the part playing — the cold open's source plays again later, so not map.out)
+      else if (cur && v.currentTime >= cur.s0 - 0.05) o = cur.o0 + Math.max(0, v.currentTime - cur.s0) / cur.rate
       else o = map.out(v.currentTime)
       if (o >= map.duration - 0.01) {
         quiet.current.pause = 0
@@ -682,6 +691,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         setTime(v.currentTime)
       }
       raf = requestAnimationFrame(step)
+    }
+    // (played from the start: the cold open first)
+    const map0 = state.current.timeMap
+    if (map0.intro && v.currentTime <= map0.start + 0.05) {
+      cur = map0.segs[0]
+      v.currentTime = map0.intro.s0
     }
     raf = requestAnimationFrame(step)
     return () => {
@@ -865,7 +880,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const customised = (id: number) => !!per[id] && !sameParams(per[id], all)
 
   // ---- Undo, and the draft kept on this device ----
-  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes])
+  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro])
   const applyHist = useCallback((v: typeof histValue) => {
     dirty.current = true
     setAll(v.all)
@@ -881,6 +896,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setMusic(v.music)
     setSpeeds(v.speeds)
     setFreezes(v.freezes)
+    setIntro(v.intro)
     setSelTime(null)
     audioRef.current?.setVolume(v.volume)
     setSelOv((id) => (id !== null && v.overlays.some((o) => o.id === id) ? id : null))
@@ -924,7 +940,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [histValue, phase, source, fixedCam])
-  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes })
+  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro })
 
   // ---- Scrubbing and the cut ----
   const end = trim.end ?? duration
@@ -1054,19 +1070,31 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     else void addOverlay({ type: 'photo', blob: req.file })
   }
   // ---- Auto captions (computer only) ----
-  const makeCaptions = async () => {
-    if (!source) return
+  /** Captions for what's said, put on the caption track (replacing the
+   *  last ones): the lines, in the clip's seconds, or null on failure. */
+  /** Captions the clip (replacing earlier captions); `heard` gets the sound it decoded. */
+  const runCaptions = async (heard?: (audio: Float32Array) => void, laughed?: (score: Float32Array) => void): Promise<CaptionLine[] | null> => {
+    if (!source) return null
     setCapStatus({ kind: 'audio' })
     try {
       const audio = await speechAudio(source, trim.start, end)
       if (!audio) throw new Error('this clip has no sound')
-      // (a mock for trying the panel without the model: ?captions=mock)
-      const chunks = new URLSearchParams(location.search).get('captions') === 'mock'
+      heard?.(audio)
+      // (a mock for trying the panel without the model: ?captions=mock; ?captions=show for a two-host talk)
+      const mock = new URLSearchParams(location.search).get('captions')
+      const chunks = mock === 'mock'
         ? [{ text: '大家好，欢迎来到我的频道，今天我们一起去海边看日落', timestamp: [0.2, 3.4] as [number, number] }, { text: 'Hello everyone and welcome back', timestamp: [3.6, 5.5] as [number, number] }]
-        : await transcribe(audio, capLang, (m) => {
-            if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
-            else if (m.type === 'listening') setCapStatus({ kind: 'listening' })
-          })
+        : mock === 'show'
+          ? [
+              { text: '你知道吗我昨天中奖了', timestamp: [0.2, 1.6] as [number, number] },
+              { text: '真的假的', timestamp: [1.8, 2.6] as [number, number] },
+              { text: '哈哈哈哈笑死我了', timestamp: [3.0, 4.2] as [number, number] },
+              { text: '行吧随便你', timestamp: [4.6, 5.6] as [number, number] },
+            ]
+          : await transcribe(audio, capLang, (m) => {
+              if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
+              else if (m.type === 'listening') setCapStatus({ kind: 'listening' })
+            }, laughed)
       const lines = captionLines(chunks, trim.start, end - trim.start)
       const made: Overlay[] = []
       for (const l of lines) {
@@ -1077,11 +1105,17 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       dirty.current = true
       setOverlays((list) => [...list.filter((o) => !o.caption), ...made])
       setCapStatus({ kind: 'idle' })
-      showToast(made.length ? `${made.length} captions added — tap one to fix a word` : 'No speech found')
-      renderSoon()
+      return lines
     } catch (e) {
       setCapStatus({ kind: 'error', message: (e as Error).message })
+      return null
     }
+  }
+  const makeCaptions = async () => {
+    const lines = await runCaptions()
+    if (!lines) return
+    showToast(lines.length ? `${lines.length} captions added — tap one to fix a word` : 'No speech found')
+    renderSoon()
   }
   const setOverlayText = async (id: number, text: string, style: string) => {
     const o = overlays.find((x) => x.id === id)
@@ -1147,31 +1181,33 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [editCard, setEditCard] = useState<{ id: number; card: CardSpec } | null>(null)
   /** Who's the husky / the fox here: whoever wears that head, else the
    *  leftmost / rightmost face. */
-  const hostPerson = (host: 'husky' | 'fox'): number | null => {
-    const boxes = analysisRef.current?.boxesAt(time) ?? []
-    if (!boxes.length) return null
-    const worn = boxes.find((b) => paramsFor(b.id)?.effectId === (host === 'fox' ? 'foxhead' : 'huskyhead'))
-    if (worn) return worn.id
+  const hostPerson = (host: 'husky' | 'fox', at = time): number | null => {
+    const boxes = analysisRef.current?.boxesAt(at) ?? []
+    const worn = wornBy(host)
+    if (worn !== null) return worn
     if (boxes.length < 2) return null
     const byX = [...boxes].sort((a, b) => a.box.x0 + a.box.x1 - (b.box.x0 + b.box.x1))
     return (host === 'husky' ? byX[0] : byX[byX.length - 1]).id
   }
-  const addBubble = async (text: string, who: BubbleWho, tail: 'l' | 'r') => {
+  /** The person wearing that host's head effect, if anyone is. */
+  const wornBy = (host: 'husky' | 'fox'): number | null =>
+    analysisRef.current?.people.find((p) => paramsFor(p.id)?.effectId === (host === 'fox' ? 'foxhead' : 'huskyhead'))?.id ?? null
+  /** A talk bubble at `at`, over the host's head on the tail's side, following them. */
+  const makeBubble = async (text: string, who: BubbleWho, tail: 'l' | 'r', at: number): Promise<Overlay | null> => {
     const src: OverlaySource = { type: 'text', text, style: who === 'bar' ? 'say-bar' : `say-${who}-${tail}` }
     let made
     try {
       made = await overlayImage(src)
     } catch {
-      return showToast("Couldn't add that")
+      return null
     }
-    videoRef.current?.pause()
-    const start = Math.min(Math.max(time, trim.start), Math.max(trim.start, end - 0.5))
-    const len = who === 'bar' ? 2.5 : 1.5
+    const start = Math.min(Math.max(at, trim.start), Math.max(trim.start, end - 0.5))
+    const len = who === 'bar' ? 2.5 : 1.6
     // its height, as a share of the frame's
     const hf = who === 'bar' ? 0.11 : 0.15
     const w = Math.min(0.5, hf / (made.ratio * aspect))
-    const person = who === 'bar' ? null : hostPerson(who)
-    const b = person !== null ? faceAt(person, time) : null
+    const person = who === 'bar' ? null : hostPerson(who, start)
+    const b = person !== null ? faceAt(person, start) : null
     let x = who === 'bar' ? 0.5 : who === 'husky' ? 0.3 : 0.7
     let y = who === 'bar' ? 0.1 : 0.22
     if (b) {
@@ -1181,7 +1217,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     }
     x = Math.min(1 - w / 2, Math.max(w / 2, x))
     y = Math.max(hf / 2 + 0.01, y)
-    const o: Overlay = {
+    return {
       id: newOverlayId(),
       src,
       ...made,
@@ -1196,10 +1232,164 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       loop: 'none',
       follow: b && person !== null ? followFrom(person, x, y, w, b) : null,
     }
+  }
+  const addBubble = async (text: string, who: BubbleWho, tail: 'l' | 'r') => {
+    videoRef.current?.pause()
+    const o = await makeBubble(text, who, tail, time)
+    if (!o) return showToast("Couldn't add that")
     dirty.current = true
     setOverlays((l) => [...l, o])
     setSelOv(o.id)
     setPanel('overlay')
+  }
+  /** An emotion beat at `at` for a host: their reaction in their corner of
+   *  the frame (husky left, fox right), a talk bubble over their head, the
+   *  template's sounds and scene effect. `auto`: made by the auto edit. */
+  const makeBeat = async (id: EmotionId, host: 'husky' | 'fox', at: number, say: string | null, auto: boolean) => {
+    const e = emotion(id)
+    const start = Math.min(Math.max(at, trim.start), Math.max(trim.start, end - 0.5))
+    const ov: Overlay[] = []
+    const art: OverlaySource = { type: 'art', id: `show-${host}-${id}` }
+    try {
+      const made = await overlayImage(art)
+      const hf = 0.3
+      const w = hf / (made.ratio * aspect)
+      ov.push({ id: newOverlayId(), src: art, ...made, x: host === 'husky' ? w / 2 + 0.02 : 1 - w / 2 - 0.02, y: 1 - hf / 2 - 0.03, w, rot: 0, start, end: Math.min(end, start + 2.2), animIn: 'pop', animOut: 'pop', loop: 'none', auto })
+    } catch {
+      // (no sticker: the rest still goes in)
+    }
+    const bubble = await makeBubble(say ?? e.say, host, host === 'husky' ? 'l' : 'r', start + 0.15)
+    if (bubble) ov.push({ ...bubble, auto })
+    const snd: SoundClip[] = []
+    for (const x of e.sounds) {
+      const src: SoundSource = { type: 'lib', id: x.id }
+      try {
+        const buf = await soundBuffer(src)
+        if (start + x.at < end) snd.push({ id: newSoundId(), src, start: start + x.at, length: buf.duration, volume: x.volume, auto })
+      } catch {
+        // (a sound that won't load is left out)
+      }
+    }
+    const sc: SceneClip = { id: newSceneId(), kind: e.scene.kind, start, end: Math.min(end, start + e.scene.len), strength: e.scene.strength, auto }
+    return { ov, snd, sc }
+  }
+  const addBeat = async (id: EmotionId, host: 'husky' | 'fox') => {
+    videoRef.current?.pause()
+    const b = await makeBeat(id, host, time, null, false)
+    dirty.current = true
+    setOverlays((l) => [...l, ...b.ov])
+    setSounds((l) => [...l, ...b.snd])
+    setScenes((l) => [...l, b.sc])
+    showToast(`${emotion(id).label}: sticker, bubble, ${b.snd.length} sound${b.snd.length === 1 ? '' : 's'} and ${sceneLabel(b.sc.kind)} added`)
+    seek(Math.min(end - 0.01, time + 0.4))
+  }
+  // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
+  const [autoBusy, setAutoBusy] = useState<string | null>(null)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const signedInUser = useSyncExternalStore(subscribeAccount, currentUser)
+  // who picks the moments: the on-device word lists, or Gemini reading the captions
+  const [autoBrain, setAutoBrain] = useState<'rules' | 'gemini'>(() => (localStorage.getItem('glow_auto_brain') === 'gemini' ? 'gemini' : 'rules'))
+  const chooseBrain = (b: 'rules' | 'gemini') => {
+    setAutoBrain(b)
+    localStorage.setItem('glow_auto_brain', b)
+  }
+  const autoBlocked = (): string | null => {
+    if (!isDesktop) return 'Auto edit runs on a computer (it listens to the whole clip).'
+    if (!fixedCam) return 'Turn on Fixed camera first (the show is shot from a fixed camera).'
+    if (wornBy('husky') === null || wornBy('fox') === null) return 'Put the Husky Head and the Fox Head on the two hosts first.'
+    return null
+  }
+  // the pauses the auto edit cut (cuts carry no mark of their own)
+  const autoCuts = useRef<Range[]>([])
+  const [autoCutPauses, setAutoCutPauses] = useState(() => localStorage.getItem('glow_auto_pauses') !== '0')
+  const chooseCutPauses = (on: boolean) => {
+    setAutoCutPauses(on)
+    localStorage.setItem('glow_auto_pauses', on ? '1' : '0')
+  }
+  // the cold open the auto edit chose (null: none, or the person's own)
+  const autoIntro = useRef(false)
+  const [autoHook, setAutoHook] = useState(() => localStorage.getItem('glow_auto_hook') !== '0')
+  const chooseHook = (on: boolean) => {
+    setAutoHook(on)
+    localStorage.setItem('glow_auto_hook', on ? '1' : '0')
+  }
+  const clearAuto = () => {
+    dirty.current = true
+    if (autoIntro.current) setIntro(null)
+    autoIntro.current = false
+    const made = autoCuts.current
+    autoCuts.current = []
+    if (made.length) setCuts((c) => c.filter(([a, b]) => !made.some(([x, y]) => Math.abs(a - x) < 1e-3 && Math.abs(b - y) < 1e-3)))
+    setOverlays((l) => l.filter((o) => !o.auto))
+    setSounds((l) => l.filter((c) => !c.auto))
+    setScenes((l) => l.filter((c) => !c.auto))
+  }
+  /** Listens to the clip, captions it, finds the moments (what's said, who
+   *  said it, gasps) and drops an emotion beat on each: all on their tracks,
+   *  to change by hand. Running it again replaces what it made last time. */
+  const runAutoEdit = async () => {
+    const why = autoBlocked()
+    const an = analysisRef.current
+    if (why || !an) return showToast(why ?? 'Still analysing the clip')
+    if (autoBrain === 'gemini' && !currentUser()) return setAccountOpen(true)
+    videoRef.current?.pause()
+    setAutoBusy('Listening and writing captions…')
+    clearAuto()
+    let sound: Sound | null = null
+    const lines = await runCaptions(
+      (audio) => (sound = soundOf(audio, trim.start)),
+      // (laughs the model heard, where it could run)
+      (score) => sound && (sound.laughs = laughsFrom(score, trim.start)),
+    )
+    if (!lines) {
+      setAutoBusy(null)
+      return showToast("Couldn't caption the clip — see Captions")
+    }
+    setAutoBusy('Finding the moments…')
+    const ids = { husky: wornBy('husky')!, fox: wornBy('fox')! }
+    const face: HostFaceAt = (h, t) => an.faceAt(ids[h], t)
+    const moments = findMoments(lines, face, sound, { start: trim.start, end })
+    let picks: Map<number, Pick> | null = null
+    if (autoBrain === 'gemini' && moments.length && source) {
+      setAutoBusy('Gemini is watching the key moments…')
+      try {
+        const look = framed(moments)
+        const jpegs = await grabFrames(source, look.map((i) => moments[i].at))
+        picks = await askGemini(moments, look.flatMap((i, k) => (jpegs[k] ? [{ moment: i, jpeg: jpegs[k]! }] : [])))
+      } catch (e) {
+        showToast(`${(e as Error).message} — used the on-device picks instead`)
+      }
+    }
+    const beats = beatsFrom(moments, picks)
+    // pauses nobody talks in, cut (keeping a breath each side)
+    const said = (a: number, b: number) => lines.some((l) => l.start < b && l.end > a)
+    const gaps: Range[] = !autoCutPauses || !sound ? [] : pauses(sound, 1.2).filter((p) => !said(p.start, p.end) && !beats.some((b) => b.at > p.start - 0.5 && b.at < p.end + 0.5)).map((p) => [p.start + 0.25, p.end - 0.25] as Range)
+    // the strongest moment, played first as a hook
+    const hook = autoHook ? hookOf(moments, beats) : null
+    if (hook) {
+      autoIntro.current = true
+      setIntro([Math.max(trim.start, hook[0]), Math.min(end, hook[1])])
+    }
+    if (gaps.length) {
+      autoCuts.current = gaps
+      setCuts((c) => tidy([...c, ...gaps], trim.start, end))
+    }
+    const ov: Overlay[] = []
+    const snd: SoundClip[] = []
+    const sc: SceneClip[] = []
+    for (const b of beats) {
+      const m = await makeBeat(b.emotion, b.host, b.at, b.say, true)
+      ov.push(...m.ov)
+      snd.push(...m.snd)
+      sc.push(m.sc)
+    }
+    dirty.current = true
+    setOverlays((l) => [...l, ...ov])
+    setSounds((l) => [...l, ...snd])
+    setScenes((l) => [...l, ...sc])
+    setAutoBusy(null)
+    showToast(`Auto edit: ${lines.length} captions, ${beats.length} moments${gaps.length ? `, ${gaps.length} pauses cut` : ''}${hook ? ', a cold open' : ''} — all on the tracks to change`)
+    renderSoon()
   }
   const saveCard = async (card: CardSpec, editId?: number) => {
     let made
@@ -1451,6 +1641,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         scenes: snapshot.scenes,
         speeds: snapshot.speeds,
         freezes: snapshot.freezes,
+        intro: snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,
         faceAt,
       })
       lastExport.current = res.blob
@@ -1655,6 +1846,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         </div>
       )}
 
+      {accountOpen && <AccountSheet why="The Gemini auto edit costs a little to run (1 Flux Token a clip), so it needs an account." onClose={() => setAccountOpen(false)} />}
       {toast && (
         <div key={toast.key} className="fg-toast absolute left-1/2 z-30 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 backdrop-blur-md text-xs font-medium text-white" style={{ top: '42%' }}>
           <IconCheck className="w-3.5 h-3.5 text-primary" />
@@ -1746,6 +1938,18 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             {panel === 'show' && (
               <ShowPanel
                 onHost={(id) => void addOverlay({ type: 'art', id })}
+                onEmotion={(id, host) => void addBeat(id, host)}
+                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0 || autoIntro.current, brain: autoBrain, cutPauses: autoCutPauses, signedIn: !!signedInUser, hook: autoHook, intro: timeMap.intro }}
+                onHook={chooseHook}
+                onClearIntro={() => {
+                  dirty.current = true
+                  autoIntro.current = false
+                  setIntro(null)
+                }}
+                onBrain={chooseBrain}
+                onCutPauses={chooseCutPauses}
+                onAuto={() => void runAutoEdit()}
+                onClearAuto={clearAuto}
                 onBubble={(text, who, tail) => void addBubble(text, who, tail)}
                 onCard={(card, id) => void saveCard(card, id)}
                 editing={editCard}

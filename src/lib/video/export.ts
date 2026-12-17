@@ -1,4 +1,4 @@
-import { ALL_FORMATS, BlobSource, Conversion, Input, Mp4OutputFormat, Output, Quality, VideoSample, canEncodeAudio, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
+import { ALL_FORMATS, BlobSource, Conversion, Input, VideoSampleSink, Mp4OutputFormat, Output, Quality, VideoSample, canEncodeAudio, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
 import { processFaces, type EditParams, type FaceEdit } from '../pipeline'
 import type { VideoAnalysis } from './analyze'
 import { outputSink } from './disk'
@@ -12,7 +12,7 @@ import { drawScenes, sceneAt, type SceneClip } from './scene'
 import { tidy, type Range } from './cuts'
 import { TimeMap, type Freeze, type Seg, type Speed } from './timemap'
 import { drawDanmaku, type Placed } from './danmaku'
-import { audioProcessor, plainAudio, type AudioEdit } from './mix'
+import { audioProcessor, introAudio, plainAudio, type AudioEdit } from './mix'
 
 // Renders the edited video: every frame decoded, the people in it found
 // again (FaceScout: exact for that frame, steadied with the frames either
@@ -57,6 +57,8 @@ export interface ExportEdit {
   /** Parts sped up, slowed down or reversed; frames held still. */
   speeds?: Speed[]
   freezes?: Freeze[]
+  /** The cold open: this part (source seconds) played first. */
+  intro?: Range | null
 }
 
 export interface ExportResult {
@@ -189,7 +191,7 @@ export async function exportVideo(
   const span = cut ?? { start: 0, end: full.duration }
   // (only what's inside the trim counts)
   const cuts = tidy(edit.cuts ?? [], span.start, span.end)
-  const info = { ...full, duration: new TimeMap(span, cuts, edit.speeds, edit.freezes).duration }
+  const info = { ...full, duration: new TimeMap(span, cuts, edit.speeds, edit.freezes, edit.intro).duration }
   const plan = planExport(info, opts)
   const overlays = edit.overlays ?? []
   const danmaku = edit.danmaku ?? []
@@ -227,7 +229,7 @@ export async function exportVideo(
     let compose: HTMLCanvasElement | null = null
     let expected = 0
     // Output time of each moment (from the first frame out).
-    const map = new TimeMap({ start: startTs, end: span.end }, cuts, edit.speeds, edit.freezes)
+    const map = new TimeMap({ start: startTs, end: span.end }, cuts, edit.speeds, edit.freezes, edit.intro)
     // Frames ticking at a steady rate out (a lower rate chosen, or parts
     // faster or slower): each output frame shows the source frame on
     // screen then.
@@ -257,22 +259,138 @@ export async function exportVideo(
       expected += outs.length
       return outs
     }
+    // One frame, finished: faces, scene effects, comments, text and stickers
+    // at its time in the clip, `st` (faces found by `finder`).
+    const render = async (draw: (c: CanvasRenderingContext2D) => void, st: number, finder: FaceScout | RemoteScout | null) => {
+      draw(ctx)
+      const faces: FaceEdit[] = []
+      for (const f of finder ? await finder.at(st) : []) {
+        const params = paramsFor(f.id)
+        if (params) faces.push({ landmarks: unpack(f.lm), params, slot: `p${f.id}` })
+      }
+      await effectsReady(faces)
+      let out = processFaces(canvas, faces, frame, hq, st)
+      // Text, stickers and comments on top, at this frame's time in the
+      // clip (comments kept off the faces there).
+      const ov = overlays.some((o) => poseAt(o, st))
+      const dm = danmaku.some((p) => st >= p.d.start && st < p.d.start + p.life)
+      const sc = sceneAt(scenes, st)
+      if (ov || dm || sc) {
+        compose ??= Object.assign(document.createElement('canvas'), { width: W, height: H })
+        const cc = compose.getContext('2d')!
+        cc.imageSmoothingQuality = 'high'
+        cc.drawImage(out, 0, 0, W, H)
+        if (sc) drawScenes(cc, scenes, st, W, H)
+        if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
+        if (ov) drawOverlays(cc, overlays, st, W, H, null, edit.faceAt)
+        out = compose
+      }
+      return out
+    }
+
+    // The cold open: its frames rendered first (kept small, as JPEGs) and
+    // sent out ahead of everything, at output 0; the converter then carries
+    // on from the trim's start (output after the cold open).
+    let intro: { img: Blob; ticks: number[] }[] | null = null
+    if (map.intro) {
+      const { s0, s1 } = map.intro
+      const vt = await input.getPrimaryVideoTrack()
+      const iscout = wanted.length ? await FaceScout.open(src, analysis, workMax, wanted, s0) : null
+      const kc = keep.getContext('2d')!
+      intro = []
+      try {
+        for await (const sample of new VideoSampleSink(vt!).samples(s0, s1)) {
+          try {
+            const st = sample.timestamp
+            const d = sample.duration > 0 ? sample.duration : 1 / info.fps
+            const ks = ticksIn(Math.max(0, st - s0), Math.min(s1, st + d) - s0)
+            if (!ks.length) continue
+            kc.drawImage(await render((c) => sample.draw(c, 0, 0, W, H), st, iscout), 0, 0, W, H)
+            intro.push({ img: await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92)), ticks: ks })
+          } finally {
+            sample.close()
+          }
+          if (signal?.aborted) throw new DOMException('Canceled', 'AbortError')
+        }
+      } finally {
+        iscout?.dispose()
+      }
+    }
 
     // AAC sound where this browser can encode it (a recording's Opus is
     // carried over otherwise): chat apps only play MP4s with AAC inline.
     const at = await input.getPrimaryAudioTrack()
-    const mixing = !!at && !!edit.audio && !plainAudio({ ...edit.audio, cuts }, map)
+    // (and its sound, decoded ahead the same way)
+    const introSound = map.intro && at ? await introAudio(at, map.intro.s0, map.intro.s1) : null
+    const mixing = !!at && (!!edit.audio || !!map.intro) && !plainAudio({ volume: 1, sounds: [], ...edit.audio, cuts }, map)
     const aac = !!at && (at.codec !== 'aac' || mixing) && (await canEncodeAudio('aac'))
     // (sound mixed here has to be encoded here: AAC, or Opus where only
     // that can be)
     const mixCodec = mixing ? (aac ? 'aac' : await getFirstEncodableAudioCodec(['opus'])) : null
     const audio = mixing
       ? mixCodec
-        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor({ ...edit.audio!, cuts }, startTs, map) }
+        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor({ volume: 1, sounds: [], ...edit.audio, cuts }, startTs, map, introSound) }
         : { discard: true as const }
       : aac
         ? { codec: 'aac' as const }
         : null
+    const processMain = async (sample: VideoSample) => {
+      const d = sample.duration > 0 ? sample.duration : 1 / info.fps
+      // (the time in the clip, and where it goes out: nowhere, in a
+      // part cut out)
+      const st = sample.timestamp + startTs
+      const spans = map.spans(st, st + d)
+      // (a part played backwards just ended: out it goes)
+      const before = back && !spans.some((x) => x.seg === back!.seg) ? await flushBack() : []
+      let ticks: number[] | null = null
+      let rev = null as { seg: Seg; ticks: number[] } | null
+      let t = 0
+      if (G) {
+        ticks = []
+        for (const x of spans) {
+          const ks = ticksIn(x.o0, x.o1)
+          if (x.seg.rev) rev = { seg: x.seg, ticks: [...(rev?.ticks ?? []), ...ks] }
+          else ticks.push(...ks)
+        }
+        if (!ticks.length && !rev?.ticks.length) return before.length ? before : null
+      } else {
+        // (a frame mostly in a part cut out: dropped)
+        if (!map.segAt(st + d / 2)) return null
+        t = Math.max(0, map.out(st + d / 2) - d / 2)
+      }
+      const out = await render((c) => sample.draw(c, 0, 0, W, H), st, scout)
+      if (!ticks) {
+        expected++
+        return map.segs.length > 1 || t !== sample.timestamp ? new VideoSample(out, { timestamp: t, duration: d }) : out
+      }
+      expected += ticks.length
+      const outs = [...before, ...ticks.map((k) => new VideoSample(out, { timestamp: k / G!, duration: 1 / G! }))]
+      if (rev) {
+        const kc = keep.getContext('2d')!
+        kc.drawImage(out, 0, 0, W, H)
+        const img = await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92))
+        back ??= { seg: rev.seg, frames: [] }
+        back.frames.push({ img, ticks: rev.ticks })
+        // (its last frame: out they go)
+        if (st + d * 1.5 >= rev.seg.s1) outs.push(...(await flushBack()))
+      }
+      outs.sort((x, y) => x.timestamp - y.timestamp)
+      return outs.length ? outs : null
+    }
+    const flushIntro = async () => {
+      const list = intro ?? []
+      intro = null
+      const outs: VideoSample[] = []
+      const kc = keep.getContext('2d')!
+      for (const f of list) {
+        const bmp = await createImageBitmap(f.img)
+        kc.drawImage(bmp, 0, 0, W, H)
+        bmp.close()
+        for (const k of f.ticks) outs.push(new VideoSample(keep, { timestamp: k / G!, duration: 1 / G! }))
+      }
+      expected += outs.length
+      return outs
+    }
     const conversion = await Conversion.init({
       input,
       output,
@@ -289,69 +407,11 @@ export async function exportVideo(
         processedWidth: W,
         processedHeight: H,
         process: async (sample) => {
-          const d = sample.duration > 0 ? sample.duration : 1 / info.fps
-          // (the time in the clip, and where it goes out: nowhere, in a
-          // part cut out)
-          const st = sample.timestamp + startTs
-          const spans = map.spans(st, st + d)
-          // (a part played backwards just ended: out it goes)
-          const before = back && !spans.some((x) => x.seg === back!.seg) ? await flushBack() : []
-          let ticks: number[] | null = null
-          let rev = null as { seg: Seg; ticks: number[] } | null
-          let t = 0
-          if (G) {
-            ticks = []
-            for (const x of spans) {
-              const ks = ticksIn(x.o0, x.o1)
-              if (x.seg.rev) rev = { seg: x.seg, ticks: [...(rev?.ticks ?? []), ...ks] }
-              else ticks.push(...ks)
-            }
-            if (!ticks.length && !rev?.ticks.length) return before.length ? before : null
-          } else {
-            // (a frame mostly in a part cut out: dropped)
-            if (!map.segAt(st + d / 2)) return null
-            t = Math.max(0, map.out(st + d / 2) - d / 2)
-          }
-          sample.draw(ctx, 0, 0, W, H)
-          const faces: FaceEdit[] = []
-          for (const f of scout ? await scout.at(st) : []) {
-            const params = paramsFor(f.id)
-            if (params) faces.push({ landmarks: unpack(f.lm), params, slot: `p${f.id}` })
-          }
-          await effectsReady(faces)
-          let out = processFaces(canvas, faces, frame, hq, st)
-          // Text, stickers and comments on top, at this frame's time in the
-          // clip (comments kept off the faces there).
-          const ov = overlays.some((o) => poseAt(o, st))
-          const dm = danmaku.some((p) => st >= p.d.start && st < p.d.start + p.life)
-          const sc = sceneAt(scenes, st)
-          if (ov || dm || sc) {
-            compose ??= Object.assign(document.createElement('canvas'), { width: W, height: H })
-            const cc = compose.getContext('2d')!
-            cc.imageSmoothingQuality = 'high'
-            cc.drawImage(out, 0, 0, W, H)
-            if (sc) drawScenes(cc, scenes, st, W, H)
-            if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
-            if (ov) drawOverlays(cc, overlays, st, W, H, null, edit.faceAt)
-            out = compose
-          }
-          if (!ticks) {
-            expected++
-            return map.segs.length > 1 || t !== sample.timestamp ? new VideoSample(out, { timestamp: t, duration: d }) : out
-          }
-          expected += ticks.length
-          const outs = [...before, ...ticks.map((k) => new VideoSample(out, { timestamp: k / G!, duration: 1 / G! }))]
-          if (rev) {
-            const kc = keep.getContext('2d')!
-            kc.drawImage(out, 0, 0, W, H)
-            const img = await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92))
-            back ??= { seg: rev.seg, frames: [] }
-            back.frames.push({ img, ticks: rev.ticks })
-            // (its last frame: out they go)
-            if (st + d * 1.5 >= rev.seg.s1) outs.push(...(await flushBack()))
-          }
-          outs.sort((x, y) => x.timestamp - y.timestamp)
-          return outs.length ? outs : null
+          // (the cold open goes out before the first frame)
+          const pre = intro ? await flushIntro() : []
+          const r = await processMain(sample)
+          if (!pre.length) return r
+          return [...pre, ...(r == null ? [] : Array.isArray(r) ? r : [r as VideoSample])]
         },
       },
     })

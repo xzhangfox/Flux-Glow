@@ -27,6 +27,8 @@ export interface DraftEdits {
   music?: Music | null
   speeds?: Speed[]
   freezes?: Freeze[]
+  /** the cold open (source seconds), played first */
+  intro?: [number, number] | null
 }
 
 export interface Draft {

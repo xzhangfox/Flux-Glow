@@ -31,7 +31,14 @@ export interface Seg {
   rate: number
   rev: boolean
   hold: boolean
+  /** the cold open: a part played once first, then again in its place
+   *  (source times map to that place, not here) */
+  intro?: boolean
 }
+
+/** The cold open's bounds (s). */
+export const INTRO_MIN = 1
+export const INTRO_MAX = 6
 
 export const REVERSE_MAX = 3
 export const MIN_SPEED_LEN = 0.2
@@ -60,13 +67,19 @@ export class TimeMap {
   /** Only parts cut out: nothing faster, slower, backwards or still. */
   readonly simple: boolean
 
-  constructor(trim: { start: number; end: number }, cuts: Range[], speeds: Speed[] = [], freezes: Freeze[] = []) {
+  /** The cold open (source span played first), if any. */
+  readonly intro: { s0: number; s1: number } | null
+
+  constructor(trim: { start: number; end: number }, cuts: Range[], speeds: Speed[] = [], freezes: Freeze[] = [], intro: Range | null = null) {
     this.start = trim.start
     this.end = trim.end
     const cs = tidy(cuts, trim.start, trim.end)
     const sp = tidySpeeds(speeds, trim.start, trim.end)
     const fz = freezes.filter((f) => f.at >= trim.start && f.at < trim.end && f.hold > 0 && !cs.some(([a, b]) => f.at >= a && f.at < b)).sort((a, b) => a.at - b.at)
-    this.simple = !sp.some((s) => s.rate !== 1 || s.reverse) && !fz.length
+    const ia = intro ? Math.max(trim.start, intro[0]) : 0
+    const ib = intro ? Math.min(trim.end, intro[1], ia + INTRO_MAX) : 0
+    this.intro = intro && ib - ia >= INTRO_MIN ? { s0: ia, s1: ib } : null
+    this.simple = !sp.some((s) => s.rate !== 1 || s.reverse) && !fz.length && !this.intro
     // Every boundary, then the pieces between them that are kept.
     const marks = new Set<number>([trim.start, trim.end])
     for (const [a, b] of cs) marks.add(a).add(b)
@@ -76,6 +89,12 @@ export class TimeMap {
     const segs: Seg[] = []
     let o = 0
     let fi = 0
+    // (the cold open first, as it plays: at its own pace, nothing cut)
+    if (this.intro) {
+      const { s0, s1 } = this.intro
+      segs.push({ s0, s1, o0: 0, o1: s1 - s0, rate: 1, rev: false, hold: false, intro: true })
+      o = s1 - s0
+    }
     for (let i = 0; i < pts.length; i++) {
       // (stills at this point come before what plays from it)
       while (fi < fz.length && fz[fi].at <= pts[i] + 1e-9) {
@@ -101,7 +120,7 @@ export class TimeMap {
 
   /** The part playing source time `s` (null: cut out, or outside). */
   segAt(s: number) {
-    return this.segs.find((g) => !g.hold && s >= g.s0 && s < g.s1) ?? null
+    return this.segs.find((g) => !g.hold && !g.intro && s >= g.s0 && s < g.s1) ?? null
   }
 
   /** Output time of source time `s` (a time cut out: where the output
@@ -109,7 +128,7 @@ export class TimeMap {
   out(s: number) {
     const g = this.segAt(s)
     if (g) return g.o0 + (g.rev ? g.s1 - s : s - g.s0) / g.rate
-    const next = this.segs.find((x) => x.s0 >= s)
+    const next = this.segs.find((x) => !x.intro && x.s0 >= s)
     return next ? next.o0 : this.duration
   }
 
@@ -123,10 +142,12 @@ export class TimeMap {
   }
 
   /** Where source [a, b) lands in the output: one output span per part it
-   *  crosses (stills at a point inside it included). */
+   *  crosses (stills at a point inside it included). Not the cold open,
+   *  which the export renders first, on its own. */
   spans(a: number, b: number) {
     const out: { seg: Seg; s0: number; s1: number; o0: number; o1: number }[] = []
     for (const g of this.segs) {
+      if (g.intro) continue
       if (g.hold) {
         if (g.s0 >= a && g.s0 < b) out.push({ seg: g, s0: g.s0, s1: g.s0, o0: g.o0, o1: g.o1 })
         continue

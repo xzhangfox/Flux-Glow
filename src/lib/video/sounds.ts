@@ -16,6 +16,8 @@ export interface SoundClip {
   length: number
   /** 0..2 */
   volume: number
+  /** Made by the show's auto edit. */
+  auto?: boolean
   /** Background music: where in the song it starts (seconds), and fades
    *  in and out (seconds) over `length`. */
   offset?: number
