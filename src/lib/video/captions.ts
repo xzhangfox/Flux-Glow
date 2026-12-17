@@ -97,17 +97,20 @@ export function captionLines(chunks: { text: string; timestamp: [number, number 
 
 /** Whisper in its worker (made once, kept: the model stays loaded). */
 let worker: Worker | null = null
-export function transcribe(audio: Float32Array, language: string | null, onStatus: (m: CaptionOut) => void): Promise<{ text: string; timestamp: [number, number | null] }[]> {
+export function transcribe(audio: Float32Array, language: string | null, onStatus: (m: CaptionOut) => void, onLaugh?: (score: Float32Array) => void): Promise<{ text: string; timestamp: [number, number | null] }[]> {
   worker ??= new Worker(new URL('./captionWorker.ts', import.meta.url), { type: 'module' })
   const w = worker
   return new Promise((resolve, reject) => {
     w.onmessage = (e: MessageEvent<CaptionOut>) => {
       const m = e.data
-      if (m.type === 'done') resolve(m.chunks)
+      if (m.type === 'done') {
+        if (m.laugh) onLaugh?.(m.laugh)
+        resolve(m.chunks)
+      }
       else if (m.type === 'error') reject(new Error(m.message))
       else onStatus(m)
     }
     w.onerror = (e) => reject(new Error(e.message || 'Captions failed'))
-    w.postMessage({ type: 'run', audio, language }, [audio.buffer])
+    w.postMessage({ type: 'run', audio, language, laughs: !!onLaugh }, [audio.buffer])
   })
 }

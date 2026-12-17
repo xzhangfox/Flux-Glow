@@ -33,7 +33,7 @@ import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
 import { askGemini, beatsFrom, emotion, findMoments, framed, hookOf, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
-import { grabFrames, pauses, soundOf, type Sound } from '../lib/show/cues'
+import { grabFrames, laughsFrom, pauses, soundOf, type Sound } from '../lib/show/cues'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
@@ -1073,7 +1073,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   /** Captions for what's said, put on the caption track (replacing the
    *  last ones): the lines, in the clip's seconds, or null on failure. */
   /** Captions the clip (replacing earlier captions); `heard` gets the sound it decoded. */
-  const runCaptions = async (heard?: (audio: Float32Array) => void): Promise<CaptionLine[] | null> => {
+  const runCaptions = async (heard?: (audio: Float32Array) => void, laughed?: (score: Float32Array) => void): Promise<CaptionLine[] | null> => {
     if (!source) return null
     setCapStatus({ kind: 'audio' })
     try {
@@ -1094,7 +1094,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           : await transcribe(audio, capLang, (m) => {
               if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
               else if (m.type === 'listening') setCapStatus({ kind: 'listening' })
-            })
+            }, laughed)
       const lines = captionLines(chunks, trim.start, end - trim.start)
       const made: Overlay[] = []
       for (const l of lines) {
@@ -1336,7 +1336,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setAutoBusy('Listening and writing captions…')
     clearAuto()
     let sound: Sound | null = null
-    const lines = await runCaptions((audio) => (sound = soundOf(audio, trim.start)))
+    const lines = await runCaptions(
+      (audio) => (sound = soundOf(audio, trim.start)),
+      // (laughs the model heard, where it could run)
+      (score) => sound && (sound.laughs = laughsFrom(score, trim.start)),
+    )
     if (!lines) {
       setAutoBusy(null)
       return showToast("Couldn't caption the clip — see Captions")

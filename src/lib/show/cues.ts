@@ -4,9 +4,9 @@
 // 16 kHz mono sound the captions already decode. And the few frames the
 // Gemini picker gets to see.
 //
-// ponytail: plain loudness rules, untuned on a real episode (speech pulses
-// too, so a laugh must also be louder than talk). Upgrade path: tune on real
-// episodes, or a small laughter model.
+// Laughs come from a small sound-event model (CED mini, AudioSet classes,
+// public/models/, run in the captions worker: laughFeatures + laughsFrom);
+// the loudness rule in `laughs` is the fallback where it can't run.
 
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny'
 
@@ -16,6 +16,8 @@ export const HOP = 0.05
 export interface Sound {
   /** where the sound starts, in the clip (s) */
   t0: number
+  /** laughs the model heard (else the loudness rule's) */
+  laughs?: Span[]
   /** loudness every HOP (dB) */
   level: Float32Array
   /** a quiet stretch's level, and talk's (dB) */
@@ -84,6 +86,115 @@ export function laughs(s: Sound): Span[] {
     if (best > 0.45) for (let k = i; k < i + W; k++) score[k] = Math.max(score[k], best)
   }
   return runs(s, (i) => score[i] > 0, 0.75, (a, b) => Math.min(1, Math.max(...score.subarray(a, b))))
+}
+
+// The laughter model (CED, github.com/RicherMans/CED, Apache-2.0): 1 s of
+// 16 kHz sound in, 64 mel bands every 10 ms (Kaldi-style fbank, 32 ms Hann
+// frames, power, dB), AudioSet's 527 classes out. Checked against
+// sherpa-onnx's own features on a real episode (probabilities within 0.015).
+export const LAUGH_WIN = 16000
+/** step between the windows (s) */
+export const LAUGH_HOP = 0.5
+/** AudioSet: laughter, baby laughter, giggle, snicker, belly laugh, chuckle */
+export const LAUGH_CLASSES = [16, 17, 18, 19, 20, 21]
+const N = 512
+const SHIFT = 160
+const melOf = (f: number) => 1127 * Math.log(1 + f / 700)
+let bank: { lo: number; hi: number; w: Float32Array }[] | null = null
+const hann = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1)))
+function melBank() {
+  if (bank) return bank
+  const lo = melOf(0)
+  const d = (melOf(8000) - lo) / 65
+  bank = []
+  for (let b = 0; b < 64; b++) {
+    const l = lo + b * d
+    const c = l + d
+    const r = c + d
+    const w = new Float32Array(N / 2)
+    for (let i = 0; i < N / 2; i++) {
+      const m = melOf((i * 16000) / N)
+      w[i] = m > l && m <= c ? (m - l) / (c - l) : m > c && m < r ? (r - m) / (r - c) : 0
+    }
+    const a = w.findIndex((x) => x > 0)
+    const z = w.subarray(a).findIndex((x) => x === 0)
+    bank.push({ lo: a, hi: z < 0 ? N / 2 : a + z, w })
+  }
+  return bank
+}
+/** In-place radix-2 FFT of N points. */
+function fft(re: Float32Array, im: Float32Array) {
+  for (let i = 1, j = 0; i < N; i++) {
+    let bit = N >> 1
+    for (; j & bit; bit >>= 1) j ^= bit
+    j ^= bit
+    if (i < j) {
+      ;[re[i], re[j]] = [re[j], re[i]]
+      ;[im[i], im[j]] = [im[j], im[i]]
+    }
+  }
+  for (let len = 2; len <= N; len <<= 1) {
+    const a = (-2 * Math.PI) / len
+    for (let i = 0; i < N; i += len)
+      for (let k = 0; k < len / 2; k++) {
+        const wr = Math.cos(a * k)
+        const wi = Math.sin(a * k)
+        const xr = re[i + k + len / 2] * wr - im[i + k + len / 2] * wi
+        const xi = re[i + k + len / 2] * wi + im[i + k + len / 2] * wr
+        re[i + k + len / 2] = re[i + k] - xr
+        im[i + k + len / 2] = im[i + k] - xi
+        re[i + k] += xr
+        im[i + k] += xi
+      }
+  }
+}
+/** The model's input for `audio` (64 × frames, band-major), frames as the
+ *  model's own front end makes them (edges mirrored). */
+export function laughFeatures(audio: Float32Array): Float32Array {
+  const n = audio.length
+  const T = Math.floor((n + SHIFT / 2) / SHIFT)
+  const out = new Float32Array(64 * T)
+  const re = new Float32Array(N)
+  const im = new Float32Array(N)
+  const mb = melBank()
+  let max = -Infinity
+  for (let t = 0; t < T; t++) {
+    const st = t * SHIFT + SHIFT / 2 - N / 2
+    for (let i = 0; i < N; i++) {
+      let k = st + i
+      if (k < 0) k = -k - 1
+      else if (k >= n) k = 2 * n - k - 1
+      re[i] = audio[k] * hann[i]
+      im[i] = 0
+    }
+    fft(re, im)
+    for (let b = 0; b < 64; b++) {
+      let e = 0
+      const { lo, hi, w } = mb[b]
+      for (let i = lo; i < hi; i++) e += w[i] * (re[i] * re[i] + im[i] * im[i])
+      const db = 10 * Math.log10(Math.max(e, 1e-10))
+      out[b * T + t] = db
+      if (db > max) max = db
+    }
+  }
+  for (let i = 0; i < out.length; i++) out[i] = Math.max(out[i], max - 120)
+  return out
+}
+/** Laughs from the model's laugh score per window (every LAUGH_HOP from
+ *  `t0`): windows above `min`, merged. */
+export function laughsFrom(score: Float32Array, t0: number, min = 0.25): Span[] {
+  const out: Span[] = []
+  for (let i = 0; i < score.length; i++) {
+    if (score[i] < min) continue
+    const start = t0 + i * LAUGH_HOP
+    const end = start + LAUGH_WIN / 16000
+    const last = out[out.length - 1]
+    if (last && start <= last.end) {
+      last.end = end
+      last.strength = Math.max(last.strength, score[i])
+    } else out.push({ start, end, strength: score[i] })
+  }
+  return out
 }
 
 /** Outbursts: a third of a second or more well above talk. */

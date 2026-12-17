@@ -19,6 +19,8 @@ export interface Emotion {
   icon: string
   /** the bubble's words when the line said isn't a short one */
   say: string
+  /** more of them, taken in turn so a long episode doesn't repeat itself */
+  more: string[]
   /** sound ids (SOUNDS), each at a delay (s) after the moment, and a volume */
   sounds: { id: string; at: number; volume: number }[]
   /** a scene effect, how long and how strong */
@@ -28,23 +30,23 @@ export interface Emotion {
 }
 
 export const EMOTIONS: Emotion[] = [
-  { id: 'eyeroll', label: 'Eye roll', icon: '🙄', say: '行吧', sounds: [{ id: 'swish-hard', at: 0.1, volume: 0.8 }, { id: 'pfft', at: 0.7, volume: 0.9 }], scene: { kind: 'vignette', len: 1.4, strength: 0.6 },
+  { id: 'eyeroll', label: 'Eye roll', icon: '🙄', say: '行吧', more: ['呵呵', '就这？', '得了吧'], sounds: [{ id: 'swish-hard', at: 0.1, volume: 0.8 }, { id: 'pfft', at: 0.7, volume: 0.9 }], scene: { kind: 'vignette', len: 1.4, strength: 0.6 },
     words: ['切', '呵呵', '行吧', '随便', '得了吧', '拉倒', '就这', 'whatever', 'sure', 'ok then'] },
-  { id: 'speechless', label: 'Speechless', icon: '😑', say: '……', sounds: [{ id: 'crickets', at: 0.1, volume: 0.9 }], scene: { kind: 'mono', len: 1.6, strength: 0.7 },
+  { id: 'speechless', label: 'Speechless', icon: '😑', say: '……', more: ['无语了', '我真的会谢', '离谱'], sounds: [{ id: 'crickets', at: 0.1, volume: 0.9 }], scene: { kind: 'mono', len: 1.6, strength: 0.7 },
     words: ['无语', '服了', '离谱', '醉了', '绝了', '无话可说', '我不知道说什么', 'speechless', 'unbelievable'] },
-  { id: 'shy', label: 'Shy', icon: '😳', say: '讨厌啦～', sounds: [{ id: 'sting-playful-short', at: 0, volume: 0.7 }, { id: 'pop-small-bubble', at: 0.35, volume: 0.8 }], scene: { kind: 'pink', len: 2, strength: 0.7 },
+  { id: 'shy', label: 'Shy', icon: '😳', say: '讨厌啦～', more: ['哎呀～', '别说了别说了', '脸红了'], sounds: [{ id: 'sting-playful-short', at: 0, volume: 0.7 }, { id: 'pop-small-bubble', at: 0.35, volume: 0.8 }], scene: { kind: 'pink', len: 2, strength: 0.7 },
     words: ['害羞', '不好意思', '讨厌', '脸红', '嘿嘿', '喜欢你', '夸我', 'blush', 'stop it', 'cute'] },
-  { id: 'shocked', label: 'Shocked', icon: '😱', say: '啊？！', sounds: [{ id: 'dundun', at: 0, volume: 1 }, { id: 'gasp', at: 0.25, volume: 0.9 }], scene: { kind: 'punch', len: 0.8, strength: 0.9 },
+  { id: 'shocked', label: 'Shocked', icon: '😱', say: '啊？！', more: ['不会吧？！', '我的天', '真的假的？！'], sounds: [{ id: 'dundun', at: 0, volume: 1 }, { id: 'gasp', at: 0.25, volume: 0.9 }], scene: { kind: 'punch', len: 0.8, strength: 0.9 },
     words: ['什么？', '什么?', '啥？', '真的假的', '天哪', '我的天', '卧槽', '不会吧', '居然', '竟然', '震惊', 'what', 'omg', 'no way', 'seriously'] },
-  { id: 'scared', label: 'Scared', icon: '😨', say: '救命！', sounds: [{ id: 'stinger', at: 0, volume: 0.8 }, { id: 'heart', at: 0.4, volume: 0.9 }], scene: { kind: 'horror', len: 2, strength: 0.6 },
+  { id: 'scared', label: 'Scared', icon: '😨', say: '救命！', more: ['好可怕', '别吓我', '溜了溜了'], sounds: [{ id: 'stinger', at: 0, volume: 0.8 }, { id: 'heart', at: 0.4, volume: 0.9 }], scene: { kind: 'horror', len: 2, strength: 0.6 },
     words: ['吓', '害怕', '可怕', '救命', '恐怖', '吓死', '好怕', 'scary', 'scared', 'help'] },
-  { id: 'shrink', label: 'Shrink', icon: '🫣', say: '我错了…', sounds: [{ id: 'transform-deflate', at: 0, volume: 0.9 }, { id: 'gulp', at: 0.6, volume: 1 }], scene: { kind: 'vignette', len: 1.6, strength: 0.8 },
+  { id: 'shrink', label: 'Shrink', icon: '🫣', say: '我错了…', more: ['我闭嘴', '对不起嘛', '算我输'], sounds: [{ id: 'transform-deflate', at: 0, volume: 0.9 }, { id: 'gulp', at: 0.6, volume: 1 }], scene: { kind: 'vignette', len: 1.6, strength: 0.8 },
     words: ['对不起', '我错了', '不敢', '怂', '算了算了', '饶了我', 'sorry', 'my bad'] },
-  { id: 'lol', label: 'LOL', icon: '😂', say: '笑死', sounds: [{ id: 'rimshot', at: 0, volume: 0.9 }], scene: { kind: 'laugh', len: 2.2, strength: 0.8 },
+  { id: 'lol', label: 'LOL', icon: '😂', say: '笑死', more: ['哈哈哈哈', '绷不住了', '笑不活了', '救命好好笑', '笑到头掉'], sounds: [{ id: 'rimshot', at: 0, volume: 0.9 }], scene: { kind: 'laugh', len: 2.2, strength: 0.8 },
     words: ['哈哈', '笑死', '好笑', '绷不住', '太逗', '乐死', 'lol', 'haha', 'funny', 'hilarious'] },
-  { id: 'extra', label: 'Extra', icon: '💅', say: '本宫知道了', sounds: [{ id: 'shimmer-medium-bright', at: 0, volume: 0.8 }, { id: 'magic', at: 0.3, volume: 0.6 }], scene: { kind: 'stars', len: 2, strength: 0.8 },
+  { id: 'extra', label: 'Extra', icon: '💅', say: '本宫知道了', more: ['不愧是我', '优雅永不过时', '高级'], sounds: [{ id: 'shimmer-medium-bright', at: 0, volume: 0.8 }, { id: 'magic', at: 0.3, volume: 0.6 }], scene: { kind: 'stars', len: 2, strength: 0.8 },
     words: ['本宫', '优雅', '高级', '精致', '美美', '不愧是我', 'fabulous', 'iconic', 'slay'] },
-  { id: 'sob', label: 'Sobbing', icon: '😭', say: '呜呜呜', sounds: [{ id: 'sadpiano', at: 0, volume: 0.8 }], scene: { kind: 'rain', len: 2.6, strength: 0.7 },
+  { id: 'sob', label: 'Sobbing', icon: '😭', say: '呜呜呜', more: ['破防了', '泪目', '心疼'], sounds: [{ id: 'sadpiano', at: 0, volume: 0.8 }], scene: { kind: 'rain', len: 2.6, strength: 0.7 },
     words: ['哭', '呜', '难过', '伤心', '心疼', '太惨', '泪目', '破防', 'cry', 'sad', 'heartbroken'] },
 ]
 
@@ -182,7 +184,7 @@ function peak(face: FaceAt, host: Host, u: ReturnType<typeof usual>, k: 'smile' 
  *  Gemini picker can choose others. */
 export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o: { start: number; end: number }): Moment[] {
   const u = { husky: usual(face, 'husky', o.start, o.end), fox: usual(face, 'fox', o.start, o.end) }
-  const laughSpans = sound ? laughs(sound) : []
+  const laughSpans = sound ? (sound.laughs ?? laughs(sound)) : []
   const loud = sound ? shouts(sound) : []
   const overlaps = (a: Span, t0: number, t1: number) => a.start < t1 && a.end > t0
   // who laughs: the host whose face smiles (or mouth opens) most through it
@@ -194,11 +196,17 @@ export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o:
     }
     return best?.h ?? null
   }
+  // each laugh goes to the line it follows: the last one begun before it
   const used = new Set<Span>()
+  const laughAfter = new Map<Said, Span>()
+  for (const sp of laughSpans) {
+    const l = lines.filter((x) => x.start <= sp.start + 0.3 && x.end + 1.2 >= sp.start).pop()
+    if (l && !laughAfter.has(l)) laughAfter.set(l, sp)
+  }
   const out: Moment[] = lines.map((line) => {
     const who = speakerOf(line, face)
     const cues: string[] = []
-    const after = laughSpans.find((sp) => overlaps(sp, line.start, line.end + 1.2))
+    const after = laughAfter.get(line)
     if (after) used.add(after)
     const lh = after && laugher(after)
     if (after) cues.push(lh ? `laugh:${lh}` : 'laugh')
@@ -217,20 +225,22 @@ export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o:
       const frac = Math.min(0.8, line.text.toLowerCase().indexOf(hit.word) / Math.max(1, line.text.length))
       at = Math.min(line.end - 0.2, line.start + (line.end - line.start) * frac + 0.2)
       rule = { emotion: hit.id, host: who ?? 'fox', say: bubbleWords(line.text, e) }
-      score = hit.id === 'lol' && after ? 2.5 : 2
+      // (a word alone is weak in a long talk; a laugh or a face that agrees makes it)
+      score = hit.id === 'lol' && after ? 3 : 1.2 + Math.min(0.8, cues.length * 0.4)
     } else if (after) {
       at = Math.max(line.start, after.start + 0.2)
       rule = { emotion: 'lol', host: lh ?? (who ? other(who) : 'fox'), say: emotion('lol').say }
-      score = 1.5 + after.strength / 2
+      score = 2 + after.strength
     }
-    return { start: line.start, end: line.end, at: Math.max(line.start, at), text: line.text, line, who, cues, rule, score }
+    // (with the laugh it got: the cold open ends on it)
+    return { start: line.start, end: Math.max(line.end, after?.end ?? 0), at: Math.max(line.start, at), text: line.text, line, who, cues, rule, score }
   })
   const spoken = (t: number) => lines.some((l) => t >= l.start - 0.3 && t <= l.end + 0.3)
   // laughs between lines
   for (const sp of laughSpans) {
     if (used.has(sp)) continue
     const h = laugher(sp)
-    out.push({ start: sp.start, end: sp.end, at: sp.start + 0.2, text: '', line: null, who: null, cues: [h ? `laugh:${h}` : 'laugh'], rule: { emotion: 'lol', host: h ?? 'fox', say: emotion('lol').say }, score: 1.5 + sp.strength / 2 })
+    out.push({ start: sp.start, end: sp.end, at: sp.start + 0.2, text: '', line: null, who: null, cues: [h ? `laugh:${h}` : 'laugh'], rule: { emotion: 'lol', host: h ?? 'fox', say: emotion('lol').say }, score: 2 + sp.strength })
   }
   // gasps: a mouth open much wider than it's been just before (or brows shot up), outside the lines said
   for (const host of HOSTS) {
@@ -251,19 +261,36 @@ export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o:
 }
 
 /** The beats: each moment's pick (Gemini's, by moment index, when given;
- *  else the on-device one), spaced out, the surer first. */
+ *  else the on-device one), the surer first, spaced out: `gap` s apart, the
+ *  same emotion SAME_GAP apart, and at most PER_MIN a minute (tuned on a
+ *  27-minute episode: 50 beats, 35 of them LOL, was too many). */
+const SAME_GAP = 25
+const PER_MIN = 1.2
 export function beatsFrom(moments: Moment[], picks: Map<number, Pick> | null, gap = 3): Beat[] {
   const cands = moments.flatMap((m, i) => {
     const p = picks ? picks.get(i) : m.rule
     return p ? [{ m, p, score: picks ? 2 + m.cues.length / 10 : m.score }] : []
   })
   cands.sort((a, b) => b.score - a.score || a.m.at - b.m.at)
+  const span = moments.length ? Math.max(...moments.map((m) => m.end)) - Math.min(...moments.map((m) => m.start)) : 0
+  const most = Math.max(4, Math.round((span / 60) * PER_MIN))
   const out: Beat[] = []
   for (const { m, p } of cands) {
-    if (out.some((b) => Math.abs(b.at - m.at) < gap)) continue
+    if (out.length >= most) break
+    if (out.some((b) => Math.abs(b.at - m.at) < gap || (b.emotion === p.emotion && Math.abs(b.at - m.at) < SAME_GAP))) continue
     out.push({ emotion: p.emotion, host: p.host, at: m.at, say: p.say || emotion(p.emotion).say, line: m.line })
   }
-  return out.sort((a, b) => a.at - b.at)
+  out.sort((a, b) => a.at - b.at)
+  // the template's words, taken in turn
+  const turn = new Map<EmotionId, number>()
+  for (const b of out) {
+    const e = emotion(b.emotion)
+    if (b.say !== e.say) continue
+    const k = turn.get(b.emotion) ?? 0
+    turn.set(b.emotion, k + 1)
+    b.say = [e.say, ...e.more][k % (e.more.length + 1)]
+  }
+  return out
 }
 
 /** Where the hosts get a beat, all on the device (see findMoments). */
@@ -325,7 +352,9 @@ export function hookOf(moments: Moment[], beats: Beat[]): [number, number] | nul
   }
   if (!best) return null
   const { m } = best
-  const a = Math.max(0, (m.line?.start ?? m.at - 1) - 0.3)
-  const b = Math.max(m.line?.end ?? m.end, m.at + 2.2) + 0.3
-  return [a, Math.min(Math.max(b, a + 2.5), a + 5)]
+  // the line and the reaction to it, ending on the laugh: from the line's
+  // start, or as near it as 5 s allows
+  const b = Math.max(m.end, m.at + 2.2) + 0.3
+  const a = Math.max(0, Math.min((m.line?.start ?? m.at - 1) - 0.3, b - 4), b - 5)
+  return [a, b]
 }

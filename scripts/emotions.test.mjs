@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { emotionOf, pickBeats, speakerOf, bubbleWords, emotion, findMoments, beatsFrom, hookOf } from '../src/lib/show/emotions.ts'
-import { soundOf, laughs, pauses } from '../src/lib/show/cues.ts'
+import { soundOf, laughs, pauses, laughsFrom, laughFeatures } from '../src/lib/show/cues.ts'
 import { TimeMap } from '../src/lib/video/timemap.ts'
 
 // a steady little wobble, so the faces have a usual spread
@@ -58,11 +58,11 @@ test('beats: from lines and gasps, spaced out', () => {
     { text: '哈哈哈哈笑死我了', start: 3.0, end: 4.4 },
   ]
   const beats = pickBeats(lines, face, { start: 0, end: 10 })
-  // the husky's 真的假的 and the gasp at 7 s; the laugh is too close to the first (3 s apart)
-  assert.deepEqual(beats.map((b) => [b.emotion, b.host]), [['shocked', 'husky'], ['shocked', 'husky']])
+  // the fox's 笑死 (its smile agrees, so it beats the husky's bare 真的假的, under 3 s before) and the gasp at 7 s
+  assert.deepEqual(beats.map((b) => [b.emotion, b.host]), [['lol', 'fox'], ['shocked', 'husky']])
   assert.ok(beats[1].at >= 6.9 && beats[1].at <= 7.2, `gasp at ${beats[1].at}`)
   const more = pickBeats(lines, face, { start: 0, end: 10, gap: 0.5 })
-  assert.ok(more.some((b) => b.emotion === 'lol' && b.host === 'fox'))
+  assert.ok(more.some((b) => b.emotion === 'shocked' && b.host === 'husky' && b.at < 3))
 })
 
 test('a laugh is heard, and found between the loudness pulses of talk', () => {
@@ -138,4 +138,22 @@ test('a cold open plays first, then everything from the start', () => {
   // too short to be one, or none: the plain map
   assert.equal(new TimeMap({ start: 0, end: 10 }, [], [], [], [4, 4.5]).intro, null)
   assert.equal(new TimeMap({ start: 0, end: 10 }, [], [], [], [2, 20]).intro.s1, 8) // (6 s at most)
+})
+
+test('laughs from the model: windows over the bar, merged; the bubble words take turns', () => {
+  const score = new Float32Array([0, 0.1, 0.3, 0.5, 0.2, 0, 0, 0.4, 0])
+  assert.deepEqual(laughsFrom(score, 10).map((l) => [l.start, l.end, l.strength]), [[11, 12.5, 0.5], [13.5, 14.5, 0.4000000059604645]])
+  const ms = [0, 40, 80].map((t) => ({ start: t, end: t + 2, at: t + 1, text: '', line: null, who: null, cues: ['laugh'], rule: { emotion: 'lol', host: 'fox', say: '笑死' }, score: 2.5 }))
+  assert.deepEqual(beatsFrom(ms, null).map((b) => b.say), ['笑死', '哈哈哈哈', '绷不住了'])
+})
+
+test('the model front end: 100 frames of 64 bands a second, edges mirrored', () => {
+  const a = new Float32Array(16000).map((_, i) => Math.sin((2 * Math.PI * 440 * i) / 16000) * 0.5)
+  const f = laughFeatures(a)
+  assert.equal(f.length, 64 * 100)
+  // a 440 Hz tone: loudest in its mel band (440 Hz is 12.6 bands up of 65)
+  const T = 100
+  const band = Array.from({ length: 64 }, (_, b) => f[b * T + 50])
+  const top = band.indexOf(Math.max(...band))
+  assert.ok(top >= 11 && top <= 13, `band ${top}`)
 })
