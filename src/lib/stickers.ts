@@ -1,5 +1,6 @@
-import { CJK_HEAVY, fontReady } from './textFonts'
+import { CJK_HEAVY, PIXEL, fontReady } from './textFonts'
 import { ANIM_EMOJI, EMOJI_3D } from './stickerPacks'
+import { REACTIONS, cyberGlitch, hostCanvas } from './show/avatars'
 import type { AnimationConfigWithData } from 'lottie-web'
 
 // Stickers for a captured/edited photo. Every sticker — preset art, emoji,
@@ -108,7 +109,7 @@ const burst = (text: string, fill: string, color: string) => {
 }
 const sparkle4 = (x: number, y: number, r: number, fill: string) => `<path d="M${x} ${y - r}Q${x + r * 0.18} ${y - r * 0.18} ${x + r} ${y}Q${x + r * 0.18} ${y + r * 0.18} ${x} ${y + r}Q${x - r * 0.18} ${y + r * 0.18} ${x - r} ${y}Q${x - r * 0.18} ${y - r * 0.18} ${x} ${y - r}z" fill="${fill}" stroke="#f5b400" stroke-width="3" stroke-linejoin="round"/>`
 
-export const ART_GROUPS = ['Animated', '3D', 'Cute', 'React', 'Live', 'Doodle'] as const
+export const ART_GROUPS = ['Show', 'Animated', '3D', 'Cute', 'React', 'Live', 'Doodle'] as const
 export type ArtGroup = (typeof ART_GROUPS)[number]
 
 /** Live-stream and short-video sticker art: drawn for this app (no logos
@@ -164,8 +165,11 @@ export interface Art {
   svg?: string
   url?: string
   lottie?: string
+  /** one of the show's hosts (src/lib/show/avatars.ts), drawn and moving */
+  host?: string
 }
 export const ART: Art[] = [
+  ...Object.entries(REACTIONS).map(([id, r]): Art => ({ id: `show-${id}`, label: r.label, group: 'Show', host: id })),
   ...ANIM_EMOJI.map(([f, label]): Art => ({ id: `a-${f}`, label, group: 'Animated', lottie: `/stickers/anim/${f}.json`, url: `/stickers/anim-thumb/${f}.svg` })),
   ...EMOJI_3D.map(([f, label]): Art => ({ id: `3d-${f}`, label, group: '3D', url: `/stickers/3d/${f}.webp` })),
   ...BASE_ART.map((a): Art => ({ ...a, group: REACT_BASE.has(a.id) ? 'React' : 'Cute' })),
@@ -173,8 +177,16 @@ export const ART: Art[] = [
 ]
 export const findArt = (id: string) => ART.find((a) => a.id === id) ?? ART[ART.length - 1]
 
+const hostThumbs = new Map<string, string>()
 /** What the picker shows for a sticker. */
-export const artThumb = (a: Art) => a.url ?? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(a.svg!)
+export const artThumb = (a: Art) => {
+  if (a.host) {
+    let u = hostThumbs.get(a.host)
+    if (!u) hostThumbs.set(a.host, (u = hostCanvas(a.host, REACTIONS[a.host]?.len ?? 0, 160).toDataURL()))
+    return u
+  }
+  return a.url ?? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(a.svg!)
+}
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -194,7 +206,19 @@ export interface ArtFrames {
 const LOTTIE_PX = 360
 let lottieLib: Promise<typeof import('lottie-web/build/player/lottie_light_canvas').default> | null = null
 const lottieData = new Map<string, Promise<unknown>>()
+const HOST_PX = 512
 export async function artFrames(a: Art): Promise<ArtFrames | null> {
+  if (a.host && REACTIONS[a.host]?.len) {
+    const host = a.host
+    const c = document.createElement('canvas')
+    let shown = -1
+    // (it plays once, then holds its last frame)
+    return { ratio: 1, frame: (t) => {
+      const f = Math.min(REACTIONS[host].len, Math.max(0, t))
+      if (Math.abs(f - shown) > 1 / 60) hostCanvas(host, (shown = f), HOST_PX, c)
+      return c
+    } }
+  }
   if (!a.lottie) return null
   lottieLib ??= import('lottie-web/build/player/lottie_light_canvas').then((m) => m.default)
   let data = lottieData.get(a.lottie)
@@ -227,6 +251,7 @@ export async function artFrames(a: Art): Promise<ArtFrames | null> {
 
 /** A still bitmap of a preset sticker (an animated one: a frame from it). */
 export async function artStill(a: Art): Promise<{ img: CanvasImageSource; ratio: number }> {
+  if (a.host) return { img: hostCanvas(a.host, REACTIONS[a.host]?.len ?? 0, HOST_PX), ratio: 1 }
   const anim = await artFrames(a)
   if (anim) {
     const src = anim.frame(0.6)
@@ -271,6 +296,11 @@ export const TEXT_STYLES: TextStyle[] = [
   { id: 'tube', label: 'Neon tube' },
   { id: 'cyber', label: 'Cyber' },
   { id: 'cursive', label: 'Ink' },
+  { id: 'say-husky-l', label: 'Husky ◀' },
+  { id: 'say-husky-r', label: 'Husky ▶' },
+  { id: 'say-fox-l', label: 'Fox ◀' },
+  { id: 'say-fox-r', label: 'Fox ▶' },
+  { id: 'say-bar', label: 'Title bar' },
   { id: 'horror', label: 'Horror' },
   { id: 'shock', label: 'Shock' },
   { id: 'trailer', label: 'Trailer' },
@@ -309,6 +339,11 @@ const SANS = `Manrope, "Arial Black", Arial, ${CJK_HEAVY}`
 const SMILEY = `"Smiley Sans", ${CJK_HEAVY}`
 const SERIF = '"Noto Serif SC", "Songti SC", serif'
 const FONT: Record<string, string> = {
+  'say-husky-l': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  'say-husky-r': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  'say-fox-l': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  'say-fox-r': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  'say-bar': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
   horror: `400 %SIZE% Creepster, "Ma Shan Zheng", cursive`,
   shock: `400 %SIZE% Bangers, "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
   trailer: `900 %SIZE% ${SERIF}`,
@@ -421,6 +456,7 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
     ctx.fillRect(-tw / 2 - 50, -blockH / 2 - 18, 18, blockH + 36)
     ctx.restore()
   }
+  if (style.startsWith('say-')) sayBubble(ctx, cx, c.height / 2, tw, blockH, style)
   if (style === 'shock') starburst(ctx, cx, c.height / 2, tw / 2 + 70, blockH / 2 + 60, text)
   if (style === 'stamp') {
     ctx.save()
@@ -448,6 +484,26 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
   lines.forEach((line, i) => {
     const y = y0 + i * lineH
     switch (style) {
+      case 'say-husky-l':
+      case 'say-husky-r':
+      case 'say-fox-l':
+      case 'say-fox-r':
+      case 'say-bar': {
+        // bold neon pixel letters on a 3D block: a thin ink edge, a stepped
+        // ink extrusion down-right and a magenta side; each layer drawn twice,
+        // 4 px apart, for the bold
+        const at = (col: string | CanvasGradient, dx: number, dy: number) => {
+          ctx.fillStyle = col
+          ctx.fillText(line, cx - 14 + dx, y - 12 + dy)
+          ctx.fillText(line, cx - 10 + dx, y - 12 + dy)
+        }
+        for (let k = 22; k >= 8; k -= 2) at('#241a3d', k, k)
+        for (const [ox, oy] of [[-5, -5], [0, -5], [5, -5], [-5, 0], [5, 0], [-5, 5], [0, 5], [5, 5]]) at('#241a3d', ox, oy)
+        at('#ff2bd6', 7, 7)
+        at('#241a3d', 3, 3)
+        at(vgrad(y - 12, ['#ffffff', '#00f0ff', '#00b8ff']), 0, 0)
+        break
+      }
       case 'horror': {
         ctx.shadowColor = 'rgba(120,0,0,0.9)'
         ctx.shadowBlur = 24
@@ -703,6 +759,7 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
     }
   })
   if (style === 'glitch') sliceGlitch(ctx, c.width, c.height, text)
+  if (style.startsWith('say-')) cyberGlitch(c, 10, Math.floor(textRandom(text + style, 5)() * 0xffff), { slices: 2, shift: 2, noise: 10, bits: 5, edge: 3 })
   return trimCanvas(c, 6)
 }
 
@@ -711,6 +768,66 @@ function textRandom(text: string, salt = 0) {
   let seed = 7 + salt
   for (const ch of text) seed = (seed * 31 + ch.charCodeAt(0)) & 0xffff
   return () => ((seed = (seed * 1103 + 12345) & 0xffff) / 0xffff)
+}
+
+/** The show's talk bubble, as pixel art: the host's colour, stepped corners,
+ *  a stepped tail down to the left or right (towards whoever is talking), and
+ *  a hard offset shadow. One block is 10 px, the size of one pixel of the
+ *  pixel font at 120 px. */
+function sayBubble(ctx: CanvasRenderingContext2D, cx: number, cy: number, tw: number, bh: number, style: string) {
+  const u = 10
+  const snap = (v: number) => Math.round(v / u) * u
+  const fox = style.includes('fox')
+  const right = style.endsWith('-r')
+  const bar = style === 'say-bar'
+  const w = snap(tw + (bar ? 160 : 110))
+  const h = snap(bh + (bar ? 30 : 50))
+  const x0 = snap(cx - w / 2)
+  const y0 = snap(cy - h / 2 - 20)
+  const tx = snap(right ? x0 + w * 0.74 : x0 + w * 0.26)
+  const dir = right ? 1 : -1
+  // rectangles: the body as a stepped rounded box, the tail as a staircase
+  const rects: [number, number, number, number][] = [
+    [x0 + 3 * u, y0, w - 6 * u, h],
+    [x0 + u, y0 + u, w - 2 * u, h - 2 * u],
+    [x0, y0 + 3 * u, w, h - 6 * u],
+  ]
+  if (!bar)
+    for (let i = 0; i < 5; i++) {
+      const a = tx + dir * (2 + i) * u * 1.4
+      const b = tx - dir * (4 - 2 * i) * u
+      rects.push([Math.min(a, b), y0 + h + i * u - u, Math.abs(a - b), u])
+    }
+  const paint = (col: string, grow: number, dx: number, dy: number) => {
+    ctx.fillStyle = col
+    for (const [x, y, rw, rh] of rects) if (rw > 0) ctx.fillRect(snap(x - grow + dx), y - grow + dy, snap(rw + 2 * grow), rh + 2 * grow)
+  }
+  // a thick block: an ink edge round the whole volume, a darker side going
+  // three blocks down-right, a thinner ink line round the face, then the face
+  // with a light top-left and dark bottom-right bevel
+  const [face, light, dark] = bar || fox ? ['#ffc79a', '#ffe6d1', '#e08a52'] : ['#d6cdff', '#f1edff', '#9d8de8']
+  for (let k = 3; k >= 0; k--) paint('#241a3d', 2 * u, k * u, k * u)
+  for (let k = 3; k >= 1; k--) paint('#4b3b80', 0, k * u, k * u)
+  paint('#241a3d', u, 0, 0)
+  paint(face, 0, 0, 0)
+  ctx.fillStyle = light
+  ctx.fillRect(x0 + 3 * u, y0, w - 6 * u, u)
+  ctx.fillRect(x0, y0 + 3 * u, u, h - 6 * u)
+  ctx.fillStyle = dark
+  ctx.fillRect(x0 + 3 * u, y0 + h - u, w - 6 * u, u)
+  ctx.fillRect(x0 + w - u, y0 + 3 * u, u, h - 6 * u)
+  ctx.fillStyle = face // (the tail runs on from the face: no bevel line across it)
+  for (const [x, y, rw, rh] of rects.slice(3)) if (rw > 0) ctx.fillRect(snap(x), y, snap(rw), rh)
+  if (!bar) {
+    // Y2K shine: a white glint in the top-left corner
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(x0 + 2 * u, y0 + 2 * u, 3 * u, u)
+    ctx.fillRect(x0 + 2 * u, y0 + 3 * u, u, u)
+  } else {
+    // (a title bar: no tail, an ink stripe at its left end)
+    ctx.fillStyle = '#241a3d'
+    ctx.fillRect(x0 + 3 * u, y0 + 2 * u, u, h - 4 * u)
+  }
 }
 
 /** Blood drips hanging under a line of text. */
