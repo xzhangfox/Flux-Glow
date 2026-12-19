@@ -32,8 +32,9 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { KEY_WORDS, askGemini, moodMusic, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { KEY_WORDS, askGemini, moodMusic, shortsOf, type Short, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
 import { grabFrames, laughsFrom, pauses, soundOf, type Sound } from '../lib/show/cues'
+import { verticalOf } from '../lib/video/vertical'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
@@ -1315,6 +1316,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   }
   // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
   const [autoBusy, setAutoBusy] = useState<string | null>(null)
+  // the episode's best stretches, as 9:16 shorts to export (found by the auto edit)
+  const [shorts, setShorts] = useState<Short[]>([])
   const [accountOpen, setAccountOpen] = useState(false)
   const signedInUser = useSyncExternalStore(subscribeAccount, currentUser)
   // who picks the moments: the on-device word lists, or Gemini reading the captions
@@ -1344,6 +1347,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     localStorage.setItem('glow_auto_hook', on ? '1' : '0')
   }
   const clearAuto = () => {
+    setShorts([])
     dirty.current = true
     if (autoIntro.current) setIntro(null)
     autoIntro.current = false
@@ -1466,6 +1470,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setOverlays((l) => [...l, ...ov])
     setSounds((l) => [...l, ...snd])
     setScenes((l) => [...l, ...sc])
+    setShorts(shortsOf(moments, beats, lines))
     setAutoBusy(null)
     showToast(`Auto edit: ${lines.length} captions, ${beats.length} moments${gaps.length ? `, ${gaps.length} pauses cut` : ''}${hook ? ', a cold open' : ''} — all on the tracks to change`)
     renderSoon()
@@ -1669,7 +1674,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const cutInfo = srcInfo ? { ...srcInfo, duration: Math.max(0.05, timeMap.duration) } : null
   const plan = cutInfo ? planExport(cutInfo, { size: outSize, fps: outFps, bitrate: outRate }) : null
 
-  const startExport = async () => {
+  /** Exports the edit, or one short of it, 9:16 (`short`). */
+  const startExport = async (short?: Short) => {
     const an = analysisRef.current
     if (!an || !source) return
     setExportSheet(false)
@@ -1711,16 +1717,30 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         shown = now
         setExporting((e) => (e ? { ...e, progress: p } : e))
       }
+      // (a short: its span, the hosts stacked where they sit through it)
+      const seen = (host: 'husky' | 'fox') => {
+        const id = wornBy(host)
+        const out: { x0: number; y0: number; x1: number; y1: number }[] = []
+        if (short && id != null) for (let t = short.start; t < short.end; t += 1) {
+          const b = an.boxesAt(t).find((x) => x.id === id)?.box
+          if (b) out.push(b)
+        }
+        return out
+      }
+      // (and its own title for its first seconds, in place of the cold open's)
+      const title = short?.title ? await makeBubble(short.title, 'bar', 'l', short.start) : null
+      const overlays = !short ? snapshot.overlays : [...snapshot.overlays.filter((o) => !o.intro), ...(title ? [{ ...title, x: 0.5, y: 0.1, start: short.start, end: Math.min(short.end, short.start + 3.5), intro: true }] : [])]
       const res = await exportVideo(source, an, (id) => paramsFor(id, snapshot), snapshot.all, { size: outSize, fps: outFps, bitrate: outRate, quality }, onProgress, ac.signal, {
-        trim: snapshot.trim,
-        overlays: snapshot.overlays,
+        ...(short ? { vertical: verticalOf(seen('husky'), seen('fox'), aspect) } : {}),
+        trim: short ? { start: short.start, end: short.end } : snapshot.trim,
+        overlays,
         cuts: snapshot.cuts,
         danmaku: snapshot.placed,
         audio: { volume: snapshot.volume, sounds: soundBufs, cuts: snapshot.cuts },
         scenes: snapshot.scenes,
         speeds: snapshot.speeds,
         freezes: snapshot.freezes,
-        intro: snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,
+        intro: !short && snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,
         loudness: true,
         faceAt,
       })
@@ -2030,6 +2050,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onCutPauses={chooseCutPauses}
                 onAuto={() => void runAutoEdit()}
                 onClearAuto={clearAuto}
+                shorts={shorts}
+                onShort={(i) => void startExport(shorts[i])}
+                onSeekShort={(i) => seek(shorts[i].start)}
                 onBubble={(text, who, tail) => void addBubble(text, who, tail)}
                 onCard={(card, id) => void saveCard(card, id)}
                 editing={editCard}
@@ -2572,7 +2595,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               {(cutInfo?.duration ?? srcInfo.duration) > 15 * 60 && <p>A long video takes a long time — keep this page open and the screen on until it's done.</p>}
             </div>
           )}
-          <button onClick={startExport} className="w-full h-11 mt-2 rounded-full bg-primary text-black text-sm font-semibold">
+          <button onClick={() => void startExport()} className="w-full h-11 mt-2 rounded-full bg-primary text-black text-sm font-semibold">
             Export
           </button>
         </Sheet>

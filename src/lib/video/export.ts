@@ -13,6 +13,7 @@ import { tidy, type Range } from './cuts'
 import { TimeMap, type Freeze, type Seg, type Speed } from './timemap'
 import { drawDanmaku, type Placed } from './danmaku'
 import { audioProcessor, introAudio, loudnessGain, plainAudio, type AudioEdit } from './mix'
+import { drawVertical, type Vertical } from './vertical'
 
 // Renders the edited video: every frame decoded, the people in it found
 // again (FaceScout: exact for that frame, steadied with the frames either
@@ -61,6 +62,10 @@ export interface ExportEdit {
   intro?: Range | null
   /** Bring the sound to the loudness short-video apps play at (-14 LUFS). */
   loudness?: boolean
+  /** Out as a 9:16 short, laid out so (the captions and the cold open's
+   *  title drawn on the short itself, everything else on the landscape
+   *  frame before it's cropped). */
+  vertical?: Vertical
 }
 
 export interface ExportResult {
@@ -199,9 +204,13 @@ export async function exportVideo(
   const danmaku = edit.danmaku ?? []
   const scenes = edit.scenes ?? []
   const { width: W, height: H } = plan
+  // (what goes out: the frame, or a 9:16 short as tall as the frame is wide's short side allows)
+  const vert = edit.vertical
+  const OW = vert ? Math.min(W, H) & ~1 : W
+  const OH = vert ? Math.round((OW * 16) / 9) & ~1 : H
   const F = opts.fps && opts.fps < info.fps - 0.01 ? opts.fps : null
-  const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: W, height: H, bitrate: plan.bitrate })
-  if (!codec) throw new Error(`This browser can't encode video at ${W}×${H}. Try a smaller size.`)
+  const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: OW, height: OH, bitrate: plan.bitrate })
+  if (!codec) throw new Error(`This browser can't encode video at ${OW}×${OH}. Try a smaller size.`)
 
   const input = new Input({ source: new BlobSource(src), formats: ALL_FORMATS })
   const sink = await outputSink(plan.bytes)
@@ -245,8 +254,8 @@ export async function exportVideo(
     // its end, then go out last first.
     let back: { seg: Seg; frames: { img: Blob; ticks: number[] }[] } | null = null
     const keep = document.createElement('canvas')
-    keep.width = W
-    keep.height = H
+    keep.width = OW
+    keep.height = OH
     const flushBack = async () => {
       const list = back?.frames ?? []
       back = null
@@ -254,13 +263,20 @@ export async function exportVideo(
       const kc = keep.getContext('2d')!
       for (const f of list) {
         const bmp = await createImageBitmap(f.img)
-        kc.drawImage(bmp, 0, 0, W, H)
+        kc.drawImage(bmp, 0, 0, OW, OH)
         bmp.close()
         for (const k of f.ticks) outs.push(new VideoSample(keep, { timestamp: k / G!, duration: 1 / G! }))
       }
       expected += outs.length
       return outs
     }
+    // A short's own frame, and what's drawn on it rather than on the landscape frame.
+    let short: HTMLCanvasElement | null = null
+    const onShort = (o: Overlay) => !!o.caption || !!o.intro
+    const shortOverlays = vert
+      ? overlays.filter(onShort).map((o) => ({ ...o, intro: false, w: Math.min(0.92, (o.w * W) / OW), ...(o.caption ? { y: 0.5 } : {}) }))
+      : []
+    const landOverlays = vert ? overlays.filter((o) => !onShort(o)) : overlays
     // One frame, finished: faces, scene effects, comments, text and stickers
     // at its time in the clip, `st` (faces found by `finder`).
     const render = async (draw: (c: CanvasRenderingContext2D) => void, st: number, finder: FaceScout | RemoteScout | null, inIntro = false) => {
@@ -274,7 +290,7 @@ export async function exportVideo(
       let out = processFaces(canvas, faces, frame, hq, st)
       // Text, stickers and comments on top, at this frame's time in the
       // clip (comments kept off the faces there).
-      const ov = overlays.some((o) => (inIntro || !o.intro) && poseAt(o, st))
+      const ov = landOverlays.some((o) => (inIntro || !o.intro) && poseAt(o, st))
       const dm = danmaku.some((p) => st >= p.d.start && st < p.d.start + p.life)
       const sc = sceneAt(scenes, st)
       if (ov || dm || sc) {
@@ -284,8 +300,16 @@ export async function exportVideo(
         cc.drawImage(out, 0, 0, W, H)
         if (sc) drawScenes(cc, scenes, st, W, H)
         if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
-        if (ov) drawOverlays(cc, overlays, st, W, H, null, edit.faceAt, inIntro)
+        if (ov) drawOverlays(cc, landOverlays, st, W, H, null, edit.faceAt, inIntro)
         out = compose
+      }
+      if (vert) {
+        short ??= Object.assign(document.createElement('canvas'), { width: OW, height: OH })
+        const sc2 = short.getContext('2d')!
+        sc2.imageSmoothingQuality = 'high'
+        drawVertical(sc2, out, vert, OW, OH)
+        drawOverlays(sc2, shortOverlays, st, OW, OH, null, undefined, inIntro)
+        out = short
       }
       return out
     }
@@ -307,7 +331,7 @@ export async function exportVideo(
             const d = sample.duration > 0 ? sample.duration : 1 / info.fps
             const ks = ticksIn(Math.max(0, st - s0), Math.min(s1, st + d) - s0)
             if (!ks.length) continue
-            kc.drawImage(await render((c) => sample.draw(c, 0, 0, W, H), st, iscout, true), 0, 0, W, H)
+            kc.drawImage(await render((c) => sample.draw(c, 0, 0, W, H), st, iscout, true), 0, 0, OW, OH)
             intro.push({ img: await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92)), ticks: ks })
           } finally {
             sample.close()
@@ -373,7 +397,7 @@ export async function exportVideo(
       const outs = [...before, ...ticks.map((k) => new VideoSample(out, { timestamp: k / G!, duration: 1 / G! }))]
       if (rev) {
         const kc = keep.getContext('2d')!
-        kc.drawImage(out, 0, 0, W, H)
+        kc.drawImage(out, 0, 0, OW, OH)
         const img = await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92))
         back ??= { seg: rev.seg, frames: [] }
         back.frames.push({ img, ticks: rev.ticks })
@@ -390,7 +414,7 @@ export async function exportVideo(
       const kc = keep.getContext('2d')!
       for (const f of list) {
         const bmp = await createImageBitmap(f.img)
-        kc.drawImage(bmp, 0, 0, W, H)
+        kc.drawImage(bmp, 0, 0, OW, OH)
         bmp.close()
         for (const k of f.ticks) outs.push(new VideoSample(keep, { timestamp: k / G!, duration: 1 / G! }))
       }
@@ -410,8 +434,8 @@ export async function exportVideo(
         codec,
         quality: new Quality({ bitrate: plan.bitrate }),
         forceTranscode: true,
-        processedWidth: W,
-        processedHeight: H,
+        processedWidth: OW,
+        processedHeight: OH,
         process: async (sample) => {
           // (the cold open goes out before the first frame)
           const pre = intro ? await flushIntro() : []
@@ -435,7 +459,7 @@ export async function exportVideo(
     const blob = await sink.finish('video/mp4')
     // H.264 + AAC already: no need to rewrite it before it's shared.
     if (codec === 'avc' && (!at || (at.codec === 'aac' && !mixing) || aac)) markShareable(blob)
-    return { blob, droppedAudio, frames: { expected, written: await countFrames(blob) }, width: W, height: H }
+    return { blob, droppedAudio, frames: { expected, written: await countFrames(blob) }, width: OW, height: OH }
   } catch (e) {
     await sink.discard()
     if (signal?.aborted) throw new DOMException('Canceled', 'AbortError')

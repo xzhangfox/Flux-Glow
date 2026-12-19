@@ -488,3 +488,48 @@ export function moodMusic(lines: Said[], beats: { at: number; emotion: EmotionId
   for (const w of want) if (out.every((o) => Math.abs(o.at - w.at) >= gap)) out.push({ id: w.id, at: w.at })
   return out.sort((a, b) => a.at - b.at)
 }
+
+/** A short clip cut from the episode for 9:16: its span (s) and title. */
+export interface Short {
+  start: number
+  end: number
+  title: string | null
+  score: number
+}
+
+/** The episode's best stretches as shorts (`min`–`max` s, at most `count`,
+ *  not overlapping): each ends just after a reaction lands, and starts at a
+ *  line, after a pause where one comes in time, so it opens on a thought;
+ *  scored by how much lands in it (laughs count most). Best first. */
+export function shortsOf(moments: Moment[], beats: Beat[], lines: Said[], o: { count?: number; min?: number; max?: number } = {}): Short[] {
+  const { count = 5, min = 20, max = 55 } = o
+  const weighed = beats.flatMap((b) => {
+    const m = moments.find((x) => Math.abs(x.at - b.at) < 1e-6)
+    return m ? [{ m, w: m.score + m.cues.length * 0.3 + (m.cues.some((c) => c.startsWith('laugh')) ? 1 : 0) }] : []
+  })
+  const said = lines.filter((l) => l.text.trim())
+  const cands: Short[] = []
+  for (const { m } of weighed) {
+    const end = Math.max(m.end, m.at + 2.2) + 1
+    let best: Short | null = null
+    for (let i = 0; i < said.length; i++) {
+      const s = said[i].start
+      if (s > end - min) break
+      if (s < end - max) continue
+      // (a pause before it: a new thought)
+      const pause = i === 0 ? 2 : s - said[i - 1].end
+      const inside = weighed.filter((x) => x.m.at >= s && x.m.at <= end).reduce((a, x) => a + x.w, 0)
+      const score = inside + Math.min(1, pause) * 0.8
+      if (!best || score > best.score) best = { start: Math.max(0, s - 0.2), end, title: null, score }
+    }
+    if (best) cands.push(best)
+  }
+  cands.sort((a, b) => b.score - a.score)
+  const out: Short[] = []
+  for (const c of cands) {
+    if (out.length >= count) break
+    if (out.some((x) => c.start < x.end && c.end > x.start)) continue
+    out.push({ ...c, title: hookText(lines, [c.start, c.end]) })
+  }
+  return out
+}

@@ -79,3 +79,30 @@ test('voices: two voices told apart and matched to the hosts by mouth', async ()
   const who = voiceHosts(lines, face)
   lines.forEach((l, i) => assert.equal(who.get(l), i % 3 === 0 ? 'fox' : 'husky'))
 })
+
+test('shorts: the densest stretches, from a line after a pause to just after the laugh', async () => {
+  const { shortsOf } = await import('../src/lib/show/emotions.ts')
+  const lines = Array.from({ length: 60 }, (_, i) => ({ text: `第${i}句话`, start: i * 5 + (i % 10 === 0 ? 1.5 : 0), end: i * 5 + 4 }))
+  const mk = (at, score, laugh) => ({ start: at - 1, end: at + 1, at, text: '', line: null, who: null, cues: laugh ? ['laugh'] : [], rule: null, score })
+  const moments = [mk(100, 3, true), mk(110, 2, true), mk(250, 1, false)]
+  const beats = moments.map((m) => ({ emotion: 'lol', host: 'fox', at: m.at, say: '', line: null }))
+  const out = shortsOf(moments, beats, lines)
+  assert.ok(out.length >= 1 && out.length <= 3)
+  const [a] = out
+  assert.ok(a.start <= 100 && a.end >= 111 && a.end - a.start <= 56 && a.end - a.start >= 20, JSON.stringify(a))
+  for (const x of out) for (const y of out) if (x !== y) assert.ok(x.end <= y.start || y.end <= x.start)
+})
+
+test('vertical: two hosts stacked, crops inside the frame and shaped for their half', async () => {
+  const { verticalOf } = await import('../src/lib/video/vertical.ts')
+  const husky = [{ x0: 0.2, y0: 0.25, x1: 0.32, y1: 0.47 }]
+  const fox = [{ x0: 0.66, y0: 0.22, x1: 0.78, y1: 0.45 }]
+  const v = verticalOf(husky, fox, 16 / 9)
+  assert.equal(v.crops.length, 2)
+  for (const c of v.crops) {
+    assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1 + 1e-9 && c.y + c.h <= 1 + 1e-9)
+    assert.ok(Math.abs((c.w * 16) / (c.h * 9) - 9 / 8) < 1e-6)
+  }
+  assert.ok(v.crops[0].x < 0.3 && v.crops[1].x > 0.4)
+  assert.equal(verticalOf(husky, [], 16 / 9).crops.length, 1)
+})
