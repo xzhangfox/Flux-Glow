@@ -1,6 +1,7 @@
 import { AudioBufferSink, AudioSample, type InputAudioTrack } from 'mediabunny'
 import type { Range } from './cuts'
 import { duckAt, type SoundClip } from './sounds'
+import { Stretch } from './stretch'
 import type { TimeMap } from './timemap'
 
 // The finished video's sound: the clip's own at its chosen volume (silent
@@ -16,10 +17,13 @@ export interface AudioEdit {
   cuts: Range[]
   /** The whole mix turned up or down by this (to TARGET_LUFS); 1 if unset. */
   gain?: number
+  /** The whole video played this much faster (1.2: 20% faster), voices at
+   *  their own pitch; 1 if unset. */
+  pace?: number
 }
 
 /** Nothing to do: the sound can be carried over as it is. */
-export const plainAudio = (e: AudioEdit, map: TimeMap) => Math.abs(e.volume - 1) < 1e-3 && Math.abs((e.gain ?? 1) - 1) < 1e-3 && !e.sounds.length && !e.cuts.length && map.simple
+export const plainAudio = (e: AudioEdit, map: TimeMap) => (e.pace ?? 1) === 1 && Math.abs(e.volume - 1) < 1e-3 && Math.abs((e.gain ?? 1) - 1) < 1e-3 && !e.sounds.length && !e.cuts.length && map.simple
 
 /** The cold open's own sound (source `s0..s1`), decoded ahead: it goes
  *  out first, before the converter's first piece. */
@@ -77,6 +81,54 @@ function addSounds(out: Float32Array, m: number, nc: number, sr: number, o0: num
 
 /** `startTs`: source time of the output's start (the trim's start). */
 export function audioProcessor(e: AudioEdit, startTs: number, map: TimeMap, intro: IntroSound | null = null) {
+  const mix = mixer(e, startTs, map, intro)
+  const pace = e.pace ?? 1
+  return pace === 1 ? mix : paced(mix, pace)
+}
+
+/** The finished mix played `pace` times as fast, at its own pitch: each
+ *  piece laid on the one before (gaps silent), stretched as it comes. */
+function paced(mix: (s: AudioSample) => AudioSample[] | null, pace: number) {
+  let st: Stretch | null = null
+  let at = 0 // (mix samples taken in)
+  let made = 0 // (samples sent out)
+  // ponytail: the last ~30 ms of the stretch stay in it (the converter says no "end"); upgrade: flush on its last piece
+  return (sample: AudioSample): AudioSample[] | null => {
+    const pieces = mix(sample)
+    if (!pieces) return null
+    const outs: AudioSample[] = []
+    for (const p of pieces) {
+      const sr = p.sampleRate
+      const nc = p.numberOfChannels
+      st ??= new Stretch(pace, sr, nc)
+      const n = p.numberOfFrames
+      const k0 = Math.round(p.timestamp * sr)
+      const ch = Array.from({ length: nc }, (_, c) => {
+        const d = new Float32Array(n)
+        p.copyTo(d, { planeIndex: c, format: 'f32-planar' })
+        return d
+      })
+      p.close()
+      // (a gap before it: silence; an overlap: its start dropped)
+      const gap = k0 - at
+      const parts = gap > 0 ? [ch.map(() => new Float32Array(gap)), ch] : [ch.map((d) => d.subarray(Math.min(n, -gap)))]
+      for (const part of parts) {
+        if (!part[0].length) continue
+        at += part[0].length
+        const o = st.push(part)
+        const m = o[0].length
+        if (!m) continue
+        const data = new Float32Array(m * nc)
+        o.forEach((d, c) => data.set(d, c * m))
+        outs.push(new AudioSample({ data, format: 'f32-planar', numberOfChannels: nc, sampleRate: sr, timestamp: made / sr }))
+        made += m
+      }
+    }
+    return outs.length ? outs : null
+  }
+}
+
+function mixer(e: AudioEdit, startTs: number, map: TimeMap, intro: IntroSound | null) {
   const data: Laid[] = e.sounds.map(({ clip, buf }) => ({
     clip,
     ch: buf.getChannelData(0),

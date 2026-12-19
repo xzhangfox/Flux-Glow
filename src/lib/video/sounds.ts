@@ -214,10 +214,10 @@ const RECORDED: LibSound[] = [
   // VSCO-2-CE violin and cello; docs/ASSETS.md).
   // A few seconds of music to set a stretch's mood (arranged from VSCO-2-CE
   // instrument recordings, CC0).
-  { id: 'bgm-romance', label: 'Romantic piano', group: 'Mood music', len: 9.22 },
-  { id: 'bgm-suspense', label: 'Suspense strings', group: 'Mood music', len: 6.5 },
-  { id: 'bgm-comedy', label: 'Sneaky pizzicato', group: 'Mood music', len: 4.6 },
-  { id: 'bgm-epic', label: 'Epic strings', group: 'Mood music', len: 6.0 },
+  { id: 'bgm-romance', label: 'Sweet pop', group: 'Mood music', len: 5.2 },
+  { id: 'bgm-suspense', label: 'Suspense hit', group: 'Mood music', len: 3.6 },
+  { id: 'bgm-comedy', label: 'Bouncy comedy', group: 'Mood music', len: 3.4 },
+  { id: 'bgm-epic', label: 'Hype drop', group: 'Mood music', len: 4.6 },
   { id: 'badumtss', label: 'Ba-dum-tss', group: 'Meme', len: 2.8 },
   { id: 'vinyl-scratch', label: 'Record scratch', group: 'Meme', len: 0.8 },
   { id: 'crickets-night', label: 'Crickets', group: 'Meme', len: 3.2 },

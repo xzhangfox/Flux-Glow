@@ -308,6 +308,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [musicBusy, setMusicBusy] = useState(false)
   const [speeds, setSpeeds] = useState<Speed[]>([])
   const [freezes, setFreezes] = useState<Freeze[]>([])
+  // (the whole finished video played this much faster: 1.2 = 20%)
+  const [pace, setPace] = useState(1)
   // the cold open: a part (source seconds) played first as a hook
   const [intro, setIntro] = useState<Range | null>(null)
   // (the part picked: a speed, or a still)
@@ -348,8 +350,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const bottomRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const placed = useMemo<Placed[]>(() => layoutDanmaku(danmaku, aspect), [danmaku, aspect])
-  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes })
-  state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes }
+  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace })
+  state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace }
   // Where a person's face is at a time (text and stickers that follow one).
   const faceAt: FaceAt = useCallback((id, t) => analysisRef.current?.boxesAt(t).find((b) => b.id === id)?.box ?? null, [])
 
@@ -477,6 +479,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           setSpeeds(d.speeds ?? [])
           setFreezes(d.freezes ?? [])
           setIntro(d.intro ?? null)
+          setPace(d.pace ?? 1)
           reserveTimeIds([...(d.speeds ?? []), ...(d.freezes ?? [])].map((x) => x.id))
           const ov = await loadOverlays(d.overlays)
           if (ac.signal.aborted) return
@@ -633,7 +636,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     audioRef.current ??= new PreviewAudio(v)
     const { music: m, timeMap: map } = state.current
     const list = m ? [...state.current.sounds, musicClip(m, map, state.current.overlays, state.current.sounds)] : state.current.sounds
-    void audioRef.current.start(list, t, (x) => map.out(x))
+    void audioRef.current.start(list, t, (x) => map.out(x), state.current.pace)
   }
   useEffect(() => () => audioRef.current?.dispose(), [])
 
@@ -659,7 +662,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const map = state.current.timeMap
       const now = performance.now()
       let o: number
-      if (cur && still(cur)) o = clock.o + (now - clock.at) / 1000
+      if (cur && still(cur)) o = clock.o + ((now - clock.at) / 1000) * pace
       else if (cur && v.currentTime >= cur.s1 - 1e-3) o = cur.o1
       // (inside the part playing — the cold open's source plays again later, so not map.out)
       else if (cur && v.currentTime >= cur.s0 - 0.05) o = cur.o0 + Math.max(0, v.currentTime - cur.s0) / cur.rate
@@ -682,7 +685,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             v.pause()
           }
         } else {
-          v.playbackRate = g.rate
+          v.playbackRate = g.rate * pace
           v.muted = g.rate !== 1
           const s = map.src(o)
           if (Math.abs(v.currentTime - s) > 0.05) v.currentTime = s
@@ -721,7 +724,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       v.playbackRate = 1
       v.muted = false
     }
-  }, [playing, renderNow, simpleTime])
+  }, [playing, renderNow, simpleTime, pace])
 
   // Playback: retouch each frame as the video presents it.
   useEffect(() => {
@@ -731,6 +734,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     let handle = 0
     let lastUi = 0
     const rvfc = typeof v.requestVideoFrameCallback === 'function'
+    // (the whole video faster: the browser keeps the voices' pitch)
+    v.playbackRate = pace
     const tick = (_now: number, meta?: VideoFrameCallbackMetadata) => {
       if (stop) return
       const t = meta?.mediaTime ?? v.currentTime
@@ -762,8 +767,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       stop = true
       if (rvfc) v.cancelVideoFrameCallback(handle)
       else cancelAnimationFrame(handle)
+      v.playbackRate = 1
     }
-  }, [playing, renderNow, simpleTime])
+  }, [playing, renderNow, simpleTime, pace])
 
   // Paused: redraw on any change.
   useEffect(() => {
@@ -896,7 +902,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const customised = (id: number) => !!per[id] && !sameParams(per[id], all)
 
   // ---- Undo, and the draft kept on this device ----
-  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro])
+  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace])
   const applyHist = useCallback((v: typeof histValue) => {
     dirty.current = true
     setAll(v.all)
@@ -913,6 +919,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setSpeeds(v.speeds)
     setFreezes(v.freezes)
     setIntro(v.intro)
+    setPace(v.pace)
     setSelTime(null)
     audioRef.current?.setVolume(v.volume)
     setSelOv((id) => (id !== null && v.overlays.some((o) => o.id === id) ? id : null))
@@ -956,7 +963,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [histValue, phase, source, fixedCam])
-  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro })
+  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace })
 
   // ---- Scrubbing and the cut ----
   const end = trim.end ?? duration
@@ -1611,7 +1618,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const v = videoRef.current
     if (v && !v.paused) startSounds(v.currentTime)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sounds, music])
+  }, [sounds, music, pace])
 
   // ---- Background music ----
   const pickMusic = async (f: File) => {
@@ -1701,7 +1708,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     freeSpace().then(setSpace, () => setSpace(null))
   }
   // (what the cut keeps)
-  const cutInfo = srcInfo ? { ...srcInfo, duration: Math.max(0.05, timeMap.duration) } : null
+  const cutInfo = srcInfo ? { ...srcInfo, duration: Math.max(0.05, timeMap.duration / pace) } : null
   const plan = cutInfo ? planExport(cutInfo, { size: outSize, fps: outFps, bitrate: outRate }) : null
 
   /** Exports the edit, or one short of it, 9:16 (`short`). */
@@ -1772,6 +1779,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         freezes: snapshot.freezes,
         intro: !short && snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,
         loudness: true,
+        pace: snapshot.pace,
         faceAt,
       })
       lastExport.current = res.blob
@@ -2184,6 +2192,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onAddSpeed={(r) => addSpeed(r)}
                 onAddReverse={() => addSpeed(1, true)}
                 onAddFreeze={addFreeze}
+                pace={pace}
+                length={timeMap.duration}
+                onPace={(p) => {
+                  dirty.current = true
+                  setPace(p)
+                }}
                 onSpeed={(patch) => selSpeed && updateSpeed(selSpeed.id, patch)}
                 onFreeze={(patch) => selFreeze && updateFreeze(selFreeze.id, patch)}
                 onDelete={() => {

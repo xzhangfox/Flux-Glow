@@ -45,10 +45,13 @@ violin and cello section samples of
 [VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) (CC0).
 
 **Mood music** (`bgm-romance`, `bgm-suspense`, `bgm-comedy`, `bgm-epic`,
-`public/sfx/`): short original cues arranged here (romantic piano over a
-4-5-3-6 progression, suspense string tremolo, sneaky pizzicato and bassoon,
-epic spiccato strings with timpani and horns) and played from the
+`public/sfx/`): 3–5 s original cues in a short-video style, on the beat
+from the first frame (sweet pop: piano chords 4-5-3-6, glockenspiel hook,
+kick/clap; suspense: snare roll and riser into a slam; bouncy comedy:
+xylophone and pizzicato; hype: four-on-the-floor build into a drop with a
+horn stab), arranged here and played from the
 [VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) instrument recordings
+plus the CC0 808, clap, riser and impact clips listed above
 (**CC0 1.0**). No existing song is quoted.
 
 **Drama / Feels / Meme / 8-bit** (horror stab, creepy drone, door creak,

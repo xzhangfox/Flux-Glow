@@ -107,3 +107,22 @@ test('vertical: two hosts stacked, crops inside the frame and shaped for their h
   assert.ok(v.crops[0].x < 0.3 && v.crops[1].x > 0.4)
   assert.equal(verticalOf(husky, [], 16 / 9).crops.length, 1)
 })
+
+test('whole-video speed: sound stretched to length at its own pitch, in pieces or at once', async () => {
+  const { stretch, Stretch } = await import('../src/lib/video/stretch.ts')
+  const sr = 44100
+  const n = sr * 2
+  const x = Float32Array.from({ length: n }, (_, i) => Math.sin((2 * Math.PI * 440 * i) / sr))
+  for (const r of [1.1, 1.2, 1.3, 1.5]) {
+    const [y] = stretch([x], sr, r)
+    assert.equal(y.length, Math.round(n / r))
+    let z = 0
+    for (let i = 1; i < y.length; i++) if (y[i - 1] < 0 && y[i] >= 0) z++
+    assert.ok(Math.abs(z / (y.length / sr) - 440) < 3, `${r}: pitch kept`)
+    const s = new Stretch(r, sr, 1)
+    let m = 0
+    for (let i = 0; i < n; i += 1000) m += s.push([x.subarray(i, i + 1000)])[0].length
+    m += s.flush()[0].length
+    assert.equal(m, y.length)
+  }
+})

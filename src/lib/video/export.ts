@@ -62,6 +62,10 @@ export interface ExportEdit {
   intro?: Range | null
   /** Bring the sound to the loudness short-video apps play at (-14 LUFS). */
   loudness?: boolean
+  /** The whole finished edit played this much faster (1.2: 20% faster) —
+   *  picture, text, effects, sounds and music alike, voices at their own
+   *  pitch; 1 if unset. */
+  pace?: number
   /** Out as a 9:16 short, laid out so (the captions and the cold open's
    *  title drawn on the short itself, everything else on the landscape
    *  frame before it's cropped). */
@@ -198,7 +202,8 @@ export async function exportVideo(
   const span = cut ?? { start: 0, end: full.duration }
   // (only what's inside the trim counts)
   const cuts = tidy(edit.cuts ?? [], span.start, span.end)
-  const info = { ...full, duration: new TimeMap(span, cuts, edit.speeds, edit.freezes, edit.intro).duration }
+  const pace = edit.pace ?? 1
+  const info = { ...full, duration: new TimeMap(span, cuts, edit.speeds, edit.freezes, edit.intro).duration / pace }
   const plan = planExport(info, opts)
   const overlays = edit.overlays ?? []
   const danmaku = edit.danmaku ?? []
@@ -241,13 +246,14 @@ export async function exportVideo(
     let expected = 0
     // Output time of each moment (from the first frame out).
     const map = new TimeMap({ start: startTs, end: span.end }, cuts, edit.speeds, edit.freezes, edit.intro)
-    // Frames ticking at a steady rate out (a lower rate chosen, or parts
-    // faster or slower): each output frame shows the source frame on
-    // screen then.
-    const G = F ?? (map.simple ? null : info.fps)
+    // Frames ticking at a steady rate out (a lower rate chosen, parts
+    // faster or slower, or the whole of it): each output frame shows the
+    // source frame on screen then. (`a`, `b`: times in the edit, before
+    // the whole is sped up.)
+    const G = F ?? (map.simple && pace === 1 ? null : info.fps)
     const ticksIn = (a: number, b: number) => {
       const ks: number[] = []
-      for (let k = Math.ceil(a * G! - 1e-6); k / G! < b - 1e-6; k++) ks.push(k)
+      for (let k = Math.ceil((a / pace) * G! - 1e-6); k / G! < b / pace - 1e-6; k++) ks.push(k)
       return ks
     }
     // A part played backwards: its frames (kept small, as JPEGs) wait for
@@ -351,8 +357,8 @@ export async function exportVideo(
     // (turned to the loudness short-video apps play at)
     // ponytail: measured over the whole trim, cuts included (upgrade: measure the kept parts only)
     const gain = at && edit.loudness ? await loudnessGain(at, startTs, span.end, edit.audio?.volume ?? 1) : 1
-    const mixEdit: AudioEdit = { volume: 1, sounds: [], ...edit.audio, cuts, gain }
-    const mixing = !!at && (!!edit.audio || !!map.intro || gain !== 1) && !plainAudio(mixEdit, map)
+    const mixEdit: AudioEdit = { volume: 1, sounds: [], ...edit.audio, cuts, gain, pace }
+    const mixing = !!at && (!!edit.audio || !!map.intro || gain !== 1 || pace !== 1) && !plainAudio(mixEdit, map)
     const aac = !!at && (at.codec !== 'aac' || mixing) && (await canEncodeAudio('aac'))
     // (sound mixed here has to be encoded here: AAC, or Opus where only
     // that can be)
