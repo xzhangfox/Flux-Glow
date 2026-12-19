@@ -35,6 +35,15 @@ Words in stickers use the device's own system fonts.
 celebration, fail, everyday, glitch, plus cinematic hits, thunder, rumbles,
 sub drops and musical stings used by the moods.
 
+**Show template recordings** (`public/sfx/`, trimmed, peak-normalised, AAC),
+all **CC0 1.0**: from [soundkit](https://github.com/soundza/soundkit)
+(audio CC0, via [free-sfx-library](https://github.com/Robj1925/free-sfx-library)):
+ba-dum-tss, sad trombone, record scratch, wink, harp run, braam, crowd
+clapping; from [alvana-audio](https://github.com/seyedpouramir/alvana-audio)
+`sfx/` (CC0): crickets, heartbeat; sad violin played here from the solo
+violin and cello section samples of
+[VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) (CC0).
+
 **Drama / Feels / Meme / 8-bit** (horror stab, creepy drone, door creak,
 music boxes, tension strings, sneaky pizzicato, angel choir, harp, sad
 violin and piano, rain, fireplace, kiss, wolf whistle, gasp, snore…) —
