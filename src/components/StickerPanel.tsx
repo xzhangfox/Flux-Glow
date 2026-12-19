@@ -106,8 +106,8 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
               Add
             </button>
           </div>
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 mb-2.5" role="tablist" aria-label="Text styles">
-            <button role="tab" aria-selected={!textMood} onClick={() => setTextMood(false)} className={`h-7 px-2.5 rounded-full text-[11.5px] font-semibold flex-shrink-0 border ${!textMood ? 'bg-white text-black border-white' : 'bg-white/[0.06] text-white/80 border-white/10'}`}>
+          <div className="flex items-start gap-1.5 mb-2.5">
+            <button aria-pressed={!textMood} onClick={() => setTextMood(false)} className={`h-7 px-2.5 rounded-full text-[11.5px] font-semibold flex-shrink-0 border ${!textMood ? 'bg-white text-black border-white' : 'bg-white/[0.06] text-white/80 border-white/10'}`}>
               All
             </button>
             <MoodChips
@@ -117,7 +117,7 @@ export default function StickerPanel({ count, onAdd, onClearAll, initialTab = 'a
                 setTextMood(true)
                 setStyle(MOODS.find((m) => m.id === id)!.text[0])
               }}
-              className="!mx-0 !px-0 !overflow-visible"
+              className="min-w-0 flex-1"
             />
           </div>
           <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
