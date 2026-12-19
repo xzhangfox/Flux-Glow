@@ -3,7 +3,7 @@
 // timeline, each one editable like any text.
 
 export const CAPTION_LANGS: { id: string | null; label: string }[] = [
-  { id: null, label: 'Detect' },
+  { id: null, label: 'Auto (as spoken)' },
   { id: 'chinese', label: '中文' },
   { id: 'english', label: 'English' },
   { id: 'japanese', label: '日本語' },
