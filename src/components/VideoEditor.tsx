@@ -38,7 +38,7 @@ import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
-import { EFFECTS, EFFECT_THUMBS, effectsChanged, findEffect, onEffectReady, prepareEffect } from '../lib/effects'
+import { ANIMAL_HEADS, SHOWN_EFFECTS, EFFECT_THUMBS, effectsChanged, findEffect, onEffectReady, prepareEffect } from '../lib/effects'
 import { effectsBlink, setEffectsBlink } from '../lib/effectPrefs'
 import { LOOKS, applyLook, findLook } from '../lib/looks'
 import { renderFaceThumbs } from '../lib/thumbs'
@@ -48,7 +48,7 @@ import BgProtectToggle from './BgProtectToggle'
 import { loadBgProtect, saveBgProtect } from '../lib/bgProtect'
 import FilterPanel from './FilterPanel'
 import ThumbStrip from './ThumbStrip'
-import AccessoryPicker, { ACCESSORY_HEADS, AccessoryHint } from './AccessoryPicker'
+import AccessoryRing, { AccessoryHint, AccessoryMark } from './AccessoryRing'
 import Slider from './Slider'
 import VideoReview from './VideoReview'
 import { BEAUTY_KEYS, SHAPE_KEYS, beautyItems, changedFrom, shapeItems } from './adjustItems'
@@ -273,7 +273,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [blink, setBlink] = useState(effectsBlink)
   const [lookSel, setLookSel] = useState<Record<string, { id: string | null; strength: number }>>({})
   const [panel, setPanel] = useState<Panel | null>(null)
-  const [accFor, setAccFor] = useState<string | null>(null)
+  const [accFor, setAccFor] = useState<{ id: string; from: DOMRect } | null>(null)
   const [mergeFrom, setMergeFrom] = useState<number | null>(null)
   // The cut (source seconds; end null: to the end), and the text and
   // stickers laid over the clip.
@@ -2180,24 +2180,24 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 </div>
                 {!anyFaces ? (
                   <p className="text-xs text-white/60 py-4 text-center">Effects need a face in the video.</p>
-                ) : accFor ? (
-                  <AccessoryPicker effectId={accFor} label={findEffect(accFor).label} onClose={() => setAccFor(null)} />
                 ) : (
                   <ThumbStrip
-                    onLongPress={(id) => {
-                      if (!ACCESSORY_HEADS.has(id)) return false
+                    holdable={ANIMAL_HEADS}
+                    onLongPress={(id, el) => {
+                      if (!ANIMAL_HEADS.has(id)) return false
                       editTarget((p) => ({ ...p, effectId: id }))
-                      setAccFor(id)
+                      setAccFor({ id, from: el.getBoundingClientRect() })
                       return true
                     }}
-                    items={EFFECTS.filter((e) => e.id !== 'custom').map((e) => ({ id: e.id, label: e.label, badge: e.boost ? '♥' : undefined }))}
+                    items={SHOWN_EFFECTS.map((e) => ({ id: e.id, label: e.label, badge: ANIMAL_HEADS.has(e.id) ? <AccessoryMark /> : undefined }))}
                     thumbs={EFFECT_THUMBS}
                     selected={current.effectId}
                     onSelect={(id) => editTarget((p) => ({ ...p, effectId: id }))}
                     fallback={(id) => (id === 'none' ? <IconClose className="w-6 h-6 text-white/60" /> : null)}
                   />
                 )}
-                {ACCESSORY_HEADS.has(current.effectId) && anyFaces && !accFor && <AccessoryHint />}
+                {accFor && <AccessoryRing effectId={accFor.id} label={findEffect(accFor.id).label} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
+                {anyFaces && <AccessoryHint />}
                 {findEffect(current.effectId).boost && <p className="text-[11px] text-white/55 mt-2.5">Comes with a baby-face touch-up on top of Beauty and Shape.</p>}
               </div>
             )}
