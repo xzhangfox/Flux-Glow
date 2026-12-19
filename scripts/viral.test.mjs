@@ -45,7 +45,7 @@ test('every emotion template uses sounds and effects that exist', async () => {
   }
 })
 
-test('mood music: after a shy beat, where talk turns to love, spaced out', async () => {
+test('mood music: after a scared beat, where talk turns to love, spaced out; never on a shy beat', async () => {
   const { moodMusic } = await import('../src/lib/show/emotions.ts')
   const lines = [
     { text: '我们那时候刚开始约会', start: 10, end: 12 },
@@ -53,11 +53,12 @@ test('mood music: after a shy beat, where talk turns to love, spaced out', async
     { text: '今天天气不错', start: 80, end: 82 },
     { text: '他跟我表白了', start: 120, end: 122 },
   ]
-  const out = moodMusic(lines, [{ at: 50, emotion: 'shy' }])
-  assert.deepEqual(out.map((c) => c.id), ['bgm-romance', 'bgm-romance'])
+  const out = moodMusic(lines, [{ at: 50, emotion: 'scared' }])
+  assert.deepEqual(out.map((c) => c.id), ['bgm-suspense', 'bgm-romance'])
   assert.equal(out[0].at, 50.3)
   assert.equal(out[1].at, 120) // (10 and 30 are within 60 s of the beat's)
   assert.ok(moodMusic([{ text: '今天吃了饭', start: 1, end: 2 }], []).length === 0)
+  assert.ok(moodMusic([{ text: '今天吃了饭', start: 1, end: 2 }], [{ at: 50, emotion: 'shy' }]).length === 0)
 })
 
 test('voices: two voices told apart and matched to the hosts by mouth', async () => {

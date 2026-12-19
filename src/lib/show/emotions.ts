@@ -462,15 +462,16 @@ export function hookText(lines: Said[], hook: [number, number]): string | null {
 
 /** A few seconds of mood music, and what in the talk calls for it. */
 export const MOOD_MUSIC: { id: string; words: string[]; after?: EmotionId[] }[] = [
-  { id: 'bgm-romance', after: ['shy'], words: ['恋爱', '喜欢', '约会', '表白', '浪漫', '初恋', '心动', '暗恋', '男朋友', '女朋友', '对象', '结婚', '求婚', '在一起', 'crush', 'romantic', 'date', 'in love'] },
+  { id: 'bgm-romance', words: ['恋爱', '喜欢', '约会', '表白', '浪漫', '初恋', '心动', '暗恋', '男朋友', '女朋友', '对象', '结婚', '求婚', '在一起', 'crush', 'romantic', 'date', 'in love'] },
   { id: 'bgm-suspense', after: ['scared'], words: ['突然', '没想到', '秘密', '真相', '那天晚上', '你猜', 'suddenly', 'turns out', 'secret', 'guess what'] },
   { id: 'bgm-epic', words: ['冲', '赢了', '太强了', '燃', '牛逼', '第一名', '成功了', '做到了', '厉害', '逆袭', 'we won', "let's go", 'legend'] },
   { id: 'bgm-comedy', words: ['偷偷', '假装', '翻车', '丢人', '社死', '尴尬死', 'awkward', 'sneak', 'pretend'] },
 ]
 
 /** Where the auto edit lays mood music: after a beat that calls for it
- *  (shy → romantic, scared → suspense), or where the talk turns to it
- *  (love, a story's twist, a win, a mishap). At most one every `gap` s and
+ *  (scared → suspense), or where the talk turns to it (love, a story's
+ *  twist, a win, a mishap). Romance only ever comes from the talk: the two
+ *  hosts are buddies, so a shy beat never gets love music. At most one every `gap` s and
  *  not over a beat's own sounds. */
 export function moodMusic(lines: Said[], beats: { at: number; emotion: EmotionId }[], gap = 60): { id: string; at: number }[] {
   const want: { id: string; at: number; rank: number }[] = []

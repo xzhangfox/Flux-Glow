@@ -220,10 +220,10 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         break
       }
       case 'tr-heart': {
-        // A cartoon iris: the picture shrinks to a heart, the two hosts
-        // leaning in shyly as it closes and hearts floating up; at the cut
-        // the two of them side by side with a big beating heart; then it
-        // opens again.
+        // A cartoon iris for love-story talk: the picture shrinks to a heart
+        // with hearts floating up, the hosts (buddies, never a couple) each in
+        // their own corner rolling their eyes at it; at the cut the big heart
+        // cracks in two and drifts apart, then it opens again.
         const p = clamp01(k / len)
         const c = Math.abs(2 * p - 1)
         const r = Math.hypot(W, H) * 0.62 * c * c
@@ -251,19 +251,36 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
           ctx.fill()
         }
         ctx.globalAlpha = 1
-        // (peeking in from the bottom corners, meeting in the middle once it's shut)
-        const lean = backOut(clamp01((shut - 0.35) / 0.5))
-        const hs = H * (0.34 + 0.16 * lean)
-        head(ctx, 'husky-shy', W * 0.12 + (W * 0.5 - hs * 0.42 - W * 0.12) * lean, H * (0.86 - 0.24 * lean), hs, 0.25 * (1 - lean) + 0.12)
-        head(ctx, 'fox-shy', W * 0.88 - (W * 0.88 - W * 0.5 - hs * 0.42) * lean, H * (0.86 - 0.24 * lean), hs, -0.25 * (1 - lean) - 0.12)
-        if (shut > 0.75) {
-          const beat = 1 + 0.12 * Math.sin(k * 30)
-          ctx.fillStyle = '#ff3d7f'
-          ctx.beginPath()
-          heartPath(ctx, W / 2, H * 0.32, H * 0.13 * beat * backOut(clamp01((shut - 0.75) / 0.25)))
-          ctx.fill()
-          sparkles(ctx, W / 2, H * 0.32, H * 0.25, 8, k, '#fff')
+        // (a cracked heart in the middle, its halves drifting apart)
+        if (shut > 0.6) {
+          const g = backOut(clamp01((shut - 0.6) / 0.4))
+          const hr = H * 0.14 * g
+          const apart = H * 0.05 * g
+          for (const side of [-1, 1]) {
+            ctx.save()
+            ctx.translate(W / 2 + side * apart, H * 0.36)
+            ctx.rotate(side * 0.18 * g)
+            ctx.beginPath()
+            // (each half: its side of the frame, cut along a zigzag crack)
+            const z = [0, -1, 0, -0.45, 0.12, -0.2, -0.1, 0.15, 0.08, 0.5, 0, 0.95]
+            ctx.moveTo(0, z[1] * hr)
+            for (let j = 2; j < z.length; j += 2) ctx.lineTo(z[j] * hr, z[j + 1] * hr)
+            ctx.lineTo(side * hr * 1.4, hr)
+            ctx.lineTo(side * hr * 1.4, -hr)
+            ctx.closePath()
+            ctx.clip()
+            ctx.fillStyle = '#ff3d7f'
+            ctx.beginPath()
+            heartPath(ctx, 0, 0, hr)
+            ctx.fill()
+            ctx.restore()
+          }
         }
+        // (each host in their own corner, unimpressed)
+        const peek = backOut(clamp01((shut - 0.3) / 0.45))
+        const hs = H * 0.4
+        head(ctx, 'husky-eyeroll', W * 0.13, H * (1.15 - 0.32 * peek), hs, 0.2)
+        head(ctx, 'fox-speechless', W * 0.87, H * (1.15 - 0.32 * peek), hs, -0.2)
         break
       }
       case 'tr-disco': {
@@ -420,7 +437,7 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         ctx.fillStyle = grd
         ctx.fillRect(0, 0, W, H)
         rays(ctx, W, H, W / 2, H / 2, 36, c, 'rgba(255,255,255,0.5)')
-        const ids = ['husky-lol', 'fox-lol', 'husky-shocked', 'fox-shocked', 'husky-extra', 'fox-extra', 'husky-shy', 'fox-shy']
+        const ids = ['husky-lol', 'fox-lol', 'husky-shocked', 'fox-shocked', 'husky-extra', 'fox-extra', 'husky-eyeroll', 'fox-speechless']
         const R = Math.hypot(W, H) * 0.75
         for (let i = 0; i < 46; i++) {
           const a = rnd(i, 51) * Math.PI * 2
@@ -1097,27 +1114,6 @@ function heartPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: num
   ctx.moveTo(cx, cy + r * 0.6)
   ctx.bezierCurveTo(cx - r * 1.1, cy - r * 0.1, cx - r * 0.55, cy - r * 0.95, cx, cy - r * 0.45)
   ctx.bezierCurveTo(cx + r * 0.55, cy - r * 0.95, cx + r * 1.1, cy - r * 0.1, cx, cy + r * 0.6)
-}
-/** Four-point twinkles round x, y. */
-function sparkles(ctx: CanvasRenderingContext2D, x: number, y: number, R: number, n: number, k: number, color: string) {
-  ctx.fillStyle = color
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + k
-    const s = R * 0.12 * (0.5 + 0.5 * Math.sin(k * 12 + i * 2))
-    const px = x + Math.cos(a) * R
-    const py = y + Math.sin(a) * R
-    ctx.beginPath()
-    ctx.moveTo(px, py - s)
-    ctx.lineTo(px + s * 0.25, py - s * 0.25)
-    ctx.lineTo(px + s, py)
-    ctx.lineTo(px + s * 0.25, py + s * 0.25)
-    ctx.lineTo(px, py + s)
-    ctx.lineTo(px - s * 0.25, py + s * 0.25)
-    ctx.lineTo(px - s, py)
-    ctx.lineTo(px - s * 0.25, py - s * 0.25)
-    ctx.closePath()
-    ctx.fill()
-  }
 }
 /** A mirror ball, its tiles glinting as it turns. */
 function discoBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, k: number) {
