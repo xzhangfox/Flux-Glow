@@ -696,6 +696,45 @@ const SYNTH: (Omit<LibSound, 'group'> & { group: SoundGroup | '' })[] = [
     sh.connect(o)
     noise(c, sh, 0, 0.8, 'lowpass', 2400, 120, 0.7, 0.001)
   } },
+  // Variety-show cues (originals, made here): a crow cawing over an awkward
+  // silence (乌鸦飞过), and a smooth "rizz" sparkle for charm and blushes.
+  { id: 'crow', label: 'Crow caw', group: 'Meme', len: 1.3, build: (c, o) => {
+    // (raspy: a fast flutter on a harsh tone, kept to the beak's range)
+    const sh = crunch(c, 4)
+    const rough = c.createGain()
+    rough.gain.value = 0.6
+    const lfo = c.createOscillator()
+    lfo.type = 'square'
+    lfo.frequency.value = 55
+    const lg = c.createGain()
+    lg.gain.value = 0.4
+    lfo.connect(lg).connect(rough.gain)
+    lfo.start(0)
+    lfo.stop(1.3)
+    const hp = c.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = 700
+    const bp = c.createBiquadFilter()
+    bp.type = 'peaking'
+    bp.frequency.value = 1700
+    bp.Q.value = 1.2
+    bp.gain.value = 9
+    const level = c.createGain()
+    level.gain.value = 0.3
+    sh.connect(rough).connect(hp).connect(bp).connect(level).connect(o)
+    ;[0, 0.42, 0.8].forEach((t, i) => {
+      const f = 560 - i * 30
+      tone(c, sh, 'sawtooth', f, f * 0.72, t, 0.26, 0.22, 0.01)
+      tone(c, sh, 'sawtooth', f * 1.01, f * 0.7, t, 0.26, 0.15, 0.01)
+      noise(c, bp, t, 0.22, 'bandpass', 2400, 1500, 0.25, 0.01, 3)
+    })
+  } },
+  { id: 'rizz', label: 'Rizz sparkle', group: 'Feels', len: 1.6, build: (c, o) => {
+    noise(c, o, 0, 0.35, 'bandpass', 1200, 6000, 0.18, 0.2, 2)
+    ;[88, 95, 100].forEach((n, i) => pluck(c, o, midi(n), 0.28 + i * 0.09, 1.1, 0.16, [1, 0.4, 0.2, 0.1]))
+    const r = seeded(9)
+    for (let i = 0; i < 10; i++) tone(c, o, 'sine', 3500 + r() * 3000, 3500 + r() * 3000, 0.4 + i * 0.07, 0.12, 0.05, 0.002)
+  } },
   // The show's own sting (加州迪斯科): a disco bass run, four-on-the-floor kick,
   // open hi-hats and a bright stab on the last beat. Made here, ours to use.
   { id: 'disco-sting', label: 'Show sting', group: 'Party', len: 1.9, build: (c, o) => {

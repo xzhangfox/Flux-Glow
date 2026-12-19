@@ -1294,7 +1294,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         // (a sound that won't load is left out)
       }
     }
-    const sc: SceneClip = { id: newSceneId(), kind: e.scene.kind, start, end: Math.min(end, start + e.scene.len), strength: e.scene.strength, auto }
+    const sc: SceneClip[] = [{ kind: e.scene.kind, at: 0, len: e.scene.len, strength: e.scene.strength }, ...(e.also ?? [])]
+      .filter((x) => start + x.at < end)
+      .map((x) => ({ id: newSceneId(), kind: x.kind, start: start + x.at, end: Math.min(end, start + x.at + x.len), strength: x.strength, auto }))
     return { ov, snd, sc }
   }
   const addBeat = async (id: EmotionId, host: 'husky' | 'fox') => {
@@ -1303,8 +1305,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     dirty.current = true
     setOverlays((l) => [...l, ...b.ov])
     setSounds((l) => [...l, ...b.snd])
-    setScenes((l) => [...l, b.sc])
-    showToast(`${emotion(id).label}: sticker, bubble, ${b.snd.length} sound${b.snd.length === 1 ? '' : 's'} and ${sceneLabel(b.sc.kind)} added`)
+    setScenes((l) => [...l, ...b.sc])
+    showToast(`${emotion(id).label}: sticker, bubble, ${b.snd.length} sound${b.snd.length === 1 ? '' : 's'} and ${b.sc.map((x) => sceneLabel(x.kind)).join(' + ')} added`)
     seek(Math.min(end - 0.01, time + 0.4))
   }
   // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
@@ -1427,13 +1429,16 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const m = await makeBeat(b.emotion, b.host, b.at, b.say, true)
       ov.push(...m.ov)
       snd.push(...m.snd)
-      sc.push(m.sc)
-      // a reaction shot: push in on whoever reacts (not over the beat's own camera move)
-      const face = an.boxesAt(b.at).find((x) => x.id === ids[b.host])?.box
-      if (face && SCENES.find((x) => x.id === m.sc.kind)?.group !== 'Camera') {
-        sc.push({ id: newSceneId(), kind: 'closeup', start: m.sc.start, end: Math.min(end, m.sc.start + 1.6), strength: 0.8, auto: true, focus: { x: (face.x0 + face.x1) / 2, y: (face.y0 + face.y1) / 2 } })
+      // a reaction shot: push in on whoever reacts (the beat's own zooms
+      // aim there too; no close-up over the beat's own camera move)
+      const box = an.boxesAt(b.at).find((x) => x.id === ids[b.host])?.box
+      const focus = box ? { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 } : undefined
+      sc.push(...m.sc.map((x) => (x.kind === 'zoom3' && focus ? { ...x, focus } : x)))
+      const t0 = m.sc[0]?.start ?? b.at
+      if (focus && !m.sc.some((x) => SCENES.find((d) => d.id === x.kind)?.group === 'Camera')) {
+        sc.push({ id: newSceneId(), kind: 'closeup', start: t0, end: Math.min(end, t0 + 1.6), strength: 0.8, auto: true, focus })
         // (with a soft whoosh as it moves in)
-        await sfx('move-zoom-in', m.sc.start, 0.35)
+        await sfx('move-zoom-in', t0, 0.35)
       }
     }
     // a light pop under key words (not near a beat's own sounds, at most one per 6 s)

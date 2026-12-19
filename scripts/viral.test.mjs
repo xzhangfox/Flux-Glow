@@ -34,3 +34,13 @@ test('loudness: a 1 kHz tone at -20 dBFS is about -23 LUFS', () => {
   assert.equal(loudnessOf([new Float32Array(sr)], sr), -Infinity)
   assert.equal(TARGET_LUFS, -14)
 })
+
+test('every emotion template uses sounds and effects that exist', async () => {
+  const { EMOTIONS } = await import('../src/lib/show/emotions.ts')
+  const { findSound } = await import('../src/lib/video/sounds.ts')
+  const { SCENES } = await import('../src/lib/video/scene.ts')
+  for (const e of EMOTIONS) {
+    for (const x of e.sounds) assert.ok(findSound(x.id), `${e.id}: sound ${x.id}`)
+    for (const x of [e.scene, ...(e.also ?? [])]) assert.ok(SCENES.some((d) => d.id === x.kind), `${e.id}: effect ${x.kind}`)
+  }
+})

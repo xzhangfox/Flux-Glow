@@ -26,6 +26,8 @@ export type SceneKind =
   | 'heartbeat'
   | 'dolly'
   | 'closeup'
+  | 'zoom3'
+  | 'tremble'
   | 'spin'
   | 'thunder'
   | 'horror'
@@ -46,6 +48,8 @@ export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camer
   { id: 'heartbeat', label: 'Heartbeat', icon: '💓', group: 'Camera', len: 2.2 },
   { id: 'dolly', label: 'Slow push', icon: '🎬', group: 'Camera', len: 3 },
   { id: 'closeup', label: 'Close-up', icon: '🎯', group: 'Camera', len: 1.6 },
+  { id: 'zoom3', label: 'Triple zoom', icon: '🔎', group: 'Camera', len: 1.2 },
+  { id: 'tremble', label: 'Tremble', icon: '🫨', group: 'Camera', len: 1.6 },
   { id: 'spin', label: 'Spin', icon: '🌀', group: 'Camera', len: 0.8 },
   { id: 'thunder', label: 'Lightning', icon: '🌩️', group: 'Camera', len: 1.6 },
   { id: 'vignette', label: 'Vignette', icon: '⚫', group: 'Look', len: 3 },
@@ -284,6 +288,24 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         const dx = Math.max(-lim, Math.min(lim, -z * (f.x - 0.5) * W))
         const dy = Math.max(-limY, Math.min(limY, -z * (f.y - 0.5) * H))
         movePicture(ctx, W, H, z, dx, dy, 0)
+        break
+      }
+      case 'zoom3': {
+        // Variety-show "shock" zoom: three hard cuts in, each closer
+        // (toward the face, if one is set), held, then straight back.
+        const step = k < len * 0.85 ? Math.min(3, 1 + Math.floor(k / (len * 0.22))) : 0
+        const z = 1 + 0.17 * g * step
+        const f = s.focus ?? { x: 0.5, y: 0.42 }
+        const lim = ((z - 1) * W) / 2
+        const limY = ((z - 1) * H) / 2
+        movePicture(ctx, W, H, z, Math.max(-lim, Math.min(lim, -z * (f.x - 0.5) * W)), Math.max(-limY, Math.min(limY, -z * (f.y - 0.5) * H)), 0)
+        break
+      }
+      case 'tremble': {
+        // Nervous: a fast small jitter while the picture creeps in.
+        const a = g * ramp(k, len, 0.15)
+        const z = 1 + 0.02 * a + 0.06 * g * Math.min(1, k / len)
+        movePicture(ctx, W, H, z, (Math.sin(k * 97) + Math.sin(k * 143) * 0.6) * 0.004 * W * a, Math.cos(k * 113) * 0.004 * H * a, Math.sin(k * 71) * 0.004 * a)
         break
       }
       case 'dolly': {
