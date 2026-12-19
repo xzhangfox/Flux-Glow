@@ -37,8 +37,14 @@ export type SceneKind =
   | 'rain'
   | 'bokeh'
   | 'laugh'
+  | 'tr-stripes'
+  | 'tr-pixel'
+  | 'tr-heart'
+  | 'tr-disco'
+  | 'tr-glitch'
+  | 'tr-whip'
 
-export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camera' | 'Look' | 'Particles'; len: number }[] = [
+export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camera' | 'Look' | 'Particles' | 'Transition'; len: number }[] = [
   { id: 'flash', label: 'Flash', icon: '⚡', group: 'Camera', len: 0.6 },
   { id: 'shake', label: 'Shake', icon: '〰️', group: 'Camera', len: 1 },
   { id: 'punch', label: 'Zoom punch', icon: '🔍', group: 'Camera', len: 0.8 },
@@ -70,6 +76,14 @@ export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camer
   { id: 'rain', label: 'Rain', icon: '🌧️', group: 'Particles', len: 4 },
   { id: 'bokeh', label: 'Bokeh', icon: '🌟', group: 'Particles', len: 4 },
   { id: 'laugh', label: 'LOL rain', icon: '😂', group: 'Particles', len: 3 },
+  // Transitions: they cover the picture by their middle and uncover it,
+  // so a cut there (or a jump in time) happens out of sight.
+  { id: 'tr-stripes', label: 'Stripe swipe', icon: '🎏', group: 'Transition', len: 0.7 },
+  { id: 'tr-pixel', label: 'Pixel dissolve', icon: '👾', group: 'Transition', len: 0.8 },
+  { id: 'tr-heart', label: 'Heart iris', icon: '💖', group: 'Transition', len: 0.9 },
+  { id: 'tr-disco', label: 'Disco flash', icon: '🪩', group: 'Transition', len: 0.8 },
+  { id: 'tr-glitch', label: 'Glitch cut', icon: '📼', group: 'Transition', len: 0.5 },
+  { id: 'tr-whip', label: 'Whip pan', icon: '💨', group: 'Transition', len: 0.5 },
 ]
 
 export interface SceneClip {
@@ -84,6 +98,9 @@ export interface SceneClip {
   auto?: boolean
   /** where a close-up goes, in fractions of the frame (else the middle) */
   focus?: { x: number; y: number }
+  /** A transition over a cut: the part cut out (source seconds), not
+   *  counted in its time, so it covers the picture right where the cut is. */
+  skip?: [number, number]
 }
 
 export const sceneLabel = (k: SceneKind) => SCENES.find((s) => s.id === k)?.label ?? k
@@ -122,14 +139,137 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
   const on = list.filter((s) => t >= s.start && t < s.end)
   if (!on.length) return
   // Camera moves first (they move the picture), then looks, then particles.
-  const order: Record<string, number> = { Camera: 0, Look: 1, Particles: 2 }
+  const order: Record<string, number> = { Camera: 0, Look: 1, Particles: 2, Transition: 3 }
   on.sort((a, b) => order[SCENES.find((s) => s.id === a.kind)!.group] - order[SCENES.find((s) => s.id === b.kind)!.group])
   for (const s of on) {
-    const k = t - s.start
-    const len = s.end - s.start
+    const cut = s.skip ? s.skip[1] - s.skip[0] : 0
+    const k = t - s.start - (s.skip && t >= s.skip[1] ? cut : 0)
+    const len = s.end - s.start - cut
     const g = s.strength
     ctx.save()
     switch (s.kind) {
+      case 'tr-stripes': {
+        // Diagonal bars in the show's colours sweep in from the left, one a
+        // touch behind another, cover the frame at the middle, and sweep
+        // on out to the right.
+        const p = Math.min(1, Math.max(0, k / len))
+        const cols = ['#8a6cff', '#ff8a3d', '#2a1550', '#ffd1b8', '#b9a6ff']
+        const n = cols.length
+        const slant = H * 0.35
+        const lag = 0.08
+        const span = W + 2 * slant
+        for (let i = 0; i < n; i++) {
+          const ph = p < 0.5 ? p / 0.5 : (p - 0.5) / 0.5
+          const q = Math.min(1, Math.max(0, (ph - i * lag) / (1 - (n - 1) * lag)))
+          const e = q < 0.5 ? 2 * q * q : 1 - 2 * (1 - q) * (1 - q)
+          const x = p < 0.5 ? -span * (1 - e) : span * e
+          const y0 = (i * H) / n
+          const y1 = ((i + 1) * H) / n + 1
+          ctx.fillStyle = cols[i]
+          ctx.beginPath()
+          ctx.moveTo(x - slant, y0)
+          ctx.lineTo(x + W + slant, y0)
+          ctx.lineTo(x + W + slant * 0.6, y1)
+          ctx.lineTo(x - slant * 1.4, y1)
+          ctx.closePath()
+          ctx.fill()
+        }
+        break
+      }
+      case 'tr-pixel': {
+        // Big pixels in the show's colours pop in at random till the frame
+        // is covered, then pop out again: the Y2K pixel look.
+        const c = 1 - Math.abs(2 * Math.min(1, Math.max(0, k / len)) - 1)
+        const cell = Math.ceil(Math.max(W, H) / 16)
+        const cols = ['#8a6cff', '#ff8a3d', '#2a1550', '#ffd1b8']
+        const half = k / len > 0.5 ? 1 : 0
+        for (let y = 0, j = 0; y < H; y += cell)
+          for (let x = 0; x < W; x += cell, j++) {
+            if (rnd(j, 7 + half) > c * 1.08) continue
+            ctx.fillStyle = cols[Math.floor(rnd(j, 9) * cols.length)]
+            ctx.fillRect(x, y, cell + 1, cell + 1)
+          }
+        break
+      }
+      case 'tr-heart': {
+        // A cartoon iris: the picture shrinks to a heart in the middle,
+        // gone at the cut, then opens again from a heart.
+        const c = Math.abs(2 * Math.min(1, Math.max(0, k / len)) - 1)
+        const r = Math.hypot(W, H) * 0.62 * c * c
+        ctx.fillStyle = '#1a0b2e'
+        ctx.beginPath()
+        ctx.rect(0, 0, W, H)
+        if (r > 1) {
+          const cx = W / 2
+          const cy = H / 2 + r * 0.1
+          ctx.moveTo(cx, cy + r * 0.6)
+          ctx.bezierCurveTo(cx - r * 1.1, cy - r * 0.1, cx - r * 0.55, cy - r * 0.95, cx, cy - r * 0.45)
+          ctx.bezierCurveTo(cx + r * 0.55, cy - r * 0.95, cx + r * 1.1, cy - r * 0.1, cx, cy + r * 0.6)
+        }
+        ctx.fill('evenodd')
+        break
+      }
+      case 'tr-disco': {
+        // Disco lights sweeping round faster and brighter till a white
+        // flash at the cut, then fading out.
+        const p = Math.min(1, Math.max(0, k / len))
+        const c = 1 - Math.abs(2 * p - 1)
+        ctx.globalCompositeOperation = 'lighter'
+        const cols = ['#ff3da6', '#3dd6ff', '#ffe14d', '#8a6cff']
+        const R = Math.hypot(W, H)
+        for (let i = 0; i < 8; i++) {
+          const a = i * (Math.PI / 4) + p * Math.PI * 3
+          ctx.globalAlpha = 0.55 * c * g
+          ctx.fillStyle = cols[i % cols.length]
+          ctx.beginPath()
+          ctx.moveTo(W / 2, -H * 0.1)
+          ctx.arc(W / 2, -H * 0.1, R, a, a + 0.18)
+          ctx.closePath()
+          ctx.fill()
+        }
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.globalAlpha = Math.max(0, (c - 0.6) / 0.4) ** 1.5
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(0, 0, W, H)
+        break
+      }
+      case 'tr-glitch': {
+        // A burst of glitch peaking at the cut, the screen torn and gone
+        // dark for an instant.
+        const c = 1 - Math.abs(2 * Math.min(1, Math.max(0, k / len)) - 1)
+        const tick = Math.floor(k * 24)
+        scratch = canvasOf(scratch, W, H)
+        const sc = scratch.getContext('2d')!
+        sc.clearRect(0, 0, W, H)
+        sc.drawImage(ctx.canvas, 0, 0)
+        for (let i = 0; i < 9; i++) {
+          const y = rnd(tick * 7 + i, 3) * H
+          const h = (0.02 + rnd(tick * 5 + i, 4) * 0.12) * H
+          ctx.drawImage(scratch, 0, y, W, h, (rnd(tick * 3 + i, 5) - 0.5) * 0.4 * W * c, y, W, h)
+        }
+        rgbSplit(ctx, W, H, 0.03 * c)
+        ctx.globalAlpha = Math.max(0, (c - 0.75) / 0.25)
+        ctx.fillStyle = '#0b0614'
+        ctx.fillRect(0, 0, W, H)
+        break
+      }
+      case 'tr-whip': {
+        // A fast pan: the picture smears off to the left, and the next
+        // comes smearing in from the right (squeezed narrow and stretched
+        // back: a sideways blur).
+        const p = Math.min(1, Math.max(0, k / len))
+        const c = 1 - Math.abs(2 * p - 1)
+        const dx = (p < 0.5 ? -1 : 1) * c * c * W * 0.6
+        const sw = Math.max(8, Math.round(W / (1 + 60 * c * c)))
+        small = canvasOf(small, sw, H)
+        const sc = small.getContext('2d')!
+        sc.imageSmoothingQuality = 'high'
+        sc.drawImage(ctx.canvas, 0, 0, sw, H)
+        ctx.imageSmoothingEnabled = true
+        ctx.drawImage(small, dx, 0, W, H)
+        ctx.drawImage(small, dx + (dx < 0 ? W : -W), 0, W, H)
+        break
+      }
       case 'flash': {
         // (a sharp burst, then fading)
         const a = (k < 0.08 ? k / 0.08 : Math.exp(-(k - 0.08) * 6)) * g

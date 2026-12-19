@@ -1189,10 +1189,18 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   }, [panel])
 
   // ---- Scene effects ----
+  /** A transition over the cut `[a, b]` (source seconds): its middle right
+   *  on the jump, the part cut out skipped. */
+  const transitionAt = (kind: SceneKind, [a, b]: Range, auto = false): SceneClip => {
+    const len = SCENES.find((x) => x.id === kind)?.len ?? 0.7
+    return { id: newSceneId(), kind, start: a - len / 2, end: b + len / 2, strength: 0.8, skip: [a, b], ...(auto ? { auto } : {}) }
+  }
   const addScene = (kind: SceneKind) => {
     const len = SCENES.find((x) => x.id === kind)?.len ?? 2
     const start = Math.max(trim.start, Math.min(time, end - 0.2))
-    const c: SceneClip = { id: newSceneId(), kind, start, end: Math.min(end, start + len), strength: 0.8 }
+    // (a transition goes over the cut nearest the playhead, within a second)
+    const near = SCENES.find((x) => x.id === kind)?.group === 'Transition' ? cuts.find(([a, b]) => time > a - 1 && time < b + 1) : undefined
+    const c: SceneClip = near ? transitionAt(kind, near) : { id: newSceneId(), kind, start, end: Math.min(end, start + len), strength: 0.8 }
     dirty.current = true
     setScenes((l) => [...l, c])
     setSelScene(c.id)
@@ -1450,10 +1458,28 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       }
     }
     // a few seconds of mood music where the talk calls for it (fading in and out)
-    for (const c of moodMusic(lines, beats)) {
+    const moods = moodMusic(lines, beats)
+    for (const c of moods) {
       const n = snd.length
       await sfx(c.id, c.at, 0.4)
       if (snd[n]) snd[n] = { ...snd[n], fade: 0.6, length: Math.min(snd[n].length, end - c.at) }
+    }
+    // a transition (and a whoosh) where the talk breaks for longest: a
+    // change of subject, at most one every 90 s; romantic or hype ones by
+    // the music there
+    const breaks = gaps.filter(([a, b]) => b - a >= 1).sort((x, y) => y[1] - y[0] - (x[1] - x[0]))
+    const plain: SceneKind[] = ['tr-stripes', 'tr-pixel', 'tr-whip', 'tr-glitch']
+    const done: Range[] = []
+    for (const g of breaks) {
+      if (done.some(([a]) => Math.abs(a - g[0]) < 90)) continue
+      done.push(g)
+    }
+    done.sort((x, y) => x[0] - y[0])
+    for (const [i, g] of done.entries()) {
+      const cue = moods.find((c) => Math.abs(c.at - g[1]) < 15)?.id
+      const kind: SceneKind = cue === 'bgm-romance' ? 'tr-heart' : cue === 'bgm-epic' ? 'tr-disco' : plain[i % plain.length]
+      sc.push(transitionAt(kind, g, true))
+      await sfx(kind === 'tr-glitch' ? 'digital-glitch-clear' : 'whoosh-medium-hard', g[0] - 0.25, 0.5)
     }
     // a light pop under key words (not near a beat's own sounds, at most one per 6 s)
     let lastDing = -Infinity

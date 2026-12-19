@@ -71,7 +71,7 @@ export const MOODS: Mood[] = [
   { id: 'romance', label: 'Romance', icon: '💘', zh: '浪漫', family: 'love', sample: ['心动了', 'Falling for you'],
     stickers: [...a('1f970', '1f60d', '1f498', '1f495', '1f49e', '1f48b', '1f339', '1f48d', '1f48c'), ...d('smiling_face_with_hearts', 'heart_with_arrow', 'two_hearts', 'rose', 'ring', 'love_letter', 'kiss_mark', 'revolving_hearts'), 'a-1f63b', 'a-1f496', 'a-1f337', '3d-smiling_face_with_heart_eyes', '3d-sparkling_heart', 'heart', 'love'],
     sounds: ['bgm-romance', 'harp', 'sting-airy-long', 'musicbox', 'heart', 'kiss'],
-    text: ['love', 'elegant', 'neonscript', 'script'], effects: ['pink', 'hearts', 'petals', 'bokeh'] },
+    text: ['love', 'elegant', 'neonscript', 'script'], effects: ['tr-heart', 'pink', 'hearts', 'petals', 'bokeh'] },
   { id: 'flirty', label: 'Flirty', icon: '😘', zh: '暧昧', family: 'love', sample: ['有点暧昧', 'Hey there 😉'],
     stickers: [...a('1f618', '1f609', '1f61a', '1f60f', '1f48b', '1f377', '1f525', '1f440'), ...d('face_blowing_a_kiss', 'winking_face', 'kissing_face_with_closed_eyes', 'wine_glass', 'lipstick', 'heart_on_fire'), 'a-1f975', '3d-hot_face', 'lips'],
     sounds: ['bgm-romance', 'wink-sparkle', 'wolf', 'kiss', 'sting-airy-long', 'bass-808-long'],
@@ -135,7 +135,7 @@ export const MOODS: Mood[] = [
   { id: 'twist', label: 'Plot twist', icon: '🔄', zh: '反转', family: 'surprised', sample: ['没想到吧', 'Plot twist!'],
     stickers: [...a('1f92f', '1f62f', '1f635_200d_1f4ab', '1f925', '2757', '2753'), ...d('exploding_head', 'face_with_spiral_eyes', 'lying_face', 'red_exclamation_mark')],
     sounds: ['scratch', 'tapestop', 'rewind', 'dundun', 'bass-sub-drop-long', 'cinematic-drum-massive', 'cinematic-slam-massive', 'appear-flip-quick', 'transform-morph', 'reverse-whoosh-long-soft'],
-    text: ['glitch', 'shock', 'trailer'], effects: ['zoom3', 'spin', 'glitch', 'rgb', 'flash'] },
+    text: ['glitch', 'shock', 'trailer'], effects: ['tr-glitch', 'zoom3', 'spin', 'glitch', 'rgb', 'flash'] },
   { id: 'smug', label: 'Smug', icon: '😎', zh: '得意', family: 'happy', sample: ['稳了', 'Too easy'],
     stickers: [...a('1f60e', '1f60f', '1f911', '1f451', '1f4b8', '1f44c'), ...d('smiling_face_with_sunglasses', 'smirking_face', 'money_mouth_face', 'crown', 'gem_stone', 'money_bag'), 'a-1f913', '3d-nerd_face', '3d-ok_hand', '3d-check_mark_button', 'crown', 'shades', 'shine'],
     sounds: ['harp-run', 'bass-808-long', 'kaching', 'sting-bold-long', 'shimmer-medium-bright', 'bass-808-medium', 'transform-inflate', 'click-snap-firm', 'money-register', 'money-coin-drop', 'money-notes', 'correct'],
@@ -155,7 +155,7 @@ export const MOODS: Mood[] = [
   { id: 'party', label: 'Party', icon: '🥳', zh: '派对', family: 'happy', sample: ['生日快乐！', 'Party time!'],
     stickers: [...a('1f973', '1f389', '1f38a', '1f382', '1f37e', '1f381'), ...d('partying_face', 'party_popper', 'birthday_cake', 'balloon', 'wrapped_gift', 'confetti_ball'), 'a-270c_fe0f', '3d-camera_with_flash', '3d-musical_notes', '3d-victory_hand', 'note'],
     sounds: ['disco-sting', 'partyhorn', 'celebration-confetti', 'celebration-applause-small', 'airhorn', 'sting-playful-long', 'boom-drop-strong', 'celebration-fireworks', 'celebration-popper', 'money-coins-pour'],
-    text: ['bubbly', 'candy', 'gold', 'pop', 'retro', 'neon'], effects: ['confetti', 'bubbles', 'flash'] },
+    text: ['bubbly', 'candy', 'gold', 'pop', 'retro', 'neon'], effects: ['tr-disco', 'confetti', 'bubbles', 'flash'] },
 ]
 
 export const moodsOf = (family: FamilyId) => MOODS.filter((m) => m.family === family)
@@ -170,6 +170,8 @@ export const GENERAL = {
   stickerGroups: ['Live'],
   stickers: ['arrow', 'circle', 'underline', 'show-husky', 'show-fox'],
   soundGroups: ['Whoosh', 'Life'],
+  // transitions go anywhere there's a cut
+  sceneGroups: ['Transition'],
   // the hosts' talk bubbles go with whichever template uses them
   text: ['say-husky-l', 'say-husky-r', 'say-fox-l', 'say-fox-r', 'say-bar', 'punch', 'punch-hot'],
 }

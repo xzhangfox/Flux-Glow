@@ -7,7 +7,7 @@ import MoodChips, { useMood } from '../MoodChips'
 // timeline, from there); a picked one on the timeline: how strong, a copy,
 // or delete.
 
-const GROUPS = ['Mood', 'Camera', 'Look', 'Particles'] as const
+const GROUPS = ['Mood', 'Camera', 'Look', 'Particles', 'Transition'] as const
 
 export function SceneLibraryPanel({ count, onAdd, onClearAll }: { count: number; onAdd: (k: SceneKind) => void; onClearAll: () => void }) {
   const [group, setGroup] = useState<(typeof GROUPS)[number]>('Mood')

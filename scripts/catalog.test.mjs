@@ -46,5 +46,5 @@ test('every asset is filed under a mood, or is a plain tool', () => {
   const text = inMoods('text')
   missing(TEXT_STYLES.filter((t) => !text.has(t.id) && !GENERAL.text.includes(t.id)).map((t) => t.id))
   const scenes = inMoods('effects')
-  missing(SCENES.filter((s) => !scenes.has(s.id)).map((s) => s.id))
+  missing(SCENES.filter((s) => !scenes.has(s.id) && !GENERAL.sceneGroups.includes(s.group)).map((s) => s.id))
 })
