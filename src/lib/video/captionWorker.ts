@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import * as ort from 'onnxruntime-web/webgpu'
 import { LAUGH_CLASSES, LAUGH_HOP, LAUGH_WIN, laughFeatures } from '../show/cues'
-import { LANG_ID, WITH_ITN, decode, modelInput } from './senseVoice'
+import { LANG_ID, WITH_ITN, decode, modelInput, voiceInput } from './senseVoice'
 
 // Speech to text on the device, in a worker of its own: SenseVoice Small
 // (FunAudioLLM, FunASR Model License: commercial use allowed with credit;
@@ -18,11 +18,11 @@ ort.env.wasm.wasmPaths = {
 export const MODEL = 'SenseVoice Small (FunAudioLLM)'
 const HF = 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/'
 
-type In = { type: 'run'; audio: Float32Array; language: string | null; laughs?: boolean }
+type In = { type: 'run'; audio: Float32Array; language: string | null; laughs?: boolean; voices?: boolean }
 export type CaptionOut =
   | { type: 'loading'; file: string; progress: number }
   | { type: 'listening'; progress?: number }
-  | { type: 'done'; chunks: { text: string; timestamp: [number, number | null] }[]; laugh?: Float32Array }
+  | { type: 'done'; chunks: Chunk[]; laugh?: Float32Array }
   | { type: 'error'; message: string }
 
 const post = (m: CaptionOut, keep: Transferable[] = []) => (self as unknown as Worker).postMessage(m, keep)
@@ -59,7 +59,9 @@ async function laughScores(audio: Float32Array): Promise<Float32Array | undefine
   }
 }
 
-type Chunk = { text: string; timestamp: [number, number | null] }
+/** A piece said, with when; `voice`: what the speaker's voice is like
+ *  (a 192-number print, for telling who's talking), where asked for. */
+export type Chunk = { text: string; timestamp: [number, number | null]; voice?: number[] }
 
 /** `url`'s bytes, from the browser's cache when it's been fetched before
  *  (the model is big: read into one buffer as it streams, the cache filled
@@ -173,6 +175,26 @@ async function captions(sp: Speech, audio: Float32Array, language: number): Prom
   return out
 }
 
+// The speaker model (3D-Speaker CAM++, public/models/, ~28 MB, cached by
+// the browser): a voice print for a stretch of talk.
+let voiceModel: Promise<ort.InferenceSession> | null = null
+async function voicePrints(audio: Float32Array, chunks: Chunk[]): Promise<void> {
+  try {
+    voiceModel ??= ort.InferenceSession.create(new URL('/models/campplus.onnx', self.location.origin).href, { executionProviders: ['wasm'] })
+    const s = await voiceModel
+    for (const c of chunks) {
+      const a = Math.max(0, Math.round(c.timestamp[0] * 16000))
+      const b = Math.min(audio.length, Math.round((c.timestamp[1] ?? c.timestamp[0] + 2) * 16000))
+      if (b - a < 0.6 * 16000) continue // (too short to tell a voice by)
+      const { x, T } = voiceInput(audio.subarray(a, Math.min(b, a + 8 * 16000)))
+      const r = await s.run({ x: new ort.Tensor('float32', x, [1, T, 80]) })
+      c.voice = Array.from(Object.values(r)[0].data as Float32Array, (v) => Math.round(v * 1000) / 1000)
+    }
+  } catch {
+    voiceModel = null // (who's talking falls back to the faces)
+  }
+}
+
 self.onmessage = async (e: MessageEvent<In>) => {
   if (e.data.type !== 'run') return
   try {
@@ -181,6 +203,7 @@ self.onmessage = async (e: MessageEvent<In>) => {
     post({ type: 'listening', progress: 0 })
     const code = LANG_ID[LANGS[e.data.language ?? ''] ?? e.data.language ?? 'auto'] ?? LANG_ID.auto
     const chunks = await captions(sp, e.data.audio, code)
+    if (e.data.voices) await voicePrints(e.data.audio, chunks)
     const laugh = e.data.laughs ? await laughScores(e.data.audio) : undefined
     post({ type: 'done', chunks, laugh }, laugh ? [laugh.buffer] : [])
   } catch (err) {

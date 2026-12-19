@@ -129,3 +129,12 @@ the int8 ONNX export by
 the model's source and name must be credited (done in the Captions panel and
 here). `public/models/sensevoice-cmvn.json` is the model's own feature
 normalisation, copied from its metadata.
+
+## Speaker model (`public/models/campplus.onnx`)
+
+CAM++ speaker embedding, `iic/speech_campplus_sv_zh_en_16k-common_advanced`
+from [3D-Speaker](https://github.com/modelscope/3D-Speaker) (Alibaba Tongyi
+Lab, **Apache-2.0**), the ONNX export published by
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
+(Apache-2.0). Runs in the captions worker: a voice print per caption, to tell
+who's talking.

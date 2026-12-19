@@ -69,6 +69,8 @@ export interface Said {
   text: string
   start: number
   end: number
+  /** the speaker's voice print (captionWorker), where taken */
+  voice?: number[]
 }
 
 /** One beat the auto edit adds. */
@@ -105,6 +107,76 @@ export function speakerOf(line: Said, face: FaceAt): Host | null {
   const f = talking(face, 'fox', line.start, line.end)
   if (Math.max(h, f) < 0.02) return null
   return h > f ? 'husky' : 'fox'
+}
+
+const cos = (a: number[], b: number[]) => {
+  let d = 0, x = 0, y = 0
+  for (let i = 0; i < a.length; i++) {
+    d += a[i] * b[i]
+    x += a[i] * a[i]
+    y += b[i] * b[i]
+  }
+  return d / Math.sqrt(x * y || 1)
+}
+
+/** The voices in the lines: each line's print joins the voice it's most
+ *  like (cosine over `same`), else starts one; then each line is placed
+ *  again with the voices' averages. Voice ids per line (-1: no print), and
+ *  how long each voice talks (s). */
+export function voicesOf(lines: Said[], same = 0.5): { of: number[]; talk: number[] } {
+  let cents: number[][] = []
+  const near = (v: number[]) => {
+    let best = -1, bc = -Infinity
+    cents.forEach((c, i) => {
+      const s = cos(v, c)
+      if (s > bc) [best, bc] = [i, s]
+    })
+    return { best, bc }
+  }
+  for (const l of lines) {
+    if (!l.voice) continue
+    const { best, bc } = near(l.voice)
+    if (best >= 0 && bc >= same) cents[best] = cents[best].map((x, i) => x + l.voice![i])
+    else cents.push([...l.voice])
+  }
+  let of: number[] = []
+  for (let pass = 0; pass < 3; pass++) {
+    of = lines.map((l) => (l.voice ? near(l.voice).best : -1))
+    const sum = cents.map(() => null as number[] | null)
+    lines.forEach((l, i) => {
+      if (!l.voice) return
+      const k = of[i]
+      sum[k] = sum[k] ? sum[k]!.map((x, j) => x + l.voice![j]) : [...l.voice]
+    })
+    cents = sum.map((c, i) => c ?? cents[i])
+  }
+  const talk = cents.map(() => 0)
+  lines.forEach((l, i) => of[i] >= 0 && (talk[of[i]] += l.end - l.start))
+  return { of, talk }
+}
+
+/** Who says each line by their voice: the two voices that talk most are
+ *  the hosts, matched up by whose mouth moves while each one talks. Lines
+ *  in neither (a guest, a print missing) are left out, for the mouths to
+ *  tell; nothing when the mouths can't match them. */
+export function voiceHosts(lines: Said[], face: FaceAt): Map<Said, Host> {
+  const out = new Map<Said, Host>()
+  const { of, talk } = voicesOf(lines)
+  const [a, b] = talk.map((t, i) => [t, i]).sort((x, y) => y[0] - x[0]).map(([, i]) => i)
+  if (a === undefined || b === undefined) return out
+  // votes[voice][host]: the lines whose mouths say that host
+  const votes = { [a]: { husky: 0, fox: 0 }, [b]: { husky: 0, fox: 0 } } as Record<number, Record<Host, number>>
+  lines.forEach((l, i) => {
+    if (of[i] !== a && of[i] !== b) return
+    const h = speakerOf(l, face)
+    if (h) votes[of[i]][h]++
+  })
+  const straight = votes[a].husky + votes[b].fox
+  const crossed = votes[a].fox + votes[b].husky
+  if (straight === crossed) return out
+  const host = straight > crossed ? { [a]: 'husky', [b]: 'fox' } : { [a]: 'fox', [b]: 'husky' }
+  lines.forEach((l, i) => host[of[i]] && out.set(l, host[of[i]] as Host))
+  return out
 }
 
 /** The emotion a line's words call for, and the bit that called it. */
@@ -215,8 +287,10 @@ export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o:
     const l = lines.filter((x) => x.start <= sp.start + 0.3 && x.end + 1.2 >= sp.start).pop()
     if (l && !laughAfter.has(l)) laughAfter.set(l, sp)
   }
+  // who's talking: by voice where it tells, else by mouth
+  const byVoice = voiceHosts(lines, face)
   const out: Moment[] = lines.map((line) => {
-    const who = speakerOf(line, face)
+    const who = byVoice.get(line) ?? speakerOf(line, face)
     const cues: string[] = []
     const after = laughAfter.get(line)
     if (after) used.add(after)

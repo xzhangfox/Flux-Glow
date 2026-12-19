@@ -22,14 +22,16 @@ export const LANG_ID: Record<string, number> = { auto: 0, zh: 3, en: 4, yue: 7, 
 /** "with inverse text normalisation" (numbers as digits, punctuation) */
 export const WITH_ITN = 14
 
-let bank: { lo: number; hi: number; w: Float32Array }[] | null = null
+const banks = new Map<number, { lo: number; hi: number; w: Float32Array }[]>()
 const melOf = (f: number) => 1127 * Math.log(1 + f / 700)
-function melBank() {
-  if (bank) return bank
+function melBank(top: number) {
+  const had = banks.get(top)
+  if (had) return had
   const lo = melOf(20)
-  const hi = melOf(SR / 2)
+  const hi = melOf(top)
   const d = (hi - lo) / (BINS + 1)
-  bank = []
+  const bank: { lo: number; hi: number; w: Float32Array }[] = []
+  banks.set(top, bank)
   for (let b = 0; b < BINS; b++) {
     const l = lo + b * d
     const c = l + d
@@ -78,24 +80,45 @@ function fft(re: Float64Array, im: Float64Array) {
 }
 
 const hamming = Float64Array.from({ length: LEN }, (_, i) => 0.54 - 0.46 * Math.cos((2 * Math.PI * i) / (LEN - 1)))
+const povey = Float64Array.from({ length: LEN }, (_, i) => Math.pow(0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (LEN - 1)), 0.85))
 
-/** Kaldi's log mel filterbank (80 bins, no dither, edges snipped) of
- *  `audio` (16 kHz, -1..1): frames × 80. */
-export function fbank(audio: Float32Array): Float32Array {
-  const T = audio.length < LEN ? 0 : 1 + Math.floor((audio.length - LEN) / SHIFT)
+/** Kaldi's options that differ between the models: SenseVoice's (the
+ *  default) and the speaker model's (`VOICE_FBANK`). */
+export interface FbankOpts {
+  window: 'hamming' | 'povey'
+  /** frames only where they fit (else centred every 10 ms, edges mirrored) */
+  snip: boolean
+  /** the top mel edge (Hz) */
+  high: number
+}
+const SENSEVOICE_FBANK: FbankOpts = { window: 'hamming', snip: true, high: SR / 2 }
+export const VOICE_FBANK: FbankOpts = { window: 'povey', snip: false, high: SR / 2 - 400 }
+
+/** Kaldi's log mel filterbank (80 bins, no dither) of `audio` (16 kHz,
+ *  -1..1): frames × 80. */
+export function fbank(audio: Float32Array, o: FbankOpts = SENSEVOICE_FBANK): Float32Array {
+  const n = audio.length
+  const T = o.snip ? (n < LEN ? 0 : 1 + Math.floor((n - LEN) / SHIFT)) : Math.floor((n + SHIFT / 2) / SHIFT)
   const out = new Float32Array(T * BINS)
   const re = new Float64Array(NFFT)
   const im = new Float64Array(NFFT)
-  const mb = melBank()
+  const mb = melBank(o.high)
+  const win = o.window === 'povey' ? povey : hamming
   for (let t = 0; t < T; t++) {
-    const o = t * SHIFT
+    const st = o.snip ? t * SHIFT : t * SHIFT + SHIFT / 2 - LEN / 2
     let mean = 0
-    for (let i = 0; i < LEN; i++) mean += audio[o + i]
-    mean = (mean / LEN) * 32768
-    for (let i = 0; i < LEN; i++) re[i] = audio[o + i] * 32768 - mean
+    for (let i = 0; i < LEN; i++) {
+      let k = st + i
+      if (k < 0) k = -k - 1
+      else if (k >= n) k = 2 * n - k - 1
+      re[i] = audio[Math.min(n - 1, Math.max(0, k))] * 32768
+      mean += re[i]
+    }
+    mean /= LEN
+    for (let i = 0; i < LEN; i++) re[i] -= mean
     for (let i = LEN - 1; i > 0; i--) re[i] -= 0.97 * re[i - 1]
     re[0] -= 0.97 * re[0]
-    for (let i = 0; i < LEN; i++) re[i] *= hamming[i]
+    for (let i = 0; i < LEN; i++) re[i] *= win[i]
     re.fill(0, LEN)
     im.fill(0)
     fft(re, im)
@@ -178,4 +201,18 @@ export function decode(logits: Float32Array, steps: number, tokens: string[]): H
   if (cur) pieces.push(cur)
   for (const p of pieces) p.text = p.text.trim()
   return { lang: head[0] ?? '', emotion: head[1] ?? '', event: head[2] ?? '', pieces: pieces.filter((p) => p.text.replace(/[，。！？、,.!?\s]/g, '')) }
+}
+
+/** The speaker model's input (3D-Speaker CAM++): its filterbank, each bin's
+ *  mean over the stretch taken off. [frames, 80] and the frame count. */
+export function voiceInput(audio: Float32Array): { x: Float32Array; T: number } {
+  const x = fbank(audio, VOICE_FBANK)
+  const T = x.length / BINS
+  for (let b = 0; b < BINS; b++) {
+    let m = 0
+    for (let t = 0; t < T; t++) m += x[t * BINS + b]
+    m /= T || 1
+    for (let t = 0; t < T; t++) x[t * BINS + b] -= m
+  }
+  return { x, T }
 }

@@ -59,3 +59,23 @@ test('mood music: after a shy beat, where talk turns to love, spaced out', async
   assert.equal(out[1].at, 120) // (10 and 30 are within 60 s of the beat's)
   assert.ok(moodMusic([{ text: '今天吃了饭', start: 1, end: 2 }], []).length === 0)
 })
+
+test('voices: two voices told apart and matched to the hosts by mouth', async () => {
+  const { voicesOf, voiceHosts } = await import('../src/lib/show/emotions.ts')
+  const rnd = ((s) => () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5))(7)
+  const A = Array.from({ length: 192 }, rnd)
+  const B = Array.from({ length: 192 }, rnd)
+  const near = (v) => v.map((x) => x + rnd() * 0.3)
+  const lines = Array.from({ length: 12 }, (_, i) => ({ text: 'x', start: i * 3, end: i * 3 + 2, voice: near(i % 3 === 0 ? B : A) }))
+  const { of, talk } = voicesOf(lines)
+  assert.equal(talk.length, 2)
+  lines.forEach((l, i) => assert.equal(of[i] === of[0], i % 3 === 0))
+  // the fox's mouth moves on the B lines (only some seen)
+  const face = (h, t) => {
+    const i = Math.floor(t / 3)
+    const talking = (h === 'fox') === (i % 3 === 0) && i < 7
+    return { open: talking ? 0.3 + 0.2 * Math.sin(t * 20) : 0.1, smile: 0, brow: 0, eyes: 0 }
+  }
+  const who = voiceHosts(lines, face)
+  lines.forEach((l, i) => assert.equal(who.get(l), i % 3 === 0 ? 'fox' : 'husky'))
+})
