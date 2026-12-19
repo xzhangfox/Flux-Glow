@@ -25,6 +25,9 @@ export type SceneKind =
   | 'speedlines'
   | 'heartbeat'
   | 'dolly'
+  | 'closeup'
+  | 'zoom3'
+  | 'tremble'
   | 'spin'
   | 'thunder'
   | 'horror'
@@ -44,6 +47,9 @@ export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camer
   { id: 'rgb', label: 'RGB split', icon: '🌈', group: 'Camera', len: 1.5 },
   { id: 'heartbeat', label: 'Heartbeat', icon: '💓', group: 'Camera', len: 2.2 },
   { id: 'dolly', label: 'Slow push', icon: '🎬', group: 'Camera', len: 3 },
+  { id: 'closeup', label: 'Close-up', icon: '🎯', group: 'Camera', len: 1.6 },
+  { id: 'zoom3', label: 'Triple zoom', icon: '🔎', group: 'Camera', len: 1.2 },
+  { id: 'tremble', label: 'Tremble', icon: '🫨', group: 'Camera', len: 1.6 },
   { id: 'spin', label: 'Spin', icon: '🌀', group: 'Camera', len: 0.8 },
   { id: 'thunder', label: 'Lightning', icon: '🌩️', group: 'Camera', len: 1.6 },
   { id: 'vignette', label: 'Vignette', icon: '⚫', group: 'Look', len: 3 },
@@ -76,6 +82,8 @@ export interface SceneClip {
   strength: number
   /** Made by the show's auto edit. */
   auto?: boolean
+  /** where a close-up goes, in fractions of the frame (else the middle) */
+  focus?: { x: number; y: number }
 }
 
 export const sceneLabel = (k: SceneKind) => SCENES.find((s) => s.id === k)?.label ?? k
@@ -266,6 +274,38 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         const pulse = Math.max(Math.exp(-((p / 0.07) ** 2)), 0.7 * Math.exp(-(((p - 0.25) / 0.07) ** 2)), Math.exp(-(((p - 1) / 0.07) ** 2))) * ramp(k, len, 0.2)
         movePicture(ctx, W, H, 1 + 0.07 * g * pulse, 0, 0, 0)
         vignetteFill(ctx, W, H, `rgba(170,0,20,${0.55 * g * pulse})`, 0.4)
+        break
+      }
+      case 'closeup': {
+        // A quick push in on one face (a reaction shot from a fixed
+        // camera): there in 0.25 s, held, eased back out over the last 0.45 s.
+        const e = k < 0.25 ? 1 - (1 - k / 0.25) ** 3 : k > len - 0.45 ? Math.max(0, (len - k) / 0.45) ** 2 : 1
+        const z = 1 + 0.35 * g * e
+        const f = s.focus ?? { x: 0.5, y: 0.5 }
+        // (the face toward the middle, as far as the picture still fills the frame)
+        const lim = ((z - 1) * W) / 2
+        const limY = ((z - 1) * H) / 2
+        const dx = Math.max(-lim, Math.min(lim, -z * (f.x - 0.5) * W))
+        const dy = Math.max(-limY, Math.min(limY, -z * (f.y - 0.5) * H))
+        movePicture(ctx, W, H, z, dx, dy, 0)
+        break
+      }
+      case 'zoom3': {
+        // Variety-show "shock" zoom: three hard cuts in, each closer
+        // (toward the face, if one is set), held, then straight back.
+        const step = k < len * 0.85 ? Math.min(3, 1 + Math.floor(k / (len * 0.22))) : 0
+        const z = 1 + 0.17 * g * step
+        const f = s.focus ?? { x: 0.5, y: 0.42 }
+        const lim = ((z - 1) * W) / 2
+        const limY = ((z - 1) * H) / 2
+        movePicture(ctx, W, H, z, Math.max(-lim, Math.min(lim, -z * (f.x - 0.5) * W)), Math.max(-limY, Math.min(limY, -z * (f.y - 0.5) * H)), 0)
+        break
+      }
+      case 'tremble': {
+        // Nervous: a fast small jitter while the picture creeps in.
+        const a = g * ramp(k, len, 0.15)
+        const z = 1 + 0.02 * a + 0.06 * g * Math.min(1, k / len)
+        movePicture(ctx, W, H, z, (Math.sin(k * 97) + Math.sin(k * 143) * 0.6) * 0.004 * W * a, Math.cos(k * 113) * 0.004 * H * a, Math.sin(k * 71) * 0.004 * a)
         break
       }
       case 'dolly': {

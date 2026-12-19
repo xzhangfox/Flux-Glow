@@ -20,7 +20,11 @@ export default function CaptionPanel({
   count,
   onMake,
   onClear,
+  pop,
+  onPop,
 }: {
+  pop: boolean
+  onPop: (v: boolean) => void
   lang: string | null
   onLang: (l: string | null) => void
   status: CaptionStatus
@@ -43,6 +47,17 @@ export default function CaptionPanel({
         {CAPTION_LANGS.map((l) => (
           <button key={l.label} aria-pressed={lang === l.id} disabled={busy} onClick={() => onLang(l.id)} className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0 disabled:opacity-50 ${lang === l.id ? 'bg-primary text-black' : 'bg-white/[0.07] text-white/80'}`}>
             {l.label}
+          </button>
+        ))}
+      </div>
+      <div role="radiogroup" aria-label="Caption look" className="grid grid-cols-2 gap-1.5 mb-2.5">
+        {([
+          [true, 'Pop-up words', 'a few words at a time, key words yellow'],
+          [false, 'Full lines', 'one plain line at a time'],
+        ] as const).map(([v, label, hint]) => (
+          <button key={label} role="radio" aria-checked={pop === v} disabled={busy} onClick={() => onPop(v)} className={`rounded-xl px-2.5 py-2 text-left border transition-colors disabled:opacity-50 ${pop === v ? 'border-primary bg-primary/10' : 'border-white/10 bg-white/[0.04]'}`}>
+            <span className={`block text-[12px] font-bold ${pop === v ? 'text-primary' : 'text-white/85'}`}>{label}</span>
+            <span className="block text-[10.5px] text-white/50 leading-snug">{hint}</span>
           </button>
         ))}
       </div>

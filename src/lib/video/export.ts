@@ -12,7 +12,7 @@ import { drawScenes, sceneAt, type SceneClip } from './scene'
 import { tidy, type Range } from './cuts'
 import { TimeMap, type Freeze, type Seg, type Speed } from './timemap'
 import { drawDanmaku, type Placed } from './danmaku'
-import { audioProcessor, introAudio, plainAudio, type AudioEdit } from './mix'
+import { audioProcessor, introAudio, loudnessGain, plainAudio, type AudioEdit } from './mix'
 
 // Renders the edited video: every frame decoded, the people in it found
 // again (FaceScout: exact for that frame, steadied with the frames either
@@ -59,6 +59,8 @@ export interface ExportEdit {
   freezes?: Freeze[]
   /** The cold open: this part (source seconds) played first. */
   intro?: Range | null
+  /** Bring the sound to the loudness short-video apps play at (-14 LUFS). */
+  loudness?: boolean
 }
 
 export interface ExportResult {
@@ -261,7 +263,7 @@ export async function exportVideo(
     }
     // One frame, finished: faces, scene effects, comments, text and stickers
     // at its time in the clip, `st` (faces found by `finder`).
-    const render = async (draw: (c: CanvasRenderingContext2D) => void, st: number, finder: FaceScout | RemoteScout | null) => {
+    const render = async (draw: (c: CanvasRenderingContext2D) => void, st: number, finder: FaceScout | RemoteScout | null, inIntro = false) => {
       draw(ctx)
       const faces: FaceEdit[] = []
       for (const f of finder ? await finder.at(st) : []) {
@@ -272,7 +274,7 @@ export async function exportVideo(
       let out = processFaces(canvas, faces, frame, hq, st)
       // Text, stickers and comments on top, at this frame's time in the
       // clip (comments kept off the faces there).
-      const ov = overlays.some((o) => poseAt(o, st))
+      const ov = overlays.some((o) => (inIntro || !o.intro) && poseAt(o, st))
       const dm = danmaku.some((p) => st >= p.d.start && st < p.d.start + p.life)
       const sc = sceneAt(scenes, st)
       if (ov || dm || sc) {
@@ -282,7 +284,7 @@ export async function exportVideo(
         cc.drawImage(out, 0, 0, W, H)
         if (sc) drawScenes(cc, scenes, st, W, H)
         if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
-        if (ov) drawOverlays(cc, overlays, st, W, H, null, edit.faceAt)
+        if (ov) drawOverlays(cc, overlays, st, W, H, null, edit.faceAt, inIntro)
         out = compose
       }
       return out
@@ -305,7 +307,7 @@ export async function exportVideo(
             const d = sample.duration > 0 ? sample.duration : 1 / info.fps
             const ks = ticksIn(Math.max(0, st - s0), Math.min(s1, st + d) - s0)
             if (!ks.length) continue
-            kc.drawImage(await render((c) => sample.draw(c, 0, 0, W, H), st, iscout), 0, 0, W, H)
+            kc.drawImage(await render((c) => sample.draw(c, 0, 0, W, H), st, iscout, true), 0, 0, W, H)
             intro.push({ img: await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92)), ticks: ks })
           } finally {
             sample.close()
@@ -322,14 +324,18 @@ export async function exportVideo(
     const at = await input.getPrimaryAudioTrack()
     // (and its sound, decoded ahead the same way)
     const introSound = map.intro && at ? await introAudio(at, map.intro.s0, map.intro.s1) : null
-    const mixing = !!at && (!!edit.audio || !!map.intro) && !plainAudio({ volume: 1, sounds: [], ...edit.audio, cuts }, map)
+    // (turned to the loudness short-video apps play at)
+    // ponytail: measured over the whole trim, cuts included (upgrade: measure the kept parts only)
+    const gain = at && edit.loudness ? await loudnessGain(at, startTs, span.end, edit.audio?.volume ?? 1) : 1
+    const mixEdit: AudioEdit = { volume: 1, sounds: [], ...edit.audio, cuts, gain }
+    const mixing = !!at && (!!edit.audio || !!map.intro || gain !== 1) && !plainAudio(mixEdit, map)
     const aac = !!at && (at.codec !== 'aac' || mixing) && (await canEncodeAudio('aac'))
     // (sound mixed here has to be encoded here: AAC, or Opus where only
     // that can be)
     const mixCodec = mixing ? (aac ? 'aac' : await getFirstEncodableAudioCodec(['opus'])) : null
     const audio = mixing
       ? mixCodec
-        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor({ volume: 1, sounds: [], ...edit.audio, cuts }, startTs, map, introSound) }
+        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor(mixEdit, startTs, map, introSound) }
         : { discard: true as const }
       : aac
         ? { codec: 'aac' as const }

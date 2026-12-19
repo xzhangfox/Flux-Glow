@@ -1,4 +1,4 @@
-import { soundBuffer, type SoundClip } from './sounds'
+import { DUCK, soundBuffer, type SoundClip } from './sounds'
 
 // The editor's sound while it plays: the clip's own at its chosen volume
 // (through Web Audio once it's anything but full: iPhones ignore a video's
@@ -61,11 +61,21 @@ export class PreviewAudio {
       const s = ctx.createBufferSource()
       s.buffer = buf
       const g = ctx.createGain()
-      s.connect(g).connect(ctx.destination)
+      // (music dips while someone talks: its own gain, under the fades)
+      const dip = ctx.createGain()
+      s.connect(dip).connect(g).connect(ctx.destination)
       const late = ctx.currentTime - now
       // (how far into it playback starts, and when, on the context's clock)
       const into = Math.max(0, late - at)
       const when = ctx.currentTime + Math.max(0, at - late)
+      for (const [a, b] of c.duck ?? []) {
+        if (b + DUCK.ramp <= into) continue
+        const at0 = when + Math.max(0, a - DUCK.ramp - into)
+        dip.gain.setValueAtTime(a - into > 0 ? 1 : DUCK.level, at0)
+        if (a > into) dip.gain.linearRampToValueAtTime(DUCK.level, when + (a - into))
+        dip.gain.setValueAtTime(DUCK.level, when + Math.max(0, b - into))
+        dip.gain.linearRampToValueAtTime(1, when + (b + DUCK.ramp - into))
+      }
       // Fades (background music).
       const f = c.fade ?? 0
       if (f > 0) {

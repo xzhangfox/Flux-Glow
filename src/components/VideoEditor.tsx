@@ -21,10 +21,10 @@ import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpe
 import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
 import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
-import { captionLines, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
+import { captionLines, isFiller, popPhrases, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
-import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
+import { duckRanges, newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
 import { findBeats } from '../lib/video/beats'
 import MusicPanel from './video/MusicPanel'
 import { PreviewAudio } from '../lib/video/previewAudio'
@@ -32,7 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { askGemini, beatsFrom, emotion, findMoments, framed, hookOf, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { KEY_WORDS, askGemini, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
 import { grabFrames, laughsFrom, pauses, soundOf, type Sound } from '../lib/show/cues'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
@@ -116,9 +116,13 @@ const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', '
 type Target = 'all' | number
 
 /** The music as a sound under the finished video: from its start, for as
- *  long as the video or the song lasts. */
-function musicClip(m: Music, map: TimeMap): SoundClip {
-  return { ...m, start: map.start, length: Math.max(0.05, Math.min(map.duration, m.length - (m.offset ?? 0))) }
+ *  long as the video or the song lasts, dipping under the captioned talk
+ *  (`ovs`: the overlays, whose captions say when someone talks). */
+function musicClip(m: Music, map: TimeMap, ovs: Overlay[] = []): SoundClip {
+  // ponytail: talk = the captions; a clip never captioned doesn't dip (upgrade: voice activity from the audio)
+  const talk = ovs.filter((o) => o.caption).map((o) => [o.start, o.end] as [number, number])
+  const duck = talk.length ? duckRanges(talk, (s) => map.out(s), map.out(map.start)) : undefined
+  return { ...m, start: map.start, length: Math.max(0.05, Math.min(map.duration, m.length - (m.offset ?? 0))), duck }
 }
 
 /** Its beats, as times in the clip (source seconds). */
@@ -242,6 +246,8 @@ function Sheet({ children, onDismiss }: { children: ReactNode; onDismiss: () => 
 export default function VideoEditor({ file, startParams, onClose, onReplace }: { file: Blob; startParams?: EditParams; onClose: () => void; onReplace?: (joined: Blob) => void }) {
   const [joining, setJoining] = useState(false)
   const [capLang, setCapLang] = useState<string | null>(null)
+  // pop-up captions (a few words at a time, key words picked out), as short videos have them
+  const [capPop, setCapPop] = useState(true)
   const [capStatus, setCapStatus] = useState<CaptionStatus>({ kind: 'idle' })
   const initial = useMemo(() => ({ ...(startParams ?? { ...DEFAULT_PARAMS, protectBackground: loadBgProtect() }) }), [startParams])
   const [phase, setPhase] = useState<Phase>('preparing')
@@ -541,6 +547,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setTags(tags)
   }, [])
 
+  // (playing the cold open now: its title shows)
+  const introNow = useRef(false)
   const renderNow = useCallback(
     (t?: number) => {
       const v = videoRef.current
@@ -585,7 +593,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       oc.drawImage(result, 0, 0)
       if (!s.showBefore && s.scenes.length) drawScenes(oc, s.scenes, time, w, h)
       if (!s.showBefore && s.placed.length) drawDanmaku(oc, s.placed, time, w, h, analysisRef.current?.boxesAt(time).map((b) => b.box) ?? [])
-      if (!s.showBefore && s.overlays.length) drawOverlays(oc, s.overlays, time, w, h, v.paused ? s.selOv : null, faceAt)
+      if (!s.showBefore && s.overlays.length) drawOverlays(oc, s.overlays, time, w, h, v.paused ? s.selOv : null, faceAt, introNow.current && !v.paused)
       if (v.paused) updateTags(time)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -619,7 +627,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     if (!v) return
     audioRef.current ??= new PreviewAudio(v)
     const { music: m, timeMap: map } = state.current
-    const list = m ? [...state.current.sounds, musicClip(m, map)] : state.current.sounds
+    const list = m ? [...state.current.sounds, musicClip(m, map, state.current.overlays)] : state.current.sounds
     void audioRef.current.start(list, t, (x) => map.out(x))
   }
   useEffect(() => () => audioRef.current?.dispose(), [])
@@ -679,6 +687,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           }
         }
         cur = g
+        introNow.current = !!g.intro
       }
       if (still(g)) {
         const s = map.src(o)
@@ -696,11 +705,13 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const map0 = state.current.timeMap
     if (map0.intro && v.currentTime <= map0.start + 0.05) {
       cur = map0.segs[0]
+      introNow.current = true
       v.currentTime = map0.intro.s0
     }
     raf = requestAnimationFrame(step)
     return () => {
       stop = true
+      introNow.current = false
       cancelAnimationFrame(raf)
       v.playbackRate = 1
       v.muted = false
@@ -1098,9 +1109,22 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const lines = captionLines(chunks, trim.start, end - trim.start)
       const made: Overlay[] = []
       for (const l of lines) {
-        const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle' }
-        const im = await overlayImage(src)
-        made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true })
+        if (isFiller(l.text)) continue
+        if (!capPop) {
+          const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle' }
+          const im = await overlayImage(src)
+          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true })
+          continue
+        }
+        // a few words at a time, popping in; key words (what the show's
+        // emotions listen for) bigger and yellow
+        for (const p of popPhrases(l)) {
+          const hot = KEY_WORDS.some((w) => p.text.toLowerCase().includes(w))
+          const src: OverlaySource = { type: 'text', text: p.text, style: hot ? 'punch-hot' : 'punch' }
+          const im = await overlayImage(src)
+          const h = hot ? 0.095 : 0.08
+          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.8, w: Math.min(0.92, h / (im.ratio * aspect)), rot: 0, start: p.start, end: Math.min(end, p.end), animIn: 'pop', animOut: 'none', loop: 'none', caption: true })
+        }
       }
       dirty.current = true
       setOverlays((list) => [...list.filter((o) => !o.caption), ...made])
@@ -1270,7 +1294,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         // (a sound that won't load is left out)
       }
     }
-    const sc: SceneClip = { id: newSceneId(), kind: e.scene.kind, start, end: Math.min(end, start + e.scene.len), strength: e.scene.strength, auto }
+    const sc: SceneClip[] = [{ kind: e.scene.kind, at: 0, len: e.scene.len, strength: e.scene.strength }, ...(e.also ?? [])]
+      .filter((x) => start + x.at < end)
+      .map((x) => ({ id: newSceneId(), kind: x.kind, start: start + x.at, end: Math.min(end, start + x.at + x.len), strength: x.strength, auto }))
     return { ov, snd, sc }
   }
   const addBeat = async (id: EmotionId, host: 'husky' | 'fox') => {
@@ -1279,8 +1305,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     dirty.current = true
     setOverlays((l) => [...l, ...b.ov])
     setSounds((l) => [...l, ...b.snd])
-    setScenes((l) => [...l, b.sc])
-    showToast(`${emotion(id).label}: sticker, bubble, ${b.snd.length} sound${b.snd.length === 1 ? '' : 's'} and ${sceneLabel(b.sc.kind)} added`)
+    setScenes((l) => [...l, ...b.sc])
+    showToast(`${emotion(id).label}: sticker, bubble, ${b.snd.length} sound${b.snd.length === 1 ? '' : 's'} and ${b.sc.map((x) => sceneLabel(x.kind)).join(' + ')} added`)
     seek(Math.min(end - 0.01, time + 0.4))
   }
   // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
@@ -1363,7 +1389,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const beats = beatsFrom(moments, picks)
     // pauses nobody talks in, cut (keeping a breath each side)
     const said = (a: number, b: number) => lines.some((l) => l.start < b && l.end > a)
-    const gaps: Range[] = !autoCutPauses || !sound ? [] : pauses(sound, 1.2).filter((p) => !said(p.start, p.end) && !beats.some((b) => b.at > p.start - 0.5 && b.at < p.end + 0.5)).map((p) => [p.start + 0.25, p.end - 0.25] as Range)
+    // (from 0.6 s, as short videos cut them, keeping 0.15 s of breath each side), and um / uh lines
+    const near = (a: number, b: number) => beats.some((x) => x.at > a - 0.5 && x.at < b + 0.5)
+    const gaps: Range[] = !autoCutPauses ? [] : [
+      ...(!sound ? [] : pauses(sound, 0.6).filter((p) => !said(p.start, p.end) && !near(p.start, p.end)).map((p) => [p.start + 0.15, p.end - 0.15] as Range)),
+      ...lines.filter((l) => isFiller(l.text) && !near(l.start, l.end)).map((l) => [l.start, l.end] as Range),
+    ]
     // the strongest moment, played first as a hook
     const hook = autoHook ? hookOf(moments, beats) : null
     if (hook) {
@@ -1377,11 +1408,49 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const ov: Overlay[] = []
     const snd: SoundClip[] = []
     const sc: SceneClip[] = []
+    // a sound cue at `at` (source seconds), marked as the auto edit's
+    const sfx = async (id: string, at: number, volume: number) => {
+      const src: SoundSource = { type: 'lib', id }
+      try {
+        const buf = await soundBuffer(src)
+        if (at < end) snd.push({ id: newSoundId(), src, start: at, length: buf.duration, volume, auto: true })
+      } catch {
+        // (a sound that won't load is left out)
+      }
+    }
+    if (hook) {
+      // the cold open's title (shown only there), and the show's sting as the episode starts
+      const say = hookText(lines, hook)
+      const title = say ? await makeBubble(say, 'bar', 'l', hook[0]) : null
+      if (title) ov.push({ ...title, x: 0.5, y: 0.14, start: Math.max(trim.start, hook[0]), end: Math.min(end, hook[1]), intro: true, auto: true })
+      await sfx('disco-sting', trim.start, 0.6)
+    }
     for (const b of beats) {
       const m = await makeBeat(b.emotion, b.host, b.at, b.say, true)
       ov.push(...m.ov)
       snd.push(...m.snd)
-      sc.push(m.sc)
+      // a reaction shot: push in on whoever reacts (the beat's own zooms
+      // aim there too; no close-up over the beat's own camera move)
+      const box = an.boxesAt(b.at).find((x) => x.id === ids[b.host])?.box
+      const focus = box ? { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 } : undefined
+      sc.push(...m.sc.map((x) => (x.kind === 'zoom3' && focus ? { ...x, focus } : x)))
+      const t0 = m.sc[0]?.start ?? b.at
+      if (focus && !m.sc.some((x) => SCENES.find((d) => d.id === x.kind)?.group === 'Camera')) {
+        sc.push({ id: newSceneId(), kind: 'closeup', start: t0, end: Math.min(end, t0 + 1.6), strength: 0.8, auto: true, focus })
+        // (with a soft whoosh as it moves in)
+        await sfx('move-zoom-in', t0, 0.35)
+      }
+    }
+    // a light pop under key words (not near a beat's own sounds, at most one per 6 s)
+    let lastDing = -Infinity
+    for (const l of lines) {
+      if (isFiller(l.text)) continue
+      for (const p of popPhrases(l)) {
+        if (p.start - lastDing < 6 || beats.some((x) => Math.abs(x.at - p.start) < 1.5)) continue
+        if (!KEY_WORDS.some((w) => p.text.toLowerCase().includes(w))) continue
+        lastDing = p.start
+        await sfx('pop-small-bubble', p.start, 0.4)
+      }
     }
     dirty.current = true
     setOverlays((l) => [...l, ...ov])
@@ -1616,7 +1685,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     }
     if (snapshot.music) {
       try {
-        soundBufs.push({ clip: musicClip(snapshot.music, snapshot.timeMap), buf: await soundBuffer(snapshot.music.src) })
+        soundBufs.push({ clip: musicClip(snapshot.music, snapshot.timeMap, snapshot.overlays), buf: await soundBuffer(snapshot.music.src) })
       } catch {
         showToast("Couldn't read the music, so it's left out")
       }
@@ -1642,6 +1711,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         speeds: snapshot.speeds,
         freezes: snapshot.freezes,
         intro: snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,
+        loudness: true,
         faceAt,
       })
       lastExport.current = res.blob
@@ -2033,6 +2103,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onLang={setCapLang}
                 status={capStatus}
                 count={overlays.filter((o) => o.caption).length}
+                pop={capPop}
+                onPop={setCapPop}
                 onMake={() => void makeCaptions()}
                 onClear={() => {
                   dirty.current = true

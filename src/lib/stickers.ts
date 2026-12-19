@@ -332,6 +332,8 @@ export const TEXT_STYLES: TextStyle[] = [
   { id: 'tag', label: 'Tag' },
   { id: 'script', label: 'Script' },
   { id: 'subtitle', label: 'Caption' },
+  { id: 'punch', label: 'Pop caption' },
+  { id: 'punch-hot', label: 'Pop caption · key word' },
   { id: 'candy', label: 'Candy' },
 ]
 
@@ -611,6 +613,13 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
       case 'subtitle':
         stroke(line, cx, y, 9, 'rgba(0,0,0,0.85)')
         fill(line, cx, y, '#fff')
+        break
+      // short-video pop captions: heavy, thick black edge; key words yellow
+      case 'punch':
+      case 'punch-hot':
+        stroke(line, cx, y + size * 0.05, 26, 'rgba(0,0,0,0.55)')
+        stroke(line, cx, y, 22, '#111')
+        fill(line, cx, y, style === 'punch' ? '#fff' : '#ffd43b')
         break
       case 'candy': {
         const g = ctx.createLinearGradient(cx - tw / 2, 0, cx + tw / 2, 0)

@@ -27,32 +27,42 @@ export interface Emotion {
   sounds: { id: string; at: number; volume: number }[]
   /** a scene effect, how long and how strong */
   scene: { kind: SceneKind; len: number; strength: number }
+  /** more effects layered on it (camera moves, looks, particles), each at a delay (s) */
+  also?: { kind: SceneKind; at: number; len: number; strength: number }[]
   /** words that call for it (lower case; Chinese and English) */
   words: string[]
 }
 
 export const EMOTIONS: Emotion[] = [
-  { id: 'eyeroll', mood: 'disdain', label: 'Eye roll', icon: '🙄', say: '行吧', more: ['呵呵', '就这？', '得了吧'], sounds: [{ id: 'swish-hard', at: 0.1, volume: 0.8 }, { id: 'pfft', at: 0.7, volume: 0.9 }], scene: { kind: 'vignette', len: 1.4, strength: 0.6 },
+  { id: 'eyeroll', mood: 'disdain', label: 'Eye roll', icon: '🙄', say: '行吧', more: ['呵呵', '就这？', '得了吧'], sounds: [{ id: 'vinyl-scratch', at: 0, volume: 0.8 }, { id: 'swish-hard', at: 0.55, volume: 0.6 }], scene: { kind: 'vignette', len: 1.4, strength: 0.6 },
     words: ['切', '呵呵', '行吧', '随便', '得了吧', '拉倒', '就这', 'whatever', 'sure', 'ok then'] },
-  { id: 'speechless', mood: 'speechless', label: 'Speechless', icon: '😑', say: '……', more: ['无语了', '我真的会谢', '离谱'], sounds: [{ id: 'crickets', at: 0.1, volume: 0.9 }], scene: { kind: 'mono', len: 1.6, strength: 0.7 },
+  { id: 'speechless', mood: 'speechless', label: 'Speechless', icon: '😑', say: '……', more: ['无语了', '我真的会谢', '离谱'], sounds: [{ id: 'crickets-night', at: 0.1, volume: 0.9 }], scene: { kind: 'mono', len: 1.8, strength: 0.7 }, also: [{ kind: 'dolly', at: 0, len: 1.8, strength: 0.6 }],
     words: ['无语', '服了', '离谱', '醉了', '绝了', '无话可说', '我不知道说什么', 'speechless', 'unbelievable'] },
-  { id: 'shy', mood: 'shy', label: 'Shy', icon: '😳', say: '讨厌啦～', more: ['哎呀～', '别说了别说了', '脸红了'], sounds: [{ id: 'sting-playful-short', at: 0, volume: 0.7 }, { id: 'pop-small-bubble', at: 0.35, volume: 0.8 }], scene: { kind: 'pink', len: 2, strength: 0.7 },
+  { id: 'shy', mood: 'shy', label: 'Shy', icon: '😳', say: '讨厌啦～', more: ['哎呀～', '别说了别说了', '脸红了'], sounds: [{ id: 'wink-sparkle', at: 0, volume: 0.8 }, { id: 'pop-small-bubble', at: 0.4, volume: 0.6 }], scene: { kind: 'pink', len: 2, strength: 0.7 }, also: [{ kind: 'hearts', at: 0.1, len: 1.9, strength: 0.6 }],
     words: ['害羞', '不好意思', '讨厌', '脸红', '嘿嘿', '喜欢你', '夸我', 'blush', 'stop it', 'cute'] },
-  { id: 'shocked', mood: 'shock', label: 'Shocked', icon: '😱', say: '啊？！', more: ['不会吧？！', '我的天', '真的假的？！'], sounds: [{ id: 'dundun', at: 0, volume: 1 }, { id: 'gasp', at: 0.25, volume: 0.9 }], scene: { kind: 'punch', len: 0.8, strength: 0.9 },
+  { id: 'shocked', mood: 'shock', label: 'Shocked', icon: '😱', say: '啊？！', more: ['不会吧？！', '我的天', '真的假的？！'], sounds: [{ id: 'whoosh-fast-hard', at: 0, volume: 0.6 }, { id: 'boom-hit-strong', at: 0.05, volume: 0.9 }], scene: { kind: 'zoom3', len: 1.2, strength: 0.9 }, also: [{ kind: 'flash', at: 0, len: 0.4, strength: 0.6 }],
     words: ['什么？', '什么?', '啥？', '真的假的', '天哪', '我的天', '卧槽', '不会吧', '居然', '竟然', '震惊', 'what', 'omg', 'no way', 'seriously'] },
-  { id: 'scared', mood: 'horror', label: 'Scared', icon: '😨', say: '救命！', more: ['好可怕', '别吓我', '溜了溜了'], sounds: [{ id: 'stinger', at: 0, volume: 0.8 }, { id: 'heart', at: 0.4, volume: 0.9 }], scene: { kind: 'horror', len: 2, strength: 0.6 },
+  { id: 'scared', mood: 'horror', label: 'Scared', icon: '😨', say: '救命！', more: ['好可怕', '别吓我', '溜了溜了'], sounds: [{ id: 'cinematic-metal-massive', at: 0, volume: 0.7 }, { id: 'heartbeat-real', at: 0.5, volume: 0.9 }], scene: { kind: 'horror', len: 2, strength: 0.6 }, also: [{ kind: 'tremble', at: 0.2, len: 1.6, strength: 0.7 }],
     words: ['吓', '害怕', '可怕', '救命', '恐怖', '吓死', '好怕', 'scary', 'scared', 'help'] },
-  { id: 'shrink', mood: 'awkward', label: 'Shrink', icon: '🫣', say: '我错了…', more: ['我闭嘴', '对不起嘛', '算我输'], sounds: [{ id: 'transform-deflate', at: 0, volume: 0.9 }, { id: 'gulp', at: 0.6, volume: 1 }], scene: { kind: 'vignette', len: 1.6, strength: 0.8 },
+  { id: 'shrink', mood: 'awkward', label: 'Shrink', icon: '🫣', say: '我错了…', more: ['我闭嘴', '对不起嘛', '算我输'], sounds: [{ id: 'sad-trombone', at: 0, volume: 0.7 }], scene: { kind: 'vignette', len: 1.6, strength: 0.8 }, also: [{ kind: 'tremble', at: 0, len: 1.4, strength: 0.4 }],
     words: ['对不起', '我错了', '不敢', '怂', '算了算了', '饶了我', 'sorry', 'my bad'] },
-  { id: 'lol', mood: 'lol', label: 'LOL', icon: '😂', say: '笑死', more: ['哈哈哈哈', '绷不住了', '笑不活了', '救命好好笑', '笑到头掉'], sounds: [{ id: 'rimshot', at: 0, volume: 0.9 }], scene: { kind: 'laugh', len: 2.2, strength: 0.8 },
+  { id: 'lol', mood: 'lol', label: 'LOL', icon: '😂', say: '笑死', more: ['哈哈哈哈', '绷不住了', '笑不活了', '救命好好笑', '笑到头掉'], sounds: [{ id: 'badumtss', at: 0, volume: 0.8 }], scene: { kind: 'laugh', len: 2.2, strength: 0.8 },
     words: ['哈哈', '笑死', '好笑', '绷不住', '太逗', '乐死', 'lol', 'haha', 'funny', 'hilarious'] },
-  { id: 'extra', mood: 'smug', label: 'Extra', icon: '💅', say: '本宫知道了', more: ['不愧是我', '优雅永不过时', '高级'], sounds: [{ id: 'shimmer-medium-bright', at: 0, volume: 0.8 }, { id: 'magic', at: 0.3, volume: 0.6 }], scene: { kind: 'stars', len: 2, strength: 0.8 },
+  { id: 'extra', mood: 'smug', label: 'Extra', icon: '💅', say: '本宫知道了', more: ['不愧是我', '优雅永不过时', '高级'], sounds: [{ id: 'harp-run', at: 0, volume: 0.7 }, { id: 'shimmer-medium-bright', at: 0.4, volume: 0.5 }], scene: { kind: 'stars', len: 2, strength: 0.8 }, also: [{ kind: 'leak', at: 0, len: 2, strength: 0.6 }],
     words: ['本宫', '优雅', '高级', '精致', '美美', '不愧是我', 'fabulous', 'iconic', 'slay'] },
-  { id: 'sob', mood: 'sobbing', label: 'Sobbing', icon: '😭', say: '呜呜呜', more: ['破防了', '泪目', '心疼'], sounds: [{ id: 'sadpiano', at: 0, volume: 0.8 }], scene: { kind: 'rain', len: 2.6, strength: 0.7 },
+  { id: 'sob', mood: 'sobbing', label: 'Sobbing', icon: '😭', say: '呜呜呜', more: ['破防了', '泪目', '心疼'], sounds: [{ id: 'violin-sad', at: 0, volume: 0.8 }], scene: { kind: 'rain', len: 2.6, strength: 0.7 }, also: [{ kind: 'mono', at: 0, len: 2.6, strength: 0.5 }],
     words: ['哭', '呜', '难过', '伤心', '心疼', '太惨', '泪目', '破防', 'cry', 'sad', 'heartbroken'] },
 ]
 
 export const emotion = (id: EmotionId) => EMOTIONS.find((e) => e.id === id)!
+
+/** Words worth picking out in a caption: what the emotions listen for (not
+ *  the one-character ones, which turn up everywhere), and the usual
+ *  intensifiers. Lower case. */
+export const KEY_WORDS = [
+  ...EMOTIONS.flatMap((e) => e.words).filter((w) => (/[\u3000-\u9fff]/.test(w) ? w.length >= 2 : w.length >= 3)),
+  '真的', '绝对', '从来', '永远', '千万', '一定', '超级', '第一次', 'never', 'always', 'literally', 'insane',
+]
 
 /** A line said, in the clip's seconds. */
 export interface Said {
@@ -359,4 +369,19 @@ export function hookOf(moments: Moment[], beats: Beat[]): [number, number] | nul
   const b = Math.max(m.end, m.at + 2.2) + 0.3
   const a = Math.max(0, Math.min((m.line?.start ?? m.at - 1) - 0.3, b - 4), b - 5)
   return [a, b]
+}
+
+/** The cold open's title: the line in it that lands (one with a key word,
+ *  else the longest), quoted and cut to about 14 characters (6 words) so it
+ *  reads at a glance. null when nothing is said in it. */
+export function hookText(lines: Said[], hook: [number, number]): string | null {
+  const said = lines.filter((l) => l.start < hook[1] && l.end > hook[0] && l.text.trim())
+  if (!said.length) return null
+  const hot = said.filter((l) => KEY_WORDS.some((w) => l.text.toLowerCase().includes(w)))
+  const l = (hot.length ? hot : said).reduce((a, b) => (b.text.length > a.text.length ? b : a))
+  const t = l.text.trim().replace(/[，。！？,.!?\s]+$/, '')
+  const cjk = /[\u3000-\u9fff]/.test(t)
+  const words = t.split(/\s+/)
+  const cut = cjk ? (t.length > 14 ? t.slice(0, 13) + '…' : t) : words.length > 6 ? words.slice(0, 6).join(' ') + '…' : t
+  return cjk ? `「${cut}」` : `“${cut}”`
 }
