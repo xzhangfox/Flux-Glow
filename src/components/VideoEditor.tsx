@@ -1468,7 +1468,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     // change of subject, at most one every 90 s; romantic or hype ones by
     // the music there
     const breaks = gaps.filter(([a, b]) => b - a >= 1).sort((x, y) => y[1] - y[0] - (x[1] - x[0]))
-    const plain: SceneKind[] = ['tr-stripes', 'tr-pixel', 'tr-whip', 'tr-glitch']
+    const plain: SceneKind[] = ['tr-crash', 'tr-stripes', 'tr-burst', 'tr-pixel', 'tr-whip', 'tr-glitch']
     const done: Range[] = []
     for (const g of breaks) {
       if (done.some(([a]) => Math.abs(a - g[0]) < 90)) continue
@@ -1479,7 +1479,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const cue = moods.find((c) => Math.abs(c.at - g[1]) < 15)?.id
       const kind: SceneKind = cue === 'bgm-romance' ? 'tr-heart' : cue === 'bgm-epic' ? 'tr-disco' : plain[i % plain.length]
       sc.push(transitionAt(kind, g, true))
-      await sfx(kind === 'tr-glitch' ? 'digital-glitch-clear' : 'whoosh-medium-hard', g[0] - 0.25, 0.5)
+      const len = SCENES.find((x) => x.id === kind)?.len ?? 0.7
+      // (its whoosh in, and the hit at the cut for the loud ones)
+      await sfx(kind === 'tr-glitch' ? 'digital-glitch-clear' : kind === 'tr-heart' ? 'wink-sparkle' : 'whoosh-medium-hard', g[0] - len / 2, 0.5)
+      const hit = { 'tr-crash': 'boom-hit-strong', 'tr-burst': 'celebration-popper', 'tr-disco': 'disco-sting', 'tr-stripes': 'swish-hard' }[kind as string]
+      if (hit) await sfx(hit, g[1], 0.6)
     }
     // a light pop under key words (not near a beat's own sounds, at most one per 6 s)
     let lastDing = -Infinity
