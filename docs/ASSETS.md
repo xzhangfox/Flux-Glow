@@ -44,6 +44,13 @@ clapping; from [alvana-audio](https://github.com/seyedpouramir/alvana-audio)
 violin and cello section samples of
 [VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) (CC0).
 
+**Mood music** (`bgm-romance`, `bgm-suspense`, `bgm-comedy`, `bgm-epic`,
+`public/sfx/`): short original cues arranged here (romantic piano over a
+4-5-3-6 progression, suspense string tremolo, sneaky pizzicato and bassoon,
+epic spiccato strings with timpani and horns) and played from the
+[VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) instrument recordings
+(**CC0 1.0**). No existing song is quoted.
+
 **Drama / Feels / Meme / 8-bit** (horror stab, creepy drone, door creak,
 music boxes, tension strings, sneaky pizzicato, angel choir, harp, sad
 violin and piano, rain, fireplace, kiss, wolf whistle, gasp, snore…) —
@@ -111,3 +118,14 @@ the int8 ONNX export published by
 (Apache-2.0). Trained on AudioSet; the app reads only its laughter classes
 (`src/lib/show/cues.ts` `LAUGH_CLASSES`). Runs in the browser, in the captions
 worker.
+
+## Speech model (captions, fetched from Hugging Face, not bundled)
+
+SenseVoice Small by FunAudioLLM / Tongyi Lab
+([FunAudioLLM/SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall)),
+the int8 ONNX export by
+[sherpa-onnx](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17)
+(k2-fsa). Licence: **FunASR Model License 1.1** — commercial use allowed;
+the model's source and name must be credited (done in the Captions panel and
+here). `public/models/sensevoice-cmvn.json` is the model's own feature
+normalisation, copied from its metadata.

@@ -201,7 +201,7 @@ const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12)
 /** A repeatable random number source. */
 const seeded = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
 
-export const SOUND_GROUPS = ['Whoosh', 'Hit', 'Pop', 'Sparkle', 'Party', 'Fail', 'Life', 'Glitch', 'Drama', 'Feels', 'Meme', '8-bit'] as const
+export const SOUND_GROUPS = ['Mood music', 'Whoosh', 'Hit', 'Pop', 'Sparkle', 'Party', 'Fail', 'Life', 'Glitch', 'Drama', 'Feels', 'Meme', '8-bit'] as const
 export type SoundGroup = (typeof SOUND_GROUPS)[number]
 
 /** A library sound: recorded (a file in public/sfx/, `len` its length) or
@@ -212,6 +212,12 @@ interface LibSound { id: string; label: string; group: SoundGroup; len: number; 
 const RECORDED: LibSound[] = [
   // Real recordings for the show's templates (CC0: soundkit, alvana-audio,
   // VSCO-2-CE violin and cello; docs/ASSETS.md).
+  // A few seconds of music to set a stretch's mood (arranged from VSCO-2-CE
+  // instrument recordings, CC0).
+  { id: 'bgm-romance', label: 'Romantic piano', group: 'Mood music', len: 9.22 },
+  { id: 'bgm-suspense', label: 'Suspense strings', group: 'Mood music', len: 6.5 },
+  { id: 'bgm-comedy', label: 'Sneaky pizzicato', group: 'Mood music', len: 4.6 },
+  { id: 'bgm-epic', label: 'Epic strings', group: 'Mood music', len: 6.0 },
   { id: 'badumtss', label: 'Ba-dum-tss', group: 'Meme', len: 2.8 },
   { id: 'vinyl-scratch', label: 'Record scratch', group: 'Meme', len: 0.8 },
   { id: 'crickets-night', label: 'Crickets', group: 'Meme', len: 3.2 },

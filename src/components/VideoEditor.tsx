@@ -32,7 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { KEY_WORDS, askGemini, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { KEY_WORDS, askGemini, moodMusic, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
 import { grabFrames, laughsFrom, pauses, soundOf, type Sound } from '../lib/show/cues'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
@@ -117,10 +117,14 @@ type Target = 'all' | number
 
 /** The music as a sound under the finished video: from its start, for as
  *  long as the video or the song lasts, dipping under the captioned talk
- *  (`ovs`: the overlays, whose captions say when someone talks). */
-function musicClip(m: Music, map: TimeMap, ovs: Overlay[] = []): SoundClip {
+ *  (`ovs`: the overlays, whose captions say when someone talks) and under
+ *  any mood music (`snd`). */
+function musicClip(m: Music, map: TimeMap, ovs: Overlay[] = [], snd: SoundClip[] = []): SoundClip {
   // ponytail: talk = the captions; a clip never captioned doesn't dip (upgrade: voice activity from the audio)
-  const talk = ovs.filter((o) => o.caption).map((o) => [o.start, o.end] as [number, number])
+  const talk = [
+    ...ovs.filter((o) => o.caption).map((o) => [o.start, o.end] as [number, number]),
+    ...snd.filter((c) => c.src.type === 'lib' && c.src.id.startsWith('bgm-')).map((c) => [c.start, c.start + c.length] as [number, number]),
+  ]
   const duck = talk.length ? duckRanges(talk, (s) => map.out(s), map.out(map.start)) : undefined
   return { ...m, start: map.start, length: Math.max(0.05, Math.min(map.duration, m.length - (m.offset ?? 0))), duck }
 }
@@ -627,7 +631,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     if (!v) return
     audioRef.current ??= new PreviewAudio(v)
     const { music: m, timeMap: map } = state.current
-    const list = m ? [...state.current.sounds, musicClip(m, map, state.current.overlays)] : state.current.sounds
+    const list = m ? [...state.current.sounds, musicClip(m, map, state.current.overlays, state.current.sounds)] : state.current.sounds
     void audioRef.current.start(list, t, (x) => map.out(x))
   }
   useEffect(() => () => audioRef.current?.dispose(), [])
@@ -1104,7 +1108,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             ]
           : await transcribe(audio, capLang, (m) => {
               if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
-              else if (m.type === 'listening') setCapStatus({ kind: 'listening' })
+              else if (m.type === 'listening') setCapStatus({ kind: 'listening', progress: m.progress })
             }, laughed)
       const lines = captionLines(chunks, trim.start, end - trim.start)
       const made: Overlay[] = []
@@ -1441,6 +1445,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         await sfx('move-zoom-in', t0, 0.35)
       }
     }
+    // a few seconds of mood music where the talk calls for it (fading in and out)
+    for (const c of moodMusic(lines, beats)) {
+      const n = snd.length
+      await sfx(c.id, c.at, 0.4)
+      if (snd[n]) snd[n] = { ...snd[n], fade: 0.6, length: Math.min(snd[n].length, end - c.at) }
+    }
     // a light pop under key words (not near a beat's own sounds, at most one per 6 s)
     let lastDing = -Infinity
     for (const l of lines) {
@@ -1685,7 +1695,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     }
     if (snapshot.music) {
       try {
-        soundBufs.push({ clip: musicClip(snapshot.music, snapshot.timeMap, snapshot.overlays), buf: await soundBuffer(snapshot.music.src) })
+        soundBufs.push({ clip: musicClip(snapshot.music, snapshot.timeMap, snapshot.overlays, snapshot.sounds), buf: await soundBuffer(snapshot.music.src) })
       } catch {
         showToast("Couldn't read the music, so it's left out")
       }

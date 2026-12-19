@@ -44,3 +44,18 @@ test('every emotion template uses sounds and effects that exist', async () => {
     for (const x of [e.scene, ...(e.also ?? [])]) assert.ok(SCENES.some((d) => d.id === x.kind), `${e.id}: effect ${x.kind}`)
   }
 })
+
+test('mood music: after a shy beat, where talk turns to love, spaced out', async () => {
+  const { moodMusic } = await import('../src/lib/show/emotions.ts')
+  const lines = [
+    { text: '我们那时候刚开始约会', start: 10, end: 12 },
+    { text: '然后突然有人敲门', start: 30, end: 32 },
+    { text: '今天天气不错', start: 80, end: 82 },
+    { text: '他跟我表白了', start: 120, end: 122 },
+  ]
+  const out = moodMusic(lines, [{ at: 50, emotion: 'shy' }])
+  assert.deepEqual(out.map((c) => c.id), ['bgm-romance', 'bgm-romance'])
+  assert.equal(out[0].at, 50.3)
+  assert.equal(out[1].at, 120) // (10 and 30 are within 60 s of the beat's)
+  assert.ok(moodMusic([{ text: '今天吃了饭', start: 1, end: 2 }], []).length === 0)
+})
