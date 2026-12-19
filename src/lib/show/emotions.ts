@@ -368,3 +368,18 @@ export function hookOf(moments: Moment[], beats: Beat[]): [number, number] | nul
   const a = Math.max(0, Math.min((m.line?.start ?? m.at - 1) - 0.3, b - 4), b - 5)
   return [a, b]
 }
+
+/** The cold open's title: the line in it that lands (one with a key word,
+ *  else the longest), quoted and cut to about 14 characters (6 words) so it
+ *  reads at a glance. null when nothing is said in it. */
+export function hookText(lines: Said[], hook: [number, number]): string | null {
+  const said = lines.filter((l) => l.start < hook[1] && l.end > hook[0] && l.text.trim())
+  if (!said.length) return null
+  const hot = said.filter((l) => KEY_WORDS.some((w) => l.text.toLowerCase().includes(w)))
+  const l = (hot.length ? hot : said).reduce((a, b) => (b.text.length > a.text.length ? b : a))
+  const t = l.text.trim().replace(/[，。！？,.!?\s]+$/, '')
+  const cjk = /[\u3000-\u9fff]/.test(t)
+  const words = t.split(/\s+/)
+  const cut = cjk ? (t.length > 14 ? t.slice(0, 13) + '…' : t) : words.length > 6 ? words.slice(0, 6).join(' ') + '…' : t
+  return cjk ? `「${cut}」` : `“${cut}”`
+}

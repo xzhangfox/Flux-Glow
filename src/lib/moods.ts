@@ -90,7 +90,7 @@ export const MOODS: Mood[] = [
     text: ['gold', 'title', 'gamer'], effects: ['confetti', 'flash', 'stars'] },
   { id: 'hype', label: 'Hype', icon: '🔥', zh: '燃', family: 'happy', sample: ['燃起来了', 'Hype!'],
     stickers: [...a('1f525', '1f680', '26a1', '1f4a5', '1f60e', '1f918'), ...d('fire', 'rocket', 'high_voltage', 'collision', 'smiling_face_with_sunglasses'), 'bolt', 'fire'],
-    sounds: ['riser-4s-soft', 'bass-sub-drop-long', 'airhorn', 'bass-808-long', 'impact-heavy-hard', 'cinematic-drum-big', 'bass-sub-drop-medium', 'sting-bold-short', 'digital-power-up'],
+    sounds: ['disco-sting', 'riser-4s-soft', 'bass-sub-drop-long', 'airhorn', 'bass-808-long', 'impact-heavy-hard', 'cinematic-drum-big', 'bass-sub-drop-medium', 'sting-bold-short', 'digital-power-up'],
     text: ['reels', 'gamer', 'cyber'], effects: ['punch', 'rgb', 'flash', 'speedlines'] },
   { id: 'speechless', label: 'Speechless', icon: '😑', zh: '无语', family: 'awkward', sample: ['我无语了', '…'],
     stickers: [...a('1f611', '1f610', '1f636', '1fae5', '1f62e_200d_1f4a8', '1fae4'), ...d('expressionless_face', 'neutral_face', 'dotted_line_face', 'face_exhaling'), 'sweat', 'huh', '3d-robot'],
@@ -154,7 +154,7 @@ export const MOODS: Mood[] = [
     text: ['cozy', 'cute', 'hand'], effects: ['blur', 'vignette', 'stars'] },
   { id: 'party', label: 'Party', icon: '🥳', zh: '派对', family: 'happy', sample: ['生日快乐！', 'Party time!'],
     stickers: [...a('1f973', '1f389', '1f38a', '1f382', '1f37e', '1f381'), ...d('partying_face', 'party_popper', 'birthday_cake', 'balloon', 'wrapped_gift', 'confetti_ball'), 'a-270c_fe0f', '3d-camera_with_flash', '3d-musical_notes', '3d-victory_hand', 'note'],
-    sounds: ['partyhorn', 'celebration-confetti', 'celebration-applause-small', 'airhorn', 'sting-playful-long', 'boom-drop-strong', 'celebration-fireworks', 'celebration-popper', 'money-coins-pour'],
+    sounds: ['disco-sting', 'partyhorn', 'celebration-confetti', 'celebration-applause-small', 'airhorn', 'sting-playful-long', 'boom-drop-strong', 'celebration-fireworks', 'celebration-popper', 'money-coins-pour'],
     text: ['bubbly', 'candy', 'gold', 'pop', 'retro', 'neon'], effects: ['confetti', 'bubbles', 'flash'] },
 ]
 

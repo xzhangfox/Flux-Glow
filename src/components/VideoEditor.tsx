@@ -24,7 +24,7 @@ import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
 import { captionLines, isFiller, popPhrases, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
-import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
+import { duckRanges, newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
 import { findBeats } from '../lib/video/beats'
 import MusicPanel from './video/MusicPanel'
 import { PreviewAudio } from '../lib/video/previewAudio'
@@ -32,7 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { KEY_WORDS, askGemini, beatsFrom, emotion, findMoments, framed, hookOf, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { KEY_WORDS, askGemini, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
 import { grabFrames, laughsFrom, pauses, soundOf, type Sound } from '../lib/show/cues'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
@@ -116,9 +116,13 @@ const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', '
 type Target = 'all' | number
 
 /** The music as a sound under the finished video: from its start, for as
- *  long as the video or the song lasts. */
-function musicClip(m: Music, map: TimeMap): SoundClip {
-  return { ...m, start: map.start, length: Math.max(0.05, Math.min(map.duration, m.length - (m.offset ?? 0))) }
+ *  long as the video or the song lasts, dipping under the captioned talk
+ *  (`ovs`: the overlays, whose captions say when someone talks). */
+function musicClip(m: Music, map: TimeMap, ovs: Overlay[] = []): SoundClip {
+  // ponytail: talk = the captions; a clip never captioned doesn't dip (upgrade: voice activity from the audio)
+  const talk = ovs.filter((o) => o.caption).map((o) => [o.start, o.end] as [number, number])
+  const duck = talk.length ? duckRanges(talk, (s) => map.out(s), map.out(map.start)) : undefined
+  return { ...m, start: map.start, length: Math.max(0.05, Math.min(map.duration, m.length - (m.offset ?? 0))), duck }
 }
 
 /** Its beats, as times in the clip (source seconds). */
@@ -543,6 +547,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setTags(tags)
   }, [])
 
+  // (playing the cold open now: its title shows)
+  const introNow = useRef(false)
   const renderNow = useCallback(
     (t?: number) => {
       const v = videoRef.current
@@ -587,7 +593,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       oc.drawImage(result, 0, 0)
       if (!s.showBefore && s.scenes.length) drawScenes(oc, s.scenes, time, w, h)
       if (!s.showBefore && s.placed.length) drawDanmaku(oc, s.placed, time, w, h, analysisRef.current?.boxesAt(time).map((b) => b.box) ?? [])
-      if (!s.showBefore && s.overlays.length) drawOverlays(oc, s.overlays, time, w, h, v.paused ? s.selOv : null, faceAt)
+      if (!s.showBefore && s.overlays.length) drawOverlays(oc, s.overlays, time, w, h, v.paused ? s.selOv : null, faceAt, introNow.current && !v.paused)
       if (v.paused) updateTags(time)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -621,7 +627,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     if (!v) return
     audioRef.current ??= new PreviewAudio(v)
     const { music: m, timeMap: map } = state.current
-    const list = m ? [...state.current.sounds, musicClip(m, map)] : state.current.sounds
+    const list = m ? [...state.current.sounds, musicClip(m, map, state.current.overlays)] : state.current.sounds
     void audioRef.current.start(list, t, (x) => map.out(x))
   }
   useEffect(() => () => audioRef.current?.dispose(), [])
@@ -681,6 +687,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           }
         }
         cur = g
+        introNow.current = !!g.intro
       }
       if (still(g)) {
         const s = map.src(o)
@@ -698,11 +705,13 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const map0 = state.current.timeMap
     if (map0.intro && v.currentTime <= map0.start + 0.05) {
       cur = map0.segs[0]
+      introNow.current = true
       v.currentTime = map0.intro.s0
     }
     raf = requestAnimationFrame(step)
     return () => {
       stop = true
+      introNow.current = false
       cancelAnimationFrame(raf)
       v.playbackRate = 1
       v.muted = false
@@ -1397,6 +1406,23 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const ov: Overlay[] = []
     const snd: SoundClip[] = []
     const sc: SceneClip[] = []
+    // a sound cue at `at` (source seconds), marked as the auto edit's
+    const sfx = async (id: string, at: number, volume: number) => {
+      const src: SoundSource = { type: 'lib', id }
+      try {
+        const buf = await soundBuffer(src)
+        if (at < end) snd.push({ id: newSoundId(), src, start: at, length: buf.duration, volume, auto: true })
+      } catch {
+        // (a sound that won't load is left out)
+      }
+    }
+    if (hook) {
+      // the cold open's title (shown only there), and the show's sting as the episode starts
+      const say = hookText(lines, hook)
+      const title = say ? await makeBubble(say, 'bar', 'l', hook[0]) : null
+      if (title) ov.push({ ...title, x: 0.5, y: 0.14, start: Math.max(trim.start, hook[0]), end: Math.min(end, hook[1]), intro: true, auto: true })
+      await sfx('disco-sting', trim.start, 0.6)
+    }
     for (const b of beats) {
       const m = await makeBeat(b.emotion, b.host, b.at, b.say, true)
       ov.push(...m.ov)
@@ -1406,6 +1432,19 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const face = an.boxesAt(b.at).find((x) => x.id === ids[b.host])?.box
       if (face && SCENES.find((x) => x.id === m.sc.kind)?.group !== 'Camera') {
         sc.push({ id: newSceneId(), kind: 'closeup', start: m.sc.start, end: Math.min(end, m.sc.start + 1.6), strength: 0.8, auto: true, focus: { x: (face.x0 + face.x1) / 2, y: (face.y0 + face.y1) / 2 } })
+        // (with a soft whoosh as it moves in)
+        await sfx('move-zoom-in', m.sc.start, 0.35)
+      }
+    }
+    // a light pop under key words (not near a beat's own sounds, at most one per 6 s)
+    let lastDing = -Infinity
+    for (const l of lines) {
+      if (isFiller(l.text)) continue
+      for (const p of popPhrases(l)) {
+        if (p.start - lastDing < 6 || beats.some((x) => Math.abs(x.at - p.start) < 1.5)) continue
+        if (!KEY_WORDS.some((w) => p.text.toLowerCase().includes(w))) continue
+        lastDing = p.start
+        await sfx('pop-small-bubble', p.start, 0.4)
       }
     }
     dirty.current = true
@@ -1641,7 +1680,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     }
     if (snapshot.music) {
       try {
-        soundBufs.push({ clip: musicClip(snapshot.music, snapshot.timeMap), buf: await soundBuffer(snapshot.music.src) })
+        soundBufs.push({ clip: musicClip(snapshot.music, snapshot.timeMap, snapshot.overlays), buf: await soundBuffer(snapshot.music.src) })
       } catch {
         showToast("Couldn't read the music, so it's left out")
       }
@@ -1667,6 +1706,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         speeds: snapshot.speeds,
         freezes: snapshot.freezes,
         intro: snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,
+        loudness: true,
         faceAt,
       })
       lastExport.current = res.blob
