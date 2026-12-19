@@ -54,6 +54,14 @@ export const EMOTIONS: Emotion[] = [
 
 export const emotion = (id: EmotionId) => EMOTIONS.find((e) => e.id === id)!
 
+/** Words worth picking out in a caption: what the emotions listen for (not
+ *  the one-character ones, which turn up everywhere), and the usual
+ *  intensifiers. Lower case. */
+export const KEY_WORDS = [
+  ...EMOTIONS.flatMap((e) => e.words).filter((w) => (/[\u3000-\u9fff]/.test(w) ? w.length >= 2 : w.length >= 3)),
+  '真的', '绝对', '从来', '永远', '千万', '一定', '超级', '第一次', 'never', 'always', 'literally', 'insane',
+]
+
 /** A line said, in the clip's seconds. */
 export interface Said {
   text: string

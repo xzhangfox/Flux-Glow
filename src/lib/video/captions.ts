@@ -95,6 +95,41 @@ export function captionLines(chunks: { text: string; timestamp: [number, number 
   return out
 }
 
+/** A caption line as the short bursts short-video captions pop up in: up
+ *  to 7 characters of Chinese / Japanese / Korean (else 3 words) at a
+ *  time, broken at punctuation where it can be, each with its share of the
+ *  line's time. */
+export function popPhrases(l: CaptionLine): CaptionLine[] {
+  const text = l.text.trim()
+  const parts: string[] = []
+  if (wide(text)) {
+    for (const bit of text.split(/[，。！？、,.!?\s]+/).filter(Boolean)) {
+      // (evenly, so no burst is a lone character)
+      const n = Math.ceil(bit.length / 7)
+      const each = Math.ceil(bit.length / n)
+      for (let i = 0; i < bit.length; i += each) parts.push(bit.slice(i, i + each))
+    }
+  } else {
+    const words = text.split(/\s+/).filter(Boolean)
+    for (let i = 0; i < words.length; i += 3) parts.push(words.slice(i, i + 3).join(' ').replace(/[,.]$/, ''))
+  }
+  if (parts.length < 2) return [{ ...l, text: parts[0] ?? text }]
+  const len = parts.reduce((a, p) => a + p.length, 0)
+  let t = l.start
+  return parts.map((p) => {
+    const d = ((l.end - l.start) * p.length) / len
+    const out = { text: p, start: t, end: t + d }
+    t += d
+    return out
+  })
+}
+
+/** A line that's nothing but um, uh, er (嗯、呃、啊…): cut, not captioned. */
+export const isFiller = (text: string) => {
+  const t = text.toLowerCase().replace(/[\s，。！？、,.!?…~～-]/g, '')
+  return !!t && /^(嗯|呃|额|啊|哦|唔|噢|诶|欸|那个|就是|um+|uh+|er+|ah+|hmm+|mm+)+$/.test(t)
+}
+
 /** Whisper in its worker (made once, kept: the model stays loaded). */
 let worker: Worker | null = null
 export function transcribe(audio: Float32Array, language: string | null, onStatus: (m: CaptionOut) => void, onLaugh?: (score: Float32Array) => void): Promise<{ text: string; timestamp: [number, number | null] }[]> {

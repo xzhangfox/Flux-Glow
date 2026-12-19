@@ -21,7 +21,7 @@ import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpe
 import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
 import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
-import { captionLines, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
+import { captionLines, isFiller, popPhrases, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
 import { newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
@@ -32,7 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { askGemini, beatsFrom, emotion, findMoments, framed, hookOf, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { KEY_WORDS, askGemini, beatsFrom, emotion, findMoments, framed, hookOf, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
 import { grabFrames, laughsFrom, pauses, soundOf, type Sound } from '../lib/show/cues'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
@@ -242,6 +242,8 @@ function Sheet({ children, onDismiss }: { children: ReactNode; onDismiss: () => 
 export default function VideoEditor({ file, startParams, onClose, onReplace }: { file: Blob; startParams?: EditParams; onClose: () => void; onReplace?: (joined: Blob) => void }) {
   const [joining, setJoining] = useState(false)
   const [capLang, setCapLang] = useState<string | null>(null)
+  // pop-up captions (a few words at a time, key words picked out), as short videos have them
+  const [capPop, setCapPop] = useState(true)
   const [capStatus, setCapStatus] = useState<CaptionStatus>({ kind: 'idle' })
   const initial = useMemo(() => ({ ...(startParams ?? { ...DEFAULT_PARAMS, protectBackground: loadBgProtect() }) }), [startParams])
   const [phase, setPhase] = useState<Phase>('preparing')
@@ -1098,9 +1100,22 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const lines = captionLines(chunks, trim.start, end - trim.start)
       const made: Overlay[] = []
       for (const l of lines) {
-        const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle' }
-        const im = await overlayImage(src)
-        made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true })
+        if (isFiller(l.text)) continue
+        if (!capPop) {
+          const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle' }
+          const im = await overlayImage(src)
+          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true })
+          continue
+        }
+        // a few words at a time, popping in; key words (what the show's
+        // emotions listen for) bigger and yellow
+        for (const p of popPhrases(l)) {
+          const hot = KEY_WORDS.some((w) => p.text.toLowerCase().includes(w))
+          const src: OverlaySource = { type: 'text', text: p.text, style: hot ? 'punch-hot' : 'punch' }
+          const im = await overlayImage(src)
+          const h = hot ? 0.095 : 0.08
+          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.8, w: Math.min(0.92, h / (im.ratio * aspect)), rot: 0, start: p.start, end: Math.min(end, p.end), animIn: 'pop', animOut: 'none', loop: 'none', caption: true })
+        }
       }
       dirty.current = true
       setOverlays((list) => [...list.filter((o) => !o.caption), ...made])
@@ -1363,7 +1378,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const beats = beatsFrom(moments, picks)
     // pauses nobody talks in, cut (keeping a breath each side)
     const said = (a: number, b: number) => lines.some((l) => l.start < b && l.end > a)
-    const gaps: Range[] = !autoCutPauses || !sound ? [] : pauses(sound, 1.2).filter((p) => !said(p.start, p.end) && !beats.some((b) => b.at > p.start - 0.5 && b.at < p.end + 0.5)).map((p) => [p.start + 0.25, p.end - 0.25] as Range)
+    // (from 0.6 s, as short videos cut them, keeping 0.15 s of breath each side), and um / uh lines
+    const near = (a: number, b: number) => beats.some((x) => x.at > a - 0.5 && x.at < b + 0.5)
+    const gaps: Range[] = !autoCutPauses ? [] : [
+      ...(!sound ? [] : pauses(sound, 0.6).filter((p) => !said(p.start, p.end) && !near(p.start, p.end)).map((p) => [p.start + 0.15, p.end - 0.15] as Range)),
+      ...lines.filter((l) => isFiller(l.text) && !near(l.start, l.end)).map((l) => [l.start, l.end] as Range),
+    ]
     // the strongest moment, played first as a hook
     const hook = autoHook ? hookOf(moments, beats) : null
     if (hook) {
@@ -1382,6 +1402,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       ov.push(...m.ov)
       snd.push(...m.snd)
       sc.push(m.sc)
+      // a reaction shot: push in on whoever reacts (not over the beat's own camera move)
+      const face = an.boxesAt(b.at).find((x) => x.id === ids[b.host])?.box
+      if (face && SCENES.find((x) => x.id === m.sc.kind)?.group !== 'Camera') {
+        sc.push({ id: newSceneId(), kind: 'closeup', start: m.sc.start, end: Math.min(end, m.sc.start + 1.6), strength: 0.8, auto: true, focus: { x: (face.x0 + face.x1) / 2, y: (face.y0 + face.y1) / 2 } })
+      }
     }
     dirty.current = true
     setOverlays((l) => [...l, ...ov])
@@ -2033,6 +2058,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onLang={setCapLang}
                 status={capStatus}
                 count={overlays.filter((o) => o.caption).length}
+                pop={capPop}
+                onPop={setCapPop}
                 onMake={() => void makeCaptions()}
                 onClear={() => {
                   dirty.current = true

@@ -157,3 +157,20 @@ test('the model front end: 100 frames of 64 bands a second, edges mirrored', () 
   const top = band.indexOf(Math.max(...band))
   assert.ok(top >= 11 && top <= 13, `band ${top}`)
 })
+
+import { popPhrases, isFiller } from '../src/lib/video/captions.ts'
+
+test('captions pop up a few words at a time, timed by their length', () => {
+  const ps = popPhrases({ text: '你知道吗，我昨天中奖了一百万块钱真的', start: 10, end: 14 })
+  assert.ok(ps.every((p) => p.text.length <= 7 && p.text.length >= 2), ps.map((p) => p.text).join('|'))
+  assert.equal(ps.map((p) => p.text).join(''), '你知道吗我昨天中奖了一百万块钱真的')
+  assert.equal(ps[0].start, 10)
+  assert.ok(Math.abs(ps.at(-1).end - 14) < 1e-9)
+  assert.deepEqual(popPhrases({ text: 'no way that is insane', start: 0, end: 2 }).map((p) => p.text), ['no way that', 'is insane'])
+  assert.equal(popPhrases({ text: '真的假的', start: 0, end: 1 }).length, 1)
+})
+
+test('um / uh lines are fillers, real lines are not', () => {
+  for (const t of ['嗯', '呃……', '嗯嗯，', 'Um.', 'uhh', '那个']) assert.ok(isFiller(t), t)
+  for (const t of ['嗯，我觉得可以', '那个人是谁', 'umbrella', '']) assert.ok(!isFiller(t), t)
+})

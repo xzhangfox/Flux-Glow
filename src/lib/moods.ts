@@ -55,7 +55,7 @@ export const MOODS: Mood[] = [
   { id: 'shock', label: 'Shock', icon: '😱', zh: '震惊', family: 'surprised', sample: ['震惊！', 'WHAT?!'],
     stickers: [...a('1f92f', '1f631', '1f632', '1fae2', '1f633', '1f62e', '2757', '1f440'), ...d('exploding_head', 'astonished_face', 'face_with_open_eyes_and_hand_over_mouth', 'red_exclamation_mark', 'collision', 'high_voltage'), 'focus', 'excl', 'a-1f627', 'a-1f626', '3d-anguished_face', '3d-frowning_face_with_open_mouth', 'wow', 'omg'],
     sounds: ['cinematic-slam-big', 'dundun', 'gasp', 'deepboom', 'scratch', 'impact-deep-hard'],
-    text: ['shock', 'news', 'comic'], effects: ['speedlines', 'punch', 'flash', 'shake'] },
+    text: ['shock', 'news', 'comic'], effects: ['speedlines', 'punch', 'flash', 'shake', 'closeup'] },
   { id: 'scheme', label: 'Scheming', icon: '😏', zh: '阴谋', family: 'scared', sample: ['计划通', 'All according to plan'],
     stickers: [...a('1f60f', '1f608', '1f47f', '1f92b', '1f978', '1f52e', '1f440', '1fae3'), ...d('smirking_face', 'smiling_face_with_horns', 'disguised_face', 'detective', 'crystal_ball', 'bomb', 'shushing_face', 'face_with_peeking_eye'), 'a-1f4a1', '3d-light_bulb', '3d-new_moon_face'],
     sounds: ['sneaky', 'evil', 'time-clock', 'tension', 'bass-rumble-long', 'tone-ding-high', 'digital-hacker', 'digital-scan-clear'],
@@ -83,7 +83,7 @@ export const MOODS: Mood[] = [
   { id: 'lol', label: 'LOL', icon: '🤣', zh: '爆笑', family: 'happy', sample: ['笑死我了', 'I can\'t 😂'],
     stickers: [...a('1f602', '1f923', '1f92a', '1f61c', '1f921', '1f4a9'), ...d('face_with_tears_of_joy', 'rolling_on_the_floor_laughing', 'zany_face', 'clown_face'), 'haha', 'xiaosi', 'lol', '3d-winking_face_with_tongue', 'pow'],
     sounds: ['rimshot', 'boing', 'honk', 'sting-playful-long', 'slide', 'bonk', 'transform-stretch', 'jump'],
-    text: ['comic', 'variety', 'block3d'], effects: ['laugh', 'shake', 'punch'] },
+    text: ['comic', 'variety', 'block3d'], effects: ['laugh', 'shake', 'punch', 'closeup'] },
   { id: 'cheer', label: 'Cheer', icon: '👏', zh: '喝彩', family: 'happy', sample: ['太强了！', 'Let\'s gooo!'],
     stickers: [...a('1f44f', '1f64c', '1f3c6', '1f389', '1f525', '1f4af', '1f4aa', '1f386'), ...d('clapping_hands', 'raising_hands', 'trophy', 'crown', 'flexed_biceps', 'hundred_points', 'fireworks'), '666', 'yyds', 'jue', 'a-2b50', 'a-1f44d', 'a-1fae1', '3d-saluting_face', '3d-thumbs_up', 'star'],
     sounds: ['celebration-applause-big', 'airhorn', 'sting-bold-long', 'levelup', 'kaching', 'click-clap-firm', 'notification-success-fanfare', 'applause', 'powerup'],
@@ -171,5 +171,5 @@ export const GENERAL = {
   stickers: ['arrow', 'circle', 'underline', 'show-husky', 'show-fox'],
   soundGroups: ['Whoosh', 'Life'],
   // the hosts' talk bubbles go with whichever template uses them
-  text: ['say-husky-l', 'say-husky-r', 'say-fox-l', 'say-fox-r', 'say-bar'],
+  text: ['say-husky-l', 'say-husky-r', 'say-fox-l', 'say-fox-r', 'say-bar', 'punch', 'punch-hot'],
 }
