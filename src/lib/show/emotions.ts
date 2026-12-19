@@ -394,35 +394,93 @@ export function framed(moments: Moment[], n = 24): number[] {
     .sort((a, b) => a - b)
 }
 
+/** What Gemini planned after listening to the whole episode (times in the
+ *  clip, from the captions): stretches to cut, each beat's setup (kept with
+ *  it), where topics change, the cold open, and the shorts. */
+export interface Plan {
+  dull: [number, number][]
+  /** beat moment index → where its setup starts (s) */
+  setups: Map<number, number>
+  topics: { at: number; title: string }[]
+  hook: { span: [number, number]; title: string } | null
+  shorts: Short[]
+}
+
+type Answer = {
+  picks: ({ moment: number; setup?: number } & Pick)[]
+  plan?: { dull: Idx[]; topics: { from: number; title: string }[]; hook: (Idx & { title: string }) | null; shorts: (Idx & { title: string })[] }
+}
+type Idx = { from: number; to: number }
+
+const hex = async (b: BufferSource) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map((x) => x.toString(16).padStart(2, '0')).join('')
+
 /** Asks Gemini (api/beats.ts) which moments get a beat, with frames of
- *  some (index into `moments`, base64 JPEG). The same question twice (same
- *  clip, same captions) is answered from this browser's memory, unpaid.
- *  Throws with a message to show when it can't. */
-export async function askGemini(moments: Moment[], frames: { moment: number; jpeg: string }[]): Promise<Map<number, Pick>> {
-  const body = JSON.stringify({
+ *  some (index into `moments`, base64 JPEG); given the episode's sound
+ *  (`listen`: the file and its start in the clip, s), it listens to all of
+ *  it and plans the edit too. The same question twice (same clip, same
+ *  captions) is answered from this browser's memory, unpaid. Throws with a
+ *  message to show when it can't. */
+export async function askGemini(
+  moments: Moment[],
+  frames: { moment: number; jpeg: string }[],
+  listen?: { audio: Blob; t0: number },
+): Promise<{ picks: Map<number, Pick>; plan: Plan | null }> {
+  const meta = JSON.stringify({
     moments: moments.map((m) => ({ text: m.text, start: +m.start.toFixed(2), end: +m.end.toFixed(2), who: m.who, cues: m.cues })),
     frames,
+    ...(listen ? { t0: +listen.t0.toFixed(3) } : {}),
   })
-  const key = 'glow_beats:' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, '0')).join('')
-  let picks: ({ moment: number } & Pick)[] | null = null
+  const key = 'glow_beats:' + (await hex(new TextEncoder().encode(meta))) + (listen ? ':' + (await hex(await listen.audio.arrayBuffer())).slice(0, 16) : '')
+  let got: Answer | null = null
   try {
-    picks = JSON.parse(localStorage.getItem(key) ?? 'null')
+    const kept = JSON.parse(localStorage.getItem(key) ?? 'null')
+    // (remembered from before plans: just the picks)
+    got = Array.isArray(kept) ? { picks: kept } : kept
   } catch {
-    picks = null
+    got = null
   }
-  if (!picks) {
-    const res = await fetch('/api/beats', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
-    const data = (await res.json().catch(() => ({}))) as { picks?: ({ moment: number } & Pick)[]; tokens?: number; error?: string }
+  if (!got) {
+    let init: RequestInit
+    if (listen) {
+      const form = new FormData()
+      form.append('meta', meta)
+      form.append('audio', listen.audio)
+      init = { method: 'POST', body: form }
+    } else init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: meta }
+    const res = await fetch('/api/beats', init)
+    const data = (await res.json().catch(() => ({}))) as Partial<Answer> & { tokens?: number; error?: string }
     if (!res.ok || !data.picks) throw new Error(data.error ?? `Gemini couldn't be reached (${res.status})`)
-    picks = data.picks
+    got = { picks: data.picks, plan: data.plan }
     if (typeof data.tokens === 'number') setTokens(data.tokens)
     try {
-      localStorage.setItem(key, JSON.stringify(picks))
+      localStorage.setItem(key, JSON.stringify(got))
     } catch {
       /* (full: just not remembered) */
     }
   }
-  return new Map(picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment]).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
+  const picks = new Map(got.picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment]).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
+  return { picks, plan: got.plan ? planOf(moments, got.picks, got.plan) : null }
+}
+
+/** Gemini's plan (in moment numbers) as times in the clip. */
+export function planOf(moments: Moment[], picks: Answer['picks'], p: NonNullable<Answer['plan']>): Plan {
+  const at = (i: number) => moments[i]
+  const ok = (x: Idx) => at(x.from) && at(x.to) && x.from <= x.to
+  const setups = new Map(picks.filter((x) => x.setup !== undefined && at(x.setup) && at(x.moment)).map((x) => [x.moment, at(x.setup!).start]))
+  // (a cold open up to 6 s long, ending on the reaction)
+  let hook: Plan['hook'] = null
+  if (p.hook && ok(p.hook)) {
+    const b = at(p.hook.to).end + 0.4
+    hook = { span: [Math.max(at(p.hook.from).start - 0.2, b - 6), b], title: p.hook.title }
+  }
+  return {
+    // (whole stretches only: nothing under 2 s, as pauses are cut anyway)
+    dull: p.dull.filter(ok).map((x) => [at(x.from).start, at(x.to).end] as [number, number]).filter(([a, b]) => b - a >= 2),
+    setups,
+    topics: p.topics.filter((x) => at(x.from)).map((x) => ({ at: at(x.from).start, title: x.title })),
+    hook,
+    shorts: p.shorts.filter(ok).map((x, i) => ({ start: Math.max(0, at(x.from).start - 0.2), end: at(x.to).end + 0.5, title: x.title || null, score: p.shorts.length - i })),
+  }
 }
 
 /** The cold open: the strongest beat's moment, with the line and its

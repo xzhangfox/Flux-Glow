@@ -126,3 +126,20 @@ test('whole-video speed: sound stretched to length at its own pitch, in pieces o
     assert.equal(m, y.length)
   }
 })
+
+test("Gemini's listened plan: moment numbers become clip times", async () => {
+  const { planOf } = await import('../src/lib/show/emotions.ts')
+  const moments = Array.from({ length: 10 }, (_, i) => ({ start: i * 5, end: i * 5 + 4, at: i * 5 + 4 }))
+  const plan = planOf(moments, [{ moment: 6, setup: 4, emotion: 'lol', host: 'fox', say: '哈' }, { moment: 2, emotion: 'shy', host: 'husky', say: 'x' }], {
+    dull: [{ from: 1, to: 2 }, { from: 3, to: 3 }, { from: 5, to: 99 }],
+    topics: [{ from: 7, title: '圣诞礼物' }],
+    hook: { from: 4, to: 6, title: '他居然…' },
+    shorts: [{ from: 3, to: 8, title: '礼物翻车' }],
+  })
+  assert.deepEqual(plan.dull, [[5, 14], [15, 19]]) // (the bad range dropped)
+  assert.equal(plan.setups.get(6), 20)
+  assert.equal(plan.setups.has(2), false)
+  assert.deepEqual(plan.topics, [{ at: 35, title: '圣诞礼物' }])
+  assert.deepEqual(plan.hook.span, [Math.max(19.8, 34.4 - 6), 34.4]) // (≤ 6 s, ending on the reaction)
+  assert.deepEqual(plan.shorts[0], { start: 14.8, end: 44.5, title: '礼物翻车', score: 1 })
+})

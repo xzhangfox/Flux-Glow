@@ -32,8 +32,8 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
-import { KEY_WORDS, askGemini, moodMusic, shortsOf, type Short, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
-import { grabFrames, laughsFrom, pauses, soundOf, type Sound } from '../lib/show/cues'
+import { KEY_WORDS, askGemini, type Plan, moodMusic, shortsOf, type Short, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
+import { grabFrames, laughsFrom, pauses, soundOf, speechFile, type Sound } from '../lib/show/cues'
 import { verticalOf } from '../lib/video/vertical'
 import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
@@ -1385,8 +1385,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setAutoBusy('Listening and writing captions…')
     clearAuto()
     let sound: Sound | null = null
+    let pcm: Float32Array | null = null
     const lines = await runCaptions(
-      (audio) => (sound = soundOf(audio, trim.start)),
+      (audio) => {
+        pcm = audio
+        sound = soundOf(audio, trim.start)
+      },
       // (laughs the model heard, where it could run)
       (score) => sound && (sound.laughs = laughsFrom(score, trim.start)),
     )
@@ -1399,27 +1403,37 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const face: HostFaceAt = (h, t) => an.faceAt(ids[h], t)
     const moments = findMoments(lines, face, sound, { start: trim.start, end })
     let picks: Map<number, Pick> | null = null
+    let plan: Plan | null = null
     if (autoBrain === 'gemini' && moments.length && source) {
-      setAutoBusy('Gemini is watching the key moments…')
+      // the whole episode's sound, small, so Gemini listens to all of it (a few frames then: the request has a size limit)
+      const heard = pcm ? await speechFile(pcm).catch(() => null) : null
+      setAutoBusy(heard ? 'Gemini is listening to the whole episode…' : 'Gemini is watching the key moments…')
       try {
-        const look = framed(moments)
+        const look = framed(moments, heard ? 8 : 24)
         const jpegs = await grabFrames(source, look.map((i) => moments[i].at))
-        picks = await askGemini(moments, look.flatMap((i, k) => (jpegs[k] ? [{ moment: i, jpeg: jpegs[k]! }] : [])))
+        const res = await askGemini(moments, look.flatMap((i, k) => (jpegs[k] ? [{ moment: i, jpeg: jpegs[k]! }] : [])), heard ? { audio: heard.blob, t0: trim.start } : undefined)
+        picks = res.picks
+        plan = res.plan
       } catch (e) {
         showToast(`${(e as Error).message} — used the on-device picks instead`)
       }
     }
     const beats = beatsFrom(moments, picks)
+    // (each joke from its setup to just after its punchline: never cut into)
+    const kept: Range[] = plan ? [...plan.setups].map(([i, a]) => [a, moments[i].at + 2] as Range) : []
     // pauses nobody talks in, cut (keeping a breath each side)
     const said = (a: number, b: number) => lines.some((l) => l.start < b && l.end > a)
     // (from 0.6 s, as short videos cut them, keeping 0.15 s of breath each side), and um / uh lines
     const near = (a: number, b: number) => beats.some((x) => x.at > a - 0.5 && x.at < b + 0.5)
+    // the stretches Gemini found dull, after listening (none on a joke)
+    const dull = (plan?.dull ?? []).filter(([a, b]) => !near(a, b) && !kept.some(([x, y]) => a < y && b > x))
     const gaps: Range[] = !autoCutPauses ? [] : [
       ...(!sound ? [] : pauses(sound, 0.6).filter((p) => !said(p.start, p.end) && !near(p.start, p.end)).map((p) => [p.start + 0.15, p.end - 0.15] as Range)),
       ...lines.filter((l) => isFiller(l.text) && !near(l.start, l.end)).map((l) => [l.start, l.end] as Range),
+      ...dull,
     ]
-    // the strongest moment, played first as a hook
-    const hook = autoHook ? hookOf(moments, beats) : null
+    // the strongest moment, played first as a hook (Gemini's pick, when it listened)
+    const hook = autoHook ? (plan?.hook?.span ?? hookOf(moments, beats)) : null
     if (hook) {
       autoIntro.current = true
       setIntro([Math.max(trim.start, hook[0]), Math.min(end, hook[1])])
@@ -1443,7 +1457,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     }
     if (hook) {
       // the cold open's title (shown only there), and the show's sting as the episode starts
-      const say = hookText(lines, hook)
+      const say = plan?.hook?.title || hookText(lines, hook)
       const title = say ? await makeBubble(say, 'bar', 'l', hook[0]) : null
       if (title) ov.push({ ...title, x: 0.5, y: 0.14, start: Math.max(trim.start, hook[0]), end: Math.min(end, hook[1]), intro: true, auto: true })
       await sfx('disco-sting', trim.start, 0.6)
@@ -1477,10 +1491,16 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const breaks = gaps.filter(([a, b]) => b - a >= 1).sort((x, y) => y[1] - y[0] - (x[1] - x[0]))
     const plain: SceneKind[] = ['tr-crash', 'tr-stripes', 'tr-burst', 'tr-pixel', 'tr-whip', 'tr-glitch']
     const done: Range[] = []
-    for (const g of breaks) {
-      if (done.some(([a]) => Math.abs(a - g[0]) < 90)) continue
-      done.push(g)
+    // (where Gemini heard the subject change: the cut nearest each new topic, within 20 s)
+    for (const t of plan?.topics ?? []) {
+      const g = breaks.filter(([a]) => Math.abs(a - t.at) < 20).sort((x, y) => Math.abs(x[0] - t.at) - Math.abs(y[0] - t.at))[0]
+      if (g && !done.some(([a]) => Math.abs(a - g[0]) < 60)) done.push(g)
     }
+    if (!plan?.topics.length)
+      for (const g of breaks) {
+        if (done.some(([a]) => Math.abs(a - g[0]) < 90)) continue
+        done.push(g)
+      }
     done.sort((x, y) => x[0] - y[0])
     for (const [i, g] of done.entries()) {
       const cue = moods.find((c) => Math.abs(c.at - g[1]) < 15)?.id
@@ -1507,9 +1527,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setOverlays((l) => [...l, ...ov])
     setSounds((l) => [...l, ...snd])
     setScenes((l) => [...l, ...sc])
-    setShorts(shortsOf(moments, beats, lines))
+    setShorts(plan?.shorts.length ? plan.shorts : shortsOf(moments, beats, lines))
     setAutoBusy(null)
-    showToast(`Auto edit: ${lines.length} captions, ${beats.length} moments${gaps.length ? `, ${gaps.length} pauses cut` : ''}${hook ? ', a cold open' : ''} — all on the tracks to change`)
+    showToast(`Auto edit: ${lines.length} captions, ${beats.length} moments${gaps.length ? `, ${gaps.length - dull.length} pauses cut` : ''}${dull.length ? `, ${dull.length} dull stretches cut` : ''}${hook ? ', a cold open' : ''} — all on the tracks to change`)
     renderSoon()
   }
   const saveCard = async (card: CardSpec, editId?: number) => {
