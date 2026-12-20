@@ -29,6 +29,8 @@ export interface DraftEdits {
   freezes?: Freeze[]
   /** the cold open (source seconds), played first */
   intro?: [number, number] | null
+  /** the whole video's pace (1.2: 20% faster) */
+  pace?: number
 }
 
 export interface Draft {

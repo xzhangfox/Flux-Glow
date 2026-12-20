@@ -129,6 +129,8 @@ export interface Overlay {
   caption?: boolean
   /** Made by the show's auto edit (cleared together when it runs again). */
   auto?: boolean
+  /** Shown only in the cold open (its title), not when that part plays again. */
+  intro?: boolean
 }
 
 export interface Key {
@@ -370,9 +372,10 @@ const STILL = { alpha: 1, scale: 1, dx: 0, dy: 0, rot: 0, reveal: 1, hide: 0 }
 
 /** Draws every overlay on at `t`, in order (last on top), on a frame
  *  W × H. `still`: one shown as it is, without its animation (being placed
- *  in the editor). */
-export function drawOverlays(ctx: CanvasRenderingContext2D, list: Overlay[], t: number, W: number, H: number, still: number | null = null, faceAt?: FaceAt) {
+ *  in the editor). `inIntro`: the frame is in the cold open (its title shows). */
+export function drawOverlays(ctx: CanvasRenderingContext2D, list: Overlay[], t: number, W: number, H: number, still: number | null = null, faceAt?: FaceAt, inIntro = false) {
   for (const o of list) {
+    if (o.intro && !inIntro && o.id !== still) continue
     const p = o.id === still ? (t >= o.start && t < o.end ? STILL : null) : poseAt(o, t)
     if (!p || p.alpha <= 0.001 || p.reveal <= 0 || p.hide >= 1) continue
     const at = placeAt(o, t, faceAt)

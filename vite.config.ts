@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react'
 import { createReadStream, readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
 
-// The ONNX runtime for captions made on the device (transformers.js), served
+// The ONNX runtime for captions made on the device (speech + laughter models), served
 // from this site at /ort/ rather than from a CDN.
 const ORT_DIR = 'node_modules/onnxruntime-web/dist/'
 const ORT_FILES = ['ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm']

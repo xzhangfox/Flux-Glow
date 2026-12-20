@@ -27,38 +27,50 @@ export interface Emotion {
   sounds: { id: string; at: number; volume: number }[]
   /** a scene effect, how long and how strong */
   scene: { kind: SceneKind; len: number; strength: number }
+  /** more effects layered on it (camera moves, looks, particles), each at a delay (s) */
+  also?: { kind: SceneKind; at: number; len: number; strength: number }[]
   /** words that call for it (lower case; Chinese and English) */
   words: string[]
 }
 
 export const EMOTIONS: Emotion[] = [
-  { id: 'eyeroll', mood: 'disdain', label: 'Eye roll', icon: '🙄', say: '行吧', more: ['呵呵', '就这？', '得了吧'], sounds: [{ id: 'swish-hard', at: 0.1, volume: 0.8 }, { id: 'pfft', at: 0.7, volume: 0.9 }], scene: { kind: 'vignette', len: 1.4, strength: 0.6 },
+  { id: 'eyeroll', mood: 'disdain', label: 'Eye roll', icon: '🙄', say: '行吧', more: ['呵呵', '就这？', '得了吧'], sounds: [{ id: 'vinyl-scratch', at: 0, volume: 0.8 }, { id: 'swish-hard', at: 0.55, volume: 0.6 }], scene: { kind: 'vignette', len: 1.4, strength: 0.6 },
     words: ['切', '呵呵', '行吧', '随便', '得了吧', '拉倒', '就这', 'whatever', 'sure', 'ok then'] },
-  { id: 'speechless', mood: 'speechless', label: 'Speechless', icon: '😑', say: '……', more: ['无语了', '我真的会谢', '离谱'], sounds: [{ id: 'crickets', at: 0.1, volume: 0.9 }], scene: { kind: 'mono', len: 1.6, strength: 0.7 },
+  { id: 'speechless', mood: 'speechless', label: 'Speechless', icon: '😑', say: '……', more: ['无语了', '我真的会谢', '离谱'], sounds: [{ id: 'crickets-night', at: 0.1, volume: 0.9 }], scene: { kind: 'mono', len: 1.8, strength: 0.7 }, also: [{ kind: 'dolly', at: 0, len: 1.8, strength: 0.6 }],
     words: ['无语', '服了', '离谱', '醉了', '绝了', '无话可说', '我不知道说什么', 'speechless', 'unbelievable'] },
-  { id: 'shy', mood: 'shy', label: 'Shy', icon: '😳', say: '讨厌啦～', more: ['哎呀～', '别说了别说了', '脸红了'], sounds: [{ id: 'sting-playful-short', at: 0, volume: 0.7 }, { id: 'pop-small-bubble', at: 0.35, volume: 0.8 }], scene: { kind: 'pink', len: 2, strength: 0.7 },
+  { id: 'shy', mood: 'shy', label: 'Shy', icon: '😳', say: '讨厌啦～', more: ['哎呀～', '别说了别说了', '脸红了'], sounds: [{ id: 'wink-sparkle', at: 0, volume: 0.8 }, { id: 'pop-small-bubble', at: 0.4, volume: 0.6 }], scene: { kind: 'pink', len: 2, strength: 0.7 }, also: [{ kind: 'hearts', at: 0.1, len: 1.9, strength: 0.6 }],
     words: ['害羞', '不好意思', '讨厌', '脸红', '嘿嘿', '喜欢你', '夸我', 'blush', 'stop it', 'cute'] },
-  { id: 'shocked', mood: 'shock', label: 'Shocked', icon: '😱', say: '啊？！', more: ['不会吧？！', '我的天', '真的假的？！'], sounds: [{ id: 'dundun', at: 0, volume: 1 }, { id: 'gasp', at: 0.25, volume: 0.9 }], scene: { kind: 'punch', len: 0.8, strength: 0.9 },
+  { id: 'shocked', mood: 'shock', label: 'Shocked', icon: '😱', say: '啊？！', more: ['不会吧？！', '我的天', '真的假的？！'], sounds: [{ id: 'whoosh-fast-hard', at: 0, volume: 0.6 }, { id: 'boom-hit-strong', at: 0.05, volume: 0.9 }], scene: { kind: 'zoom3', len: 1.2, strength: 0.9 }, also: [{ kind: 'flash', at: 0, len: 0.4, strength: 0.6 }],
     words: ['什么？', '什么?', '啥？', '真的假的', '天哪', '我的天', '卧槽', '不会吧', '居然', '竟然', '震惊', 'what', 'omg', 'no way', 'seriously'] },
-  { id: 'scared', mood: 'horror', label: 'Scared', icon: '😨', say: '救命！', more: ['好可怕', '别吓我', '溜了溜了'], sounds: [{ id: 'stinger', at: 0, volume: 0.8 }, { id: 'heart', at: 0.4, volume: 0.9 }], scene: { kind: 'horror', len: 2, strength: 0.6 },
+  { id: 'scared', mood: 'horror', label: 'Scared', icon: '😨', say: '救命！', more: ['好可怕', '别吓我', '溜了溜了'], sounds: [{ id: 'cinematic-metal-massive', at: 0, volume: 0.7 }, { id: 'heartbeat-real', at: 0.5, volume: 0.9 }], scene: { kind: 'horror', len: 2, strength: 0.6 }, also: [{ kind: 'tremble', at: 0.2, len: 1.6, strength: 0.7 }],
     words: ['吓', '害怕', '可怕', '救命', '恐怖', '吓死', '好怕', 'scary', 'scared', 'help'] },
-  { id: 'shrink', mood: 'awkward', label: 'Shrink', icon: '🫣', say: '我错了…', more: ['我闭嘴', '对不起嘛', '算我输'], sounds: [{ id: 'transform-deflate', at: 0, volume: 0.9 }, { id: 'gulp', at: 0.6, volume: 1 }], scene: { kind: 'vignette', len: 1.6, strength: 0.8 },
+  { id: 'shrink', mood: 'awkward', label: 'Shrink', icon: '🫣', say: '我错了…', more: ['我闭嘴', '对不起嘛', '算我输'], sounds: [{ id: 'sad-trombone', at: 0, volume: 0.7 }], scene: { kind: 'vignette', len: 1.6, strength: 0.8 }, also: [{ kind: 'tremble', at: 0, len: 1.4, strength: 0.4 }],
     words: ['对不起', '我错了', '不敢', '怂', '算了算了', '饶了我', 'sorry', 'my bad'] },
-  { id: 'lol', mood: 'lol', label: 'LOL', icon: '😂', say: '笑死', more: ['哈哈哈哈', '绷不住了', '笑不活了', '救命好好笑', '笑到头掉'], sounds: [{ id: 'rimshot', at: 0, volume: 0.9 }], scene: { kind: 'laugh', len: 2.2, strength: 0.8 },
+  { id: 'lol', mood: 'lol', label: 'LOL', icon: '😂', say: '笑死', more: ['哈哈哈哈', '绷不住了', '笑不活了', '救命好好笑', '笑到头掉'], sounds: [{ id: 'badumtss', at: 0, volume: 0.8 }], scene: { kind: 'laugh', len: 2.2, strength: 0.8 },
     words: ['哈哈', '笑死', '好笑', '绷不住', '太逗', '乐死', 'lol', 'haha', 'funny', 'hilarious'] },
-  { id: 'extra', mood: 'smug', label: 'Extra', icon: '💅', say: '本宫知道了', more: ['不愧是我', '优雅永不过时', '高级'], sounds: [{ id: 'shimmer-medium-bright', at: 0, volume: 0.8 }, { id: 'magic', at: 0.3, volume: 0.6 }], scene: { kind: 'stars', len: 2, strength: 0.8 },
+  { id: 'extra', mood: 'smug', label: 'Extra', icon: '💅', say: '本宫知道了', more: ['不愧是我', '优雅永不过时', '高级'], sounds: [{ id: 'harp-run', at: 0, volume: 0.7 }, { id: 'shimmer-medium-bright', at: 0.4, volume: 0.5 }], scene: { kind: 'stars', len: 2, strength: 0.8 }, also: [{ kind: 'leak', at: 0, len: 2, strength: 0.6 }],
     words: ['本宫', '优雅', '高级', '精致', '美美', '不愧是我', 'fabulous', 'iconic', 'slay'] },
-  { id: 'sob', mood: 'sobbing', label: 'Sobbing', icon: '😭', say: '呜呜呜', more: ['破防了', '泪目', '心疼'], sounds: [{ id: 'sadpiano', at: 0, volume: 0.8 }], scene: { kind: 'rain', len: 2.6, strength: 0.7 },
+  { id: 'sob', mood: 'sobbing', label: 'Sobbing', icon: '😭', say: '呜呜呜', more: ['破防了', '泪目', '心疼'], sounds: [{ id: 'violin-sad', at: 0, volume: 0.8 }], scene: { kind: 'rain', len: 2.6, strength: 0.7 }, also: [{ kind: 'mono', at: 0, len: 2.6, strength: 0.5 }],
     words: ['哭', '呜', '难过', '伤心', '心疼', '太惨', '泪目', '破防', 'cry', 'sad', 'heartbroken'] },
 ]
 
 export const emotion = (id: EmotionId) => EMOTIONS.find((e) => e.id === id)!
+
+/** Words worth picking out in a caption: what the emotions listen for (not
+ *  the one-character ones, which turn up everywhere), and the usual
+ *  intensifiers. Lower case. */
+export const KEY_WORDS = [
+  ...EMOTIONS.flatMap((e) => e.words).filter((w) => (/[\u3000-\u9fff]/.test(w) ? w.length >= 2 : w.length >= 3)),
+  '真的', '绝对', '从来', '永远', '千万', '一定', '超级', '第一次', 'never', 'always', 'literally', 'insane',
+]
 
 /** A line said, in the clip's seconds. */
 export interface Said {
   text: string
   start: number
   end: number
+  /** the speaker's voice print (captionWorker), where taken */
+  voice?: number[]
 }
 
 /** One beat the auto edit adds. */
@@ -95,6 +107,76 @@ export function speakerOf(line: Said, face: FaceAt): Host | null {
   const f = talking(face, 'fox', line.start, line.end)
   if (Math.max(h, f) < 0.02) return null
   return h > f ? 'husky' : 'fox'
+}
+
+const cos = (a: number[], b: number[]) => {
+  let d = 0, x = 0, y = 0
+  for (let i = 0; i < a.length; i++) {
+    d += a[i] * b[i]
+    x += a[i] * a[i]
+    y += b[i] * b[i]
+  }
+  return d / Math.sqrt(x * y || 1)
+}
+
+/** The voices in the lines: each line's print joins the voice it's most
+ *  like (cosine over `same`), else starts one; then each line is placed
+ *  again with the voices' averages. Voice ids per line (-1: no print), and
+ *  how long each voice talks (s). */
+export function voicesOf(lines: Said[], same = 0.5): { of: number[]; talk: number[] } {
+  let cents: number[][] = []
+  const near = (v: number[]) => {
+    let best = -1, bc = -Infinity
+    cents.forEach((c, i) => {
+      const s = cos(v, c)
+      if (s > bc) [best, bc] = [i, s]
+    })
+    return { best, bc }
+  }
+  for (const l of lines) {
+    if (!l.voice) continue
+    const { best, bc } = near(l.voice)
+    if (best >= 0 && bc >= same) cents[best] = cents[best].map((x, i) => x + l.voice![i])
+    else cents.push([...l.voice])
+  }
+  let of: number[] = []
+  for (let pass = 0; pass < 3; pass++) {
+    of = lines.map((l) => (l.voice ? near(l.voice).best : -1))
+    const sum = cents.map(() => null as number[] | null)
+    lines.forEach((l, i) => {
+      if (!l.voice) return
+      const k = of[i]
+      sum[k] = sum[k] ? sum[k]!.map((x, j) => x + l.voice![j]) : [...l.voice]
+    })
+    cents = sum.map((c, i) => c ?? cents[i])
+  }
+  const talk = cents.map(() => 0)
+  lines.forEach((l, i) => of[i] >= 0 && (talk[of[i]] += l.end - l.start))
+  return { of, talk }
+}
+
+/** Who says each line by their voice: the two voices that talk most are
+ *  the hosts, matched up by whose mouth moves while each one talks. Lines
+ *  in neither (a guest, a print missing) are left out, for the mouths to
+ *  tell; nothing when the mouths can't match them. */
+export function voiceHosts(lines: Said[], face: FaceAt): Map<Said, Host> {
+  const out = new Map<Said, Host>()
+  const { of, talk } = voicesOf(lines)
+  const [a, b] = talk.map((t, i) => [t, i]).sort((x, y) => y[0] - x[0]).map(([, i]) => i)
+  if (a === undefined || b === undefined) return out
+  // votes[voice][host]: the lines whose mouths say that host
+  const votes = { [a]: { husky: 0, fox: 0 }, [b]: { husky: 0, fox: 0 } } as Record<number, Record<Host, number>>
+  lines.forEach((l, i) => {
+    if (of[i] !== a && of[i] !== b) return
+    const h = speakerOf(l, face)
+    if (h) votes[of[i]][h]++
+  })
+  const straight = votes[a].husky + votes[b].fox
+  const crossed = votes[a].fox + votes[b].husky
+  if (straight === crossed) return out
+  const host = straight > crossed ? { [a]: 'husky', [b]: 'fox' } : { [a]: 'fox', [b]: 'husky' }
+  lines.forEach((l, i) => host[of[i]] && out.set(l, host[of[i]] as Host))
+  return out
 }
 
 /** The emotion a line's words call for, and the bit that called it. */
@@ -205,8 +287,10 @@ export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o:
     const l = lines.filter((x) => x.start <= sp.start + 0.3 && x.end + 1.2 >= sp.start).pop()
     if (l && !laughAfter.has(l)) laughAfter.set(l, sp)
   }
+  // who's talking: by voice where it tells, else by mouth
+  const byVoice = voiceHosts(lines, face)
   const out: Moment[] = lines.map((line) => {
-    const who = speakerOf(line, face)
+    const who = byVoice.get(line) ?? speakerOf(line, face)
     const cues: string[] = []
     const after = laughAfter.get(line)
     if (after) used.add(after)
@@ -310,35 +394,93 @@ export function framed(moments: Moment[], n = 24): number[] {
     .sort((a, b) => a - b)
 }
 
+/** What Gemini planned after listening to the whole episode (times in the
+ *  clip, from the captions): stretches to cut, each beat's setup (kept with
+ *  it), where topics change, the cold open, and the shorts. */
+export interface Plan {
+  dull: [number, number][]
+  /** beat moment index → where its setup starts (s) */
+  setups: Map<number, number>
+  topics: { at: number; title: string }[]
+  hook: { span: [number, number]; title: string } | null
+  shorts: Short[]
+}
+
+type Answer = {
+  picks: ({ moment: number; setup?: number } & Pick)[]
+  plan?: { dull: Idx[]; topics: { from: number; title: string }[]; hook: (Idx & { title: string }) | null; shorts: (Idx & { title: string })[] }
+}
+type Idx = { from: number; to: number }
+
+const hex = async (b: BufferSource) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map((x) => x.toString(16).padStart(2, '0')).join('')
+
 /** Asks Gemini (api/beats.ts) which moments get a beat, with frames of
- *  some (index into `moments`, base64 JPEG). The same question twice (same
- *  clip, same captions) is answered from this browser's memory, unpaid.
- *  Throws with a message to show when it can't. */
-export async function askGemini(moments: Moment[], frames: { moment: number; jpeg: string }[]): Promise<Map<number, Pick>> {
-  const body = JSON.stringify({
+ *  some (index into `moments`, base64 JPEG); given the episode's sound
+ *  (`listen`: the file and its start in the clip, s), it listens to all of
+ *  it and plans the edit too. The same question twice (same clip, same
+ *  captions) is answered from this browser's memory, unpaid. Throws with a
+ *  message to show when it can't. */
+export async function askGemini(
+  moments: Moment[],
+  frames: { moment: number; jpeg: string }[],
+  listen?: { audio: Blob; t0: number },
+): Promise<{ picks: Map<number, Pick>; plan: Plan | null }> {
+  const meta = JSON.stringify({
     moments: moments.map((m) => ({ text: m.text, start: +m.start.toFixed(2), end: +m.end.toFixed(2), who: m.who, cues: m.cues })),
     frames,
+    ...(listen ? { t0: +listen.t0.toFixed(3) } : {}),
   })
-  const key = 'glow_beats:' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, '0')).join('')
-  let picks: ({ moment: number } & Pick)[] | null = null
+  const key = 'glow_beats:' + (await hex(new TextEncoder().encode(meta))) + (listen ? ':' + (await hex(await listen.audio.arrayBuffer())).slice(0, 16) : '')
+  let got: Answer | null = null
   try {
-    picks = JSON.parse(localStorage.getItem(key) ?? 'null')
+    const kept = JSON.parse(localStorage.getItem(key) ?? 'null')
+    // (remembered from before plans: just the picks)
+    got = Array.isArray(kept) ? { picks: kept } : kept
   } catch {
-    picks = null
+    got = null
   }
-  if (!picks) {
-    const res = await fetch('/api/beats', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
-    const data = (await res.json().catch(() => ({}))) as { picks?: ({ moment: number } & Pick)[]; tokens?: number; error?: string }
+  if (!got) {
+    let init: RequestInit
+    if (listen) {
+      const form = new FormData()
+      form.append('meta', meta)
+      form.append('audio', listen.audio)
+      init = { method: 'POST', body: form }
+    } else init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: meta }
+    const res = await fetch('/api/beats', init)
+    const data = (await res.json().catch(() => ({}))) as Partial<Answer> & { tokens?: number; error?: string }
     if (!res.ok || !data.picks) throw new Error(data.error ?? `Gemini couldn't be reached (${res.status})`)
-    picks = data.picks
+    got = { picks: data.picks, plan: data.plan }
     if (typeof data.tokens === 'number') setTokens(data.tokens)
     try {
-      localStorage.setItem(key, JSON.stringify(picks))
+      localStorage.setItem(key, JSON.stringify(got))
     } catch {
       /* (full: just not remembered) */
     }
   }
-  return new Map(picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment]).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
+  const picks = new Map(got.picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment]).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
+  return { picks, plan: got.plan ? planOf(moments, got.picks, got.plan) : null }
+}
+
+/** Gemini's plan (in moment numbers) as times in the clip. */
+export function planOf(moments: Moment[], picks: Answer['picks'], p: NonNullable<Answer['plan']>): Plan {
+  const at = (i: number) => moments[i]
+  const ok = (x: Idx) => at(x.from) && at(x.to) && x.from <= x.to
+  const setups = new Map(picks.filter((x) => x.setup !== undefined && at(x.setup) && at(x.moment)).map((x) => [x.moment, at(x.setup!).start]))
+  // (a cold open up to 6 s long, ending on the reaction)
+  let hook: Plan['hook'] = null
+  if (p.hook && ok(p.hook)) {
+    const b = at(p.hook.to).end + 0.4
+    hook = { span: [Math.max(at(p.hook.from).start - 0.2, b - 6), b], title: p.hook.title }
+  }
+  return {
+    // (whole stretches only: nothing under 2 s, as pauses are cut anyway)
+    dull: p.dull.filter(ok).map((x) => [at(x.from).start, at(x.to).end] as [number, number]).filter(([a, b]) => b - a >= 2),
+    setups,
+    topics: p.topics.filter((x) => at(x.from)).map((x) => ({ at: at(x.from).start, title: x.title })),
+    hook,
+    shorts: p.shorts.filter(ok).map((x, i) => ({ start: Math.max(0, at(x.from).start - 0.2), end: at(x.to).end + 0.5, title: x.title || null, score: p.shorts.length - i })),
+  }
 }
 
 /** The cold open: the strongest beat's moment, with the line and its
@@ -359,4 +501,94 @@ export function hookOf(moments: Moment[], beats: Beat[]): [number, number] | nul
   const b = Math.max(m.end, m.at + 2.2) + 0.3
   const a = Math.max(0, Math.min((m.line?.start ?? m.at - 1) - 0.3, b - 4), b - 5)
   return [a, b]
+}
+
+/** The cold open's title: the line in it that lands (one with a key word,
+ *  else the longest), quoted and cut to about 14 characters (6 words) so it
+ *  reads at a glance. null when nothing is said in it. */
+export function hookText(lines: Said[], hook: [number, number]): string | null {
+  const said = lines.filter((l) => l.start < hook[1] && l.end > hook[0] && l.text.trim())
+  if (!said.length) return null
+  const hot = said.filter((l) => KEY_WORDS.some((w) => l.text.toLowerCase().includes(w)))
+  const l = (hot.length ? hot : said).reduce((a, b) => (b.text.length > a.text.length ? b : a))
+  const t = l.text.trim().replace(/[，。！？,.!?\s]+$/, '')
+  const cjk = /[\u3000-\u9fff]/.test(t)
+  const words = t.split(/\s+/)
+  const cut = cjk ? (t.length > 14 ? t.slice(0, 13) + '…' : t) : words.length > 6 ? words.slice(0, 6).join(' ') + '…' : t
+  return cjk ? `「${cut}」` : `“${cut}”`
+}
+
+/** A few seconds of mood music, and what in the talk calls for it. */
+export const MOOD_MUSIC: { id: string; words: string[]; after?: EmotionId[] }[] = [
+  { id: 'bgm-romance', words: ['恋爱', '喜欢', '约会', '表白', '浪漫', '初恋', '心动', '暗恋', '男朋友', '女朋友', '对象', '结婚', '求婚', '在一起', 'crush', 'romantic', 'date', 'in love'] },
+  { id: 'bgm-suspense', after: ['scared'], words: ['突然', '没想到', '秘密', '真相', '那天晚上', '你猜', 'suddenly', 'turns out', 'secret', 'guess what'] },
+  { id: 'bgm-epic', words: ['冲', '赢了', '太强了', '燃', '牛逼', '第一名', '成功了', '做到了', '厉害', '逆袭', 'we won', "let's go", 'legend'] },
+  { id: 'bgm-comedy', words: ['偷偷', '假装', '翻车', '丢人', '社死', '尴尬死', 'awkward', 'sneak', 'pretend'] },
+]
+
+/** Where the auto edit lays mood music: after a beat that calls for it
+ *  (scared → suspense), or where the talk turns to it (love, a story's
+ *  twist, a win, a mishap). Romance only ever comes from the talk: the two
+ *  hosts are buddies, so a shy beat never gets love music. At most one every `gap` s and
+ *  not over a beat's own sounds. */
+export function moodMusic(lines: Said[], beats: { at: number; emotion: EmotionId }[], gap = 60): { id: string; at: number }[] {
+  const want: { id: string; at: number; rank: number }[] = []
+  for (const b of beats) {
+    const m = MOOD_MUSIC.find((x) => x.after?.includes(b.emotion))
+    if (m) want.push({ id: m.id, at: b.at + 0.3, rank: 0 })
+  }
+  for (const l of lines) {
+    const t = l.text.toLowerCase()
+    const m = MOOD_MUSIC.find((x) => x.words.some((w) => t.includes(w)))
+    if (m && !beats.some((b) => Math.abs(b.at - l.start) < 2)) want.push({ id: m.id, at: l.start, rank: 1 })
+  }
+  want.sort((a, b) => a.rank - b.rank || a.at - b.at)
+  const out: { id: string; at: number }[] = []
+  for (const w of want) if (out.every((o) => Math.abs(o.at - w.at) >= gap)) out.push({ id: w.id, at: w.at })
+  return out.sort((a, b) => a.at - b.at)
+}
+
+/** A short clip cut from the episode for 9:16: its span (s) and title. */
+export interface Short {
+  start: number
+  end: number
+  title: string | null
+  score: number
+}
+
+/** The episode's best stretches as shorts (`min`–`max` s, at most `count`,
+ *  not overlapping): each ends just after a reaction lands, and starts at a
+ *  line, after a pause where one comes in time, so it opens on a thought;
+ *  scored by how much lands in it (laughs count most). Best first. */
+export function shortsOf(moments: Moment[], beats: Beat[], lines: Said[], o: { count?: number; min?: number; max?: number } = {}): Short[] {
+  const { count = 5, min = 20, max = 55 } = o
+  const weighed = beats.flatMap((b) => {
+    const m = moments.find((x) => Math.abs(x.at - b.at) < 1e-6)
+    return m ? [{ m, w: m.score + m.cues.length * 0.3 + (m.cues.some((c) => c.startsWith('laugh')) ? 1 : 0) }] : []
+  })
+  const said = lines.filter((l) => l.text.trim())
+  const cands: Short[] = []
+  for (const { m } of weighed) {
+    const end = Math.max(m.end, m.at + 2.2) + 1
+    let best: Short | null = null
+    for (let i = 0; i < said.length; i++) {
+      const s = said[i].start
+      if (s > end - min) break
+      if (s < end - max) continue
+      // (a pause before it: a new thought)
+      const pause = i === 0 ? 2 : s - said[i - 1].end
+      const inside = weighed.filter((x) => x.m.at >= s && x.m.at <= end).reduce((a, x) => a + x.w, 0)
+      const score = inside + Math.min(1, pause) * 0.8
+      if (!best || score > best.score) best = { start: Math.max(0, s - 0.2), end, title: null, score }
+    }
+    if (best) cands.push(best)
+  }
+  cands.sort((a, b) => b.score - a.score)
+  const out: Short[] = []
+  for (const c of cands) {
+    if (out.length >= count) break
+    if (out.some((x) => c.start < x.end && c.end > x.start)) continue
+    out.push({ ...c, title: hookText(lines, [c.start, c.end]) })
+  }
+  return out
 }

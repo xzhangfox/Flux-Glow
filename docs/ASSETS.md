@@ -35,6 +35,25 @@ Words in stickers use the device's own system fonts.
 celebration, fail, everyday, glitch, plus cinematic hits, thunder, rumbles,
 sub drops and musical stings used by the moods.
 
+**Show template recordings** (`public/sfx/`, trimmed, peak-normalised, AAC),
+all **CC0 1.0**: from [soundkit](https://github.com/soundza/soundkit)
+(audio CC0, via [free-sfx-library](https://github.com/Robj1925/free-sfx-library)):
+ba-dum-tss, sad trombone, record scratch, wink, harp run, braam, crowd
+clapping; from [alvana-audio](https://github.com/seyedpouramir/alvana-audio)
+`sfx/` (CC0): crickets, heartbeat; sad violin played here from the solo
+violin and cello section samples of
+[VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) (CC0).
+
+**Mood music** (`bgm-romance`, `bgm-suspense`, `bgm-comedy`, `bgm-epic`,
+`public/sfx/`): 3–5 s original cues in a short-video style, on the beat
+from the first frame (sweet pop: piano chords 4-5-3-6, glockenspiel hook,
+kick/clap; suspense: snare roll and riser into a slam; bouncy comedy:
+xylophone and pizzicato; hype: four-on-the-floor build into a drop with a
+horn stab), arranged here and played from the
+[VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) instrument recordings
+plus the CC0 808, clap, riser and impact clips listed above
+(**CC0 1.0**). No existing song is quoted.
+
 **Drama / Feels / Meme / 8-bit** (horror stab, creepy drone, door creak,
 music boxes, tension strings, sneaky pizzicato, angel choir, harp, sad
 violin and piano, rain, fireplace, kiss, wolf whistle, gasp, snore…) —
@@ -102,3 +121,23 @@ the int8 ONNX export published by
 (Apache-2.0). Trained on AudioSet; the app reads only its laughter classes
 (`src/lib/show/cues.ts` `LAUGH_CLASSES`). Runs in the browser, in the captions
 worker.
+
+## Speech model (captions, fetched from Hugging Face, not bundled)
+
+SenseVoice Small by FunAudioLLM / Tongyi Lab
+([FunAudioLLM/SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall)),
+the int8 ONNX export by
+[sherpa-onnx](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17)
+(k2-fsa). Licence: **FunASR Model License 1.1** — commercial use allowed;
+the model's source and name must be credited (done in the Captions panel and
+here). `public/models/sensevoice-cmvn.json` is the model's own feature
+normalisation, copied from its metadata.
+
+## Speaker model (`public/models/campplus.onnx`)
+
+CAM++ speaker embedding, `iic/speech_campplus_sv_zh_en_16k-common_advanced`
+from [3D-Speaker](https://github.com/modelscope/3D-Speaker) (Alibaba Tongyi
+Lab, **Apache-2.0**), the ONNX export published by
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
+(Apache-2.0). Runs in the captions worker: a voice print per caption, to tell
+who's talking.

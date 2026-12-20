@@ -10,8 +10,17 @@ import { AuthError, requireBalance, requireUser, spendTokens } from '../server/f
 // Text is cheap; the frames are the cost, so only ~24 go, low resolution:
 // a 30-minute episode is a cent or two. The app remembers the answer.
 //
+// With the episode's sound as well (multipart: `meta` = the JSON above,
+// `audio` = the whole talk as small Opus/AAC), Gemini listens to all of it
+// first — tone, timing, who laughs at whose joke — and also plans the edit:
+// the dull stretches to cut, each joke's setup (kept with its punchline),
+// the cold open, the topics, and the best stretches for 9:16 shorts. All of
+// it in moment numbers, so times come from the captions, not its ears.
+// ~32 tokens a second of sound: a 30-minute episode is a few cents.
+//
 // Only for a signed-in Flux account with tokens left, within the per-account
-// limits of server/aiGuard.ts; each answer costs COST Flux Tokens.
+// limits of server/aiGuard.ts; each answer costs COST Flux Tokens
+// (LISTEN_COST when it listens).
 
 // (same ids as EMOTIONS in src/lib/show/emotions.ts)
 const EMOTIONS = {
@@ -30,6 +39,9 @@ const IDS = Object.keys(EMOTIONS) as EmotionId[]
 
 const MODEL = 'gemini-3-flash-preview'
 const COST = 1
+const LISTEN_COST = 2
+const MAX_AUDIO = 3_400_000 // bytes (the request itself must stay under Vercel's 4.5 MB)
+const AUDIO_TYPES = ['audio/ogg', 'audio/aac', 'audio/mpeg', 'audio/wav']
 const MAX_MOMENTS = 1500
 const MAX_CHARS = 60000
 const MAX_FRAMES = 24
@@ -47,6 +59,17 @@ ${IDS.map((id) => `  - ${id}: ${EMOTIONS[id]}`).join('\n')}
 - say: the bubble, at most 8 Chinese characters (or 3 short English words), in the show's playful roast tone. Reuse the line's own words when they are short and punchy.
 
 Pick at most one beat per 3 seconds, and only moments that land; leave flat lines out. A real laugh after a line is the strongest sign a line landed. Answer in the language of the captions.`
+
+const LISTEN = `
+
+You also get the episode's sound: listen to all of it before you answer. Hear how each line is said (deadpan, sarcastic, teasing, fake-serious), the timing of the comeback, and who laughs at whose joke. Trust what you hear over the measured cues. The two hosts are close friends who roast each other — never a couple.
+
+Then plan the edit, the way a professional short-video editor would after watching the whole thing. Refer to moments only by their numbers.
+- For each pick, setup: the number of the moment where that joke's setup begins (the line that makes the punchline land; the pick's own number when it needs none). The setup is kept, and the beat lands on the punchline.
+- dull: stretches to cut — rambling, repeating, off-topic asides, dead air, false starts, logistics ("let's move on", "where was I"). Only whole stretches the episode is better without; never a setup, punchline, or the reaction after it. [from, to] inclusive.
+- topics: where each new subject starts, with a 2–6 word title.
+- hook: the cold open, 3–6 s that make someone stop scrolling: the strongest joke or reveal, ending on the reaction. [from, to], and a title of at most 14 Chinese characters (or 6 words) that teases it without giving it away.
+- shorts: up to 5 stretches of 20–55 s that each stand alone (they start where the bit starts, not mid-thought, and end on a laugh or a sting), best first, each with a title of at most 14 Chinese characters (or 6 words).`
 
 const SCHEMA = {
   type: 'object',
@@ -69,6 +92,23 @@ const SCHEMA = {
   required: ['picks'],
   additionalProperties: false,
 }
+
+// (when it listens: the plan as well)
+const span = { type: 'object', properties: { from: { type: 'integer' }, to: { type: 'integer' } }, required: ['from', 'to'], additionalProperties: false }
+const titled = { ...span, properties: { ...span.properties, title: { type: 'string' } }, required: ['from', 'to', 'title'] }
+const LISTEN_SCHEMA = {
+  ...SCHEMA,
+  properties: {
+    picks: { ...SCHEMA.properties.picks, items: { ...SCHEMA.properties.picks.items, properties: { ...SCHEMA.properties.picks.items.properties, setup: { type: 'integer' } }, required: [...SCHEMA.properties.picks.items.required, 'setup'] } },
+    dull: { type: 'array', items: span },
+    topics: { type: 'array', items: { type: 'object', properties: { from: { type: 'integer' }, title: { type: 'string' } }, required: ['from', 'title'], additionalProperties: false } },
+    hook: titled,
+    shorts: { type: 'array', items: titled },
+  },
+  required: ['picks', 'dull', 'topics', 'hook', 'shorts'],
+}
+type Span = { from: number; to: number }
+type Titled = Span & { title: string }
 
 interface Moment {
   text: string
@@ -101,6 +141,22 @@ function read(body: unknown): { moments: Moment[]; frames: { moment: number; jpe
   return { moments, frames }
 }
 
+const isIdx = (x: unknown, n: number): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) < n
+
+/** The request: JSON, or multipart with the JSON in `meta` and the sound in `audio`. */
+async function body(req: Request): Promise<{ json: unknown; audio: { data: string; type: string } | null }> {
+  if (!(req.headers.get('content-type') ?? '').startsWith('multipart/form-data')) return { json: await req.json().catch(() => null), audio: null }
+  const form = await req.formData().catch(() => null)
+  const meta = form?.get('meta')
+  const file = form?.get('audio')
+  if (typeof meta !== 'string') throw new AuthError(400, 'Send the moments as meta.')
+  if (!(file instanceof Blob) || !file.size) return { json: JSON.parse(meta), audio: null }
+  const type = file.type.split(';')[0]
+  if (!AUDIO_TYPES.includes(type)) throw new AuthError(415, 'Send the sound as Ogg, AAC, MP3 or WAV.')
+  if (file.size > MAX_AUDIO) throw new AuthError(413, 'The sound is too big for one call.')
+  return { json: JSON.parse(meta), audio: { data: Buffer.from(await file.arrayBuffer()).toString('base64'), type } }
+}
+
 export async function POST(req: Request): Promise<Response> {
   try {
     // (only Glow's own pages: a browser elsewhere sends its own Origin)
@@ -108,28 +164,36 @@ export async function POST(req: Request): Promise<Response> {
     if (origin && new URL(origin).host !== new URL(req.url).host) throw new AuthError(403, 'Not allowed from this site.')
     const session = requireUser(req.headers.get('cookie'))
     await requireBalance(session.uid)
-    const { moments, frames } = read(await req.json().catch(() => null))
+    const got = await body(req).catch((e) => {
+      throw e instanceof AuthError ? e : new AuthError(400, 'The request couldn’t be read.')
+    })
+    const { moments, frames } = read(got.json)
+    const audio = got.audio
+    // (the sound's start on the captions' clock: times are given from it)
+    const t0 = audio ? Math.max(0, Number((got.json as { t0?: unknown })?.t0) || 0) : 0
     await guardAi(session.uid, 'auto-edit', session.admin)
     const apiKey = process.env.GEMINI_API_KEY
     if (!apiKey) throw new AuthError(503, 'Gemini isn’t set up on the server yet (GEMINI_API_KEY).')
 
     const transcript = moments
-      .map((m, i) => `${i} [${m.start.toFixed(1)}–${m.end.toFixed(1)}s] ${m.text ? `${m.who ?? '?'}: ${m.text}` : '(no words)'}${m.cues.length ? `  {${m.cues.join(', ')}}` : ''}`)
+      .map((m, i) => `${i} [${(m.start - t0).toFixed(1)}–${(m.end - t0).toFixed(1)}s] ${m.text ? `${m.who ?? '?'}: ${m.text}` : '(no words)'}${m.cues.length ? `  {${m.cues.join(', ')}}` : ''}`)
       .join('\n')
     const parts: Part[] = [{ text: transcript }]
+    if (audio) parts.push({ text: 'The episode’s sound (times above are from its start):' }, { inlineData: { mimeType: audio.type, data: audio.data } })
     for (const f of frames) parts.push({ text: `Frame of moment ${f.moment}:` }, { inlineData: { mimeType: 'image/jpeg', data: f.jpeg } })
     const res = await new GoogleGenAI({ apiKey }).models.generateContent({
       model: MODEL,
       contents: [{ role: 'user', parts }],
       config: {
-        systemInstruction: SYSTEM,
+        systemInstruction: audio ? SYSTEM + LISTEN : SYSTEM,
         responseMimeType: 'application/json',
-        responseJsonSchema: SCHEMA,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseJsonSchema: audio ? LISTEN_SCHEMA : SCHEMA,
+        // (planning a whole episode wants more thought than picking beats)
+        thinkingConfig: { thinkingLevel: audio ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW },
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
       },
     })
-    let parsed: { picks?: { moment: number; emotion: string; host: string; say: string }[] }
+    let parsed: { picks?: { moment: number; emotion: string; host: string; say: string; setup?: number }[]; dull?: Span[]; topics?: { from: number; title: string }[]; hook?: Titled; shorts?: Titled[] }
     try {
       parsed = JSON.parse(res.text ?? '')
     } catch {
@@ -138,9 +202,20 @@ export async function POST(req: Request): Promise<Response> {
     // (checked again: the app only trusts what it can place)
     const picks = (parsed.picks ?? [])
       .filter((p) => Number.isInteger(p.moment) && p.moment >= 0 && p.moment < moments.length && IDS.includes(p.emotion as EmotionId) && (p.host === 'husky' || p.host === 'fox'))
-      .map((p) => ({ moment: p.moment, emotion: p.emotion, host: p.host, say: String(p.say ?? '').trim().slice(0, 16) }))
-    const tokens = await spendTokens(session.uid, COST, 'auto-edit')
-    return Response.json({ picks, tokens })
+      .map((p) => ({ moment: p.moment, emotion: p.emotion, host: p.host, say: String(p.say ?? '').trim().slice(0, 16), ...(audio && isIdx(p.setup, moments.length) && p.setup! <= p.moment ? { setup: p.setup } : {}) }))
+    const n = moments.length
+    const ok = (x: Span | undefined): x is Span => !!x && isIdx(x.from, n) && isIdx(x.to, n) && x.from <= x.to
+    const title = (t: unknown) => String(t ?? '').trim().slice(0, 30)
+    const plan = audio
+      ? {
+          dull: (parsed.dull ?? []).filter(ok).map(({ from, to }) => ({ from, to })),
+          topics: (parsed.topics ?? []).filter((x) => isIdx(x?.from, n)).map((x) => ({ from: x.from, title: title(x.title) })),
+          hook: ok(parsed.hook) ? { from: parsed.hook.from, to: parsed.hook.to, title: title(parsed.hook.title) } : null,
+          shorts: (parsed.shorts ?? []).filter(ok).slice(0, 5).map((x) => ({ from: x.from, to: x.to, title: title(x.title) })),
+        }
+      : undefined
+    const tokens = await spendTokens(session.uid, audio ? LISTEN_COST : COST, 'auto-edit')
+    return Response.json({ picks, plan, tokens })
   } catch (err) {
     const status = err instanceof AuthError ? err.status : 502
     if (status >= 500) console.error('[glow] beats', err)

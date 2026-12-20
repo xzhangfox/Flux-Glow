@@ -6,7 +6,10 @@ import { REVERSE_MAX } from '../../lib/video/timemap'
 // still. Added at the playhead, then dragged on the timeline.
 
 const RATES = [0.25, 0.5, 0.75, 1.5, 2, 3, 4]
+/** The whole video's pace: podcast clips usually go out a touch faster. */
+const PACES = [1, 1.1, 1.2, 1.25, 1.3, 1.5]
 const rateLabel = (r: number) => `${r}×`
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 
 function Chips<T extends string | number>({ items, value, onPick, label }: { items: { v: T; l: string }[]; value: T | null; onPick: (v: T) => void; label: (v: T) => string }) {
   return (
@@ -31,6 +34,9 @@ export default function SpeedPanel({
   onFreeze,
   onDelete,
   onDone,
+  pace,
+  length,
+  onPace,
 }: {
   speed: Speed | null
   freeze: Freeze | null
@@ -42,6 +48,10 @@ export default function SpeedPanel({
   onFreeze: (patch: Partial<Freeze>) => void
   onDelete: () => void
   onDone: () => void
+  /** the whole video's pace, and its length (s) at 1× */
+  pace: number
+  length: number
+  onPace: (p: number) => void
 }) {
   const head = (title: string) => (
     <div className="flex items-center justify-between h-7 mb-2">
@@ -82,8 +92,14 @@ export default function SpeedPanel({
   return (
     <div>
       {head('Speed')}
+      <div className="flex items-baseline justify-between mb-1.5">
+        <span className="text-[11.5px] text-white/70">Whole video</span>
+        <span className="text-[10.5px] text-white/45 tabular-nums">{clock(length / pace)}{pace !== 1 ? ` (was ${clock(length)})` : ''}</span>
+      </div>
+      <Chips items={PACES.map((r) => ({ v: r, l: rateLabel(r) }))} value={pace} onPick={onPace} label={(r) => `Whole video at ${r} times`} />
+      <p className="text-[10.5px] text-white/45 mt-1.5 mb-3">Everything together: picture, captions, effects, sounds and music. Voices keep their pitch.</p>
+      <div className="text-[11.5px] text-white/70 mb-1.5">A part: slow motion / fast</div>
       <p className="text-[10.5px] text-white/45 mb-2">Added at the playhead; drag it on the timeline after.</p>
-      <div className="text-[11.5px] text-white/70 mb-1.5">Slow motion / fast</div>
       <Chips items={RATES.map((r) => ({ v: r, l: rateLabel(r) }))} value={null} onPick={onAddSpeed} label={(r) => `Add ${r} times speed`} />
       <div className="flex gap-1.5 mt-2.5">
         <button onClick={onAddFreeze} className="h-8 px-3 rounded-full text-[12px] font-semibold bg-white/[0.07] text-white/85">

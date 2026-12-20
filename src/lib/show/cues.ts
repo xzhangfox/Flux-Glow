@@ -8,7 +8,7 @@
 // public/models/, run in the captions worker: laughFeatures + laughsFrom);
 // the loudness rule in `laughs` is the fallback where it can't run.
 
-import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny'
+import { AdtsOutputFormat, ALL_FORMATS, AudioSample, AudioSampleSource, BlobSource, BufferTarget, CanvasSink, canEncodeAudio, Input, OggOutputFormat, Output, Quality } from 'mediabunny'
 
 /** The sound's step (s). */
 export const HOP = 0.05
@@ -225,4 +225,35 @@ export async function grabFrames(file: Blob, times: number[], w = 320): Promise<
   } finally {
     input.dispose()
   }
+}
+
+/** The whole talk (16 kHz mono, as the captions decoded it) packed small
+ *  enough to send in one request, for Gemini to listen to: Opus in Ogg
+ *  (speech stays clear down to ~8 kb/s), else AAC. null where neither can be
+ *  made small enough here. */
+export async function speechFile(audio: Float32Array, sr = 16000, maxBytes = 3_300_000): Promise<{ blob: Blob; type: string } | null> {
+  const dur = audio.length / sr
+  if (!dur) return null
+  const fit = Math.floor(((maxBytes * 8) / dur) * 0.9)
+  const kinds = [
+    { codec: 'opus' as const, rate: Math.min(24000, fit), min: 6000, sampleRate: sr, type: 'audio/ogg', format: () => new OggOutputFormat() },
+    { codec: 'aac' as const, rate: Math.min(32000, fit), min: 16000, sampleRate: 48000, type: 'audio/aac', format: () => new AdtsOutputFormat() },
+  ]
+  for (const k of kinds) {
+    if (k.rate < k.min || !(await canEncodeAudio(k.codec, { numberOfChannels: 1, sampleRate: k.sampleRate, bitrate: k.rate }))) continue
+    const target = new BufferTarget()
+    const out = new Output({ format: k.format(), target })
+    const src = new AudioSampleSource({ codec: k.codec, quality: new Quality({ bitrate: k.rate }), transform: { sampleRate: k.sampleRate, numberOfChannels: 1 } })
+    out.addAudioTrack(src)
+    await out.start()
+    const step = sr * 10
+    for (let i = 0; i < audio.length; i += step) {
+      const sample = new AudioSample({ data: audio.slice(i, i + step), format: 'f32-planar', numberOfChannels: 1, sampleRate: sr, timestamp: i / sr })
+      await src.add(sample)
+      sample.close()
+    }
+    await out.finalize()
+    if (target.buffer && target.buffer.byteLength <= maxBytes) return { blob: new Blob([target.buffer], { type: k.type }), type: k.type }
+  }
+  return null
 }

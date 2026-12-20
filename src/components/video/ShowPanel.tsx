@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ART, artThumb } from '../../lib/stickers'
 import { cardImage, type Badge, type CardSpec } from '../../lib/show/card'
-import { EMOTIONS, type EmotionId } from '../../lib/show/emotions'
+import { EMOTIONS, type EmotionId, type Short } from '../../lib/show/emotions'
 import { IconImage, IconPlus } from '../icons'
 
 // The show kit (California Disco): the hosts' heads and reactions, talk
@@ -17,7 +17,7 @@ const head = 'text-[10.5px] font-semibold uppercase tracking-wide text-white/45 
 /** m:ss.s */
 const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 
-export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPauses, onHook, onClearIntro, onClearAuto, onBubble, onCard, editing, onDoneEditing }: {
+export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPauses, onHook, onClearIntro, onClearAuto, shorts = [], onShort, onSeekShort, onBubble, onCard, editing, onDoneEditing }: {
   onHost: (artId: string) => void
   /** a whole emotion beat (sticker, bubble, sounds, effect) for a host at the playhead */
   onEmotion: (id: EmotionId, host: 'husky' | 'fox') => void
@@ -29,6 +29,10 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPause
   onHook: (on: boolean) => void
   onClearIntro: () => void
   onClearAuto: () => void
+  /** the best stretches the auto edit found, to export as 9:16 shorts */
+  shorts?: Short[]
+  onShort?: (i: number) => void
+  onSeekShort?: (i: number) => void
   onBubble: (text: string, who: BubbleWho, tail: 'l' | 'r') => void
   onCard: (card: CardSpec, editId?: number) => void
   editing?: { id: number; card: CardSpec } | null
@@ -93,12 +97,33 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPause
             )}
             <p className="text-[11px] text-white/60 mt-1.5 leading-snug">
               {auto.busy ?? auto.blocked ?? (auto.brain === 'gemini' && !auto.signedIn
-                ? 'Gemini needs your Flux account (1 Flux Token a clip): Auto edit asks you to sign in. On device is free.'
+                ? 'Gemini needs your Flux account (2 Flux Tokens a clip): Auto edit asks you to sign in. On device is free.'
                 : auto.brain === 'gemini'
-                ? 'Captions, laughs and faces found here; Gemini then reads the talk, looks at the key moments and picks where the hosts react and what the bubbles say. All on the tracks to change.'
+                ? 'Captions, laughs and faces found here; Gemini then listens to the whole episode and edits it like an editor would: the jokes that land (setup kept with the punchline), dull stretches cut, transitions where the topic changes, the cold open and the shorts. All on the tracks to change.'
                 : 'Captions, then a reaction, bubble, sound and effect wherever the hosts laugh, gasp, say something that calls for one… All on the tracks to change.')}
             </p>
           </div>
+
+          {shorts.length > 0 && (
+            <div className="mb-3">
+              <p className={head}>Shorts · 9:16, both hosts stacked, captions on the seam</p>
+              <div className="flex flex-col gap-1.5">
+                {shorts.map((sh, i) => (
+                  <div key={i} className="flex items-center gap-2 p-2 rounded-xl bg-white/[0.06] border border-white/10">
+                    <button onClick={() => onSeekShort?.(i)} className="flex-1 min-w-0 text-left" aria-label={`Watch short ${i + 1}`}>
+                      <span className="block text-[12px] text-white/90 truncate">{sh.title ?? `Short ${i + 1}`}</span>
+                      <span className="block text-[10.5px] text-white/50">
+                        {clock(sh.start)}–{clock(sh.end)} · {Math.round(sh.end - sh.start)} s
+                      </span>
+                    </button>
+                    <button onClick={() => onShort?.(i)} disabled={!!auto.busy} className="h-8 px-3 rounded-full bg-primary text-black text-[12px] font-semibold flex-shrink-0 active:scale-95 transition disabled:opacity-50">
+                      Export 9:16
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <p className={head}>Emotions · sticker, bubble, sound and effect in one</p>
           <div className="flex gap-1.5 mb-1.5">

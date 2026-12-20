@@ -1,5 +1,5 @@
 import { ALL_FORMATS, AudioBufferSink, BlobSource, Input } from 'mediabunny'
-import type { CaptionOut } from './captionWorker'
+import type { CaptionOut, Chunk } from './captionWorker'
 
 // Captions made from what's said in the clip (on a computer: the model is
 // big, and slow on a phone). The clip's sound at 16 kHz goes to a worker
@@ -41,6 +41,8 @@ export interface CaptionLine {
   text: string
   start: number
   end: number
+  /** the speaker's voice print, where it was taken (captionWorker) */
+  voice?: number[]
 }
 
 const wide = (s: string) => /[　-鿿가-힯＀-￯]/.test(s)
@@ -48,7 +50,7 @@ const wide = (s: string) => /[　-鿿가-힯＀-￯]/.test(s)
 /** What was said, as lines short enough to read (up to ~16 characters of
  *  Chinese / Japanese / Korean, ~40 otherwise), each with its share of the
  *  time; `offset`: where the audio started in the clip. */
-export function captionLines(chunks: { text: string; timestamp: [number, number | null] }[], offset: number, total: number): CaptionLine[] {
+export function captionLines(chunks: Chunk[], offset: number, total: number): CaptionLine[] {
   const out: CaptionLine[] = []
   chunks.forEach((c, i) => {
     const text = c.text.trim()
@@ -88,16 +90,51 @@ export function captionLines(chunks: { text: string; timestamp: [number, number 
     let t = s
     for (const p of parts) {
       const d = ((e - s) * p.length) / len
-      out.push({ text: p.replace(/[，。、,.]$/, ''), start: offset + t, end: offset + Math.max(t + 0.3, t + d) })
+      out.push({ text: p.replace(/[，。、,.]$/, ''), start: offset + t, end: offset + Math.max(t + 0.3, t + d), ...(c.voice ? { voice: c.voice } : {}) })
       t += d
     }
   })
   return out
 }
 
-/** Whisper in its worker (made once, kept: the model stays loaded). */
+/** A caption line as the short bursts short-video captions pop up in: up
+ *  to 7 characters of Chinese / Japanese / Korean (else 3 words) at a
+ *  time, broken at punctuation where it can be, each with its share of the
+ *  line's time. */
+export function popPhrases(l: CaptionLine): CaptionLine[] {
+  const text = l.text.trim()
+  const parts: string[] = []
+  if (wide(text)) {
+    for (const bit of text.split(/[，。！？、,.!?\s]+/).filter(Boolean)) {
+      // (evenly, so no burst is a lone character)
+      const n = Math.ceil(bit.length / 7)
+      const each = Math.ceil(bit.length / n)
+      for (let i = 0; i < bit.length; i += each) parts.push(bit.slice(i, i + each))
+    }
+  } else {
+    const words = text.split(/\s+/).filter(Boolean)
+    for (let i = 0; i < words.length; i += 3) parts.push(words.slice(i, i + 3).join(' ').replace(/[,.]$/, ''))
+  }
+  if (parts.length < 2) return [{ ...l, text: parts[0] ?? text }]
+  const len = parts.reduce((a, p) => a + p.length, 0)
+  let t = l.start
+  return parts.map((p) => {
+    const d = ((l.end - l.start) * p.length) / len
+    const out = { text: p, start: t, end: t + d }
+    t += d
+    return out
+  })
+}
+
+/** A line that's nothing but um, uh, er (嗯、呃、啊…): cut, not captioned. */
+export const isFiller = (text: string) => {
+  const t = text.toLowerCase().replace(/[\s，。！？、,.!?…~～-]/g, '')
+  return !!t && /^(嗯|呃|额|啊|哦|唔|噢|诶|欸|那个|就是|um+|uh+|er+|ah+|hmm+|mm+)+$/.test(t)
+}
+
+/** The speech model in its worker (made once, kept: the model stays loaded). */
 let worker: Worker | null = null
-export function transcribe(audio: Float32Array, language: string | null, onStatus: (m: CaptionOut) => void, onLaugh?: (score: Float32Array) => void): Promise<{ text: string; timestamp: [number, number | null] }[]> {
+export function transcribe(audio: Float32Array, language: string | null, onStatus: (m: CaptionOut) => void, onLaugh?: (score: Float32Array) => void): Promise<Chunk[]> {
   worker ??= new Worker(new URL('./captionWorker.ts', import.meta.url), { type: 'module' })
   const w = worker
   return new Promise((resolve, reject) => {
@@ -111,6 +148,7 @@ export function transcribe(audio: Float32Array, language: string | null, onStatu
       else onStatus(m)
     }
     w.onerror = (e) => reject(new Error(e.message || 'Captions failed'))
-    w.postMessage({ type: 'run', audio, language, laughs: !!onLaugh }, [audio.buffer])
+    // (the show's auto edit also wants laughs and who's talking)
+    w.postMessage({ type: 'run', audio, language, laughs: !!onLaugh, voices: !!onLaugh }, [audio.buffer])
   })
 }

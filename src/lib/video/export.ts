@@ -12,7 +12,8 @@ import { drawScenes, sceneAt, type SceneClip } from './scene'
 import { tidy, type Range } from './cuts'
 import { TimeMap, type Freeze, type Seg, type Speed } from './timemap'
 import { drawDanmaku, type Placed } from './danmaku'
-import { audioProcessor, introAudio, plainAudio, type AudioEdit } from './mix'
+import { audioProcessor, introAudio, loudnessGain, plainAudio, type AudioEdit } from './mix'
+import { drawVertical, type Vertical } from './vertical'
 
 // Renders the edited video: every frame decoded, the people in it found
 // again (FaceScout: exact for that frame, steadied with the frames either
@@ -59,6 +60,16 @@ export interface ExportEdit {
   freezes?: Freeze[]
   /** The cold open: this part (source seconds) played first. */
   intro?: Range | null
+  /** Bring the sound to the loudness short-video apps play at (-14 LUFS). */
+  loudness?: boolean
+  /** The whole finished edit played this much faster (1.2: 20% faster) —
+   *  picture, text, effects, sounds and music alike, voices at their own
+   *  pitch; 1 if unset. */
+  pace?: number
+  /** Out as a 9:16 short, laid out so (the captions and the cold open's
+   *  title drawn on the short itself, everything else on the landscape
+   *  frame before it's cropped). */
+  vertical?: Vertical
 }
 
 export interface ExportResult {
@@ -191,15 +202,20 @@ export async function exportVideo(
   const span = cut ?? { start: 0, end: full.duration }
   // (only what's inside the trim counts)
   const cuts = tidy(edit.cuts ?? [], span.start, span.end)
-  const info = { ...full, duration: new TimeMap(span, cuts, edit.speeds, edit.freezes, edit.intro).duration }
+  const pace = edit.pace ?? 1
+  const info = { ...full, duration: new TimeMap(span, cuts, edit.speeds, edit.freezes, edit.intro).duration / pace }
   const plan = planExport(info, opts)
   const overlays = edit.overlays ?? []
   const danmaku = edit.danmaku ?? []
   const scenes = edit.scenes ?? []
   const { width: W, height: H } = plan
+  // (what goes out: the frame, or a 9:16 short as tall as the frame is wide's short side allows)
+  const vert = edit.vertical
+  const OW = vert ? Math.min(W, H) & ~1 : W
+  const OH = vert ? Math.round((OW * 16) / 9) & ~1 : H
   const F = opts.fps && opts.fps < info.fps - 0.01 ? opts.fps : null
-  const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: W, height: H, bitrate: plan.bitrate })
-  if (!codec) throw new Error(`This browser can't encode video at ${W}×${H}. Try a smaller size.`)
+  const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: OW, height: OH, bitrate: plan.bitrate })
+  if (!codec) throw new Error(`This browser can't encode video at ${OW}×${OH}. Try a smaller size.`)
 
   const input = new Input({ source: new BlobSource(src), formats: ALL_FORMATS })
   const sink = await outputSink(plan.bytes)
@@ -230,21 +246,22 @@ export async function exportVideo(
     let expected = 0
     // Output time of each moment (from the first frame out).
     const map = new TimeMap({ start: startTs, end: span.end }, cuts, edit.speeds, edit.freezes, edit.intro)
-    // Frames ticking at a steady rate out (a lower rate chosen, or parts
-    // faster or slower): each output frame shows the source frame on
-    // screen then.
-    const G = F ?? (map.simple ? null : info.fps)
+    // Frames ticking at a steady rate out (a lower rate chosen, parts
+    // faster or slower, or the whole of it): each output frame shows the
+    // source frame on screen then. (`a`, `b`: times in the edit, before
+    // the whole is sped up.)
+    const G = F ?? (map.simple && pace === 1 ? null : info.fps)
     const ticksIn = (a: number, b: number) => {
       const ks: number[] = []
-      for (let k = Math.ceil(a * G! - 1e-6); k / G! < b - 1e-6; k++) ks.push(k)
+      for (let k = Math.ceil((a / pace) * G! - 1e-6); k / G! < b / pace - 1e-6; k++) ks.push(k)
       return ks
     }
     // A part played backwards: its frames (kept small, as JPEGs) wait for
     // its end, then go out last first.
     let back: { seg: Seg; frames: { img: Blob; ticks: number[] }[] } | null = null
     const keep = document.createElement('canvas')
-    keep.width = W
-    keep.height = H
+    keep.width = OW
+    keep.height = OH
     const flushBack = async () => {
       const list = back?.frames ?? []
       back = null
@@ -252,16 +269,23 @@ export async function exportVideo(
       const kc = keep.getContext('2d')!
       for (const f of list) {
         const bmp = await createImageBitmap(f.img)
-        kc.drawImage(bmp, 0, 0, W, H)
+        kc.drawImage(bmp, 0, 0, OW, OH)
         bmp.close()
         for (const k of f.ticks) outs.push(new VideoSample(keep, { timestamp: k / G!, duration: 1 / G! }))
       }
       expected += outs.length
       return outs
     }
+    // A short's own frame, and what's drawn on it rather than on the landscape frame.
+    let short: HTMLCanvasElement | null = null
+    const onShort = (o: Overlay) => !!o.caption || !!o.intro
+    const shortOverlays = vert
+      ? overlays.filter(onShort).map((o) => ({ ...o, intro: false, w: Math.min(0.92, (o.w * W) / OW), ...(o.caption ? { y: 0.5 } : {}) }))
+      : []
+    const landOverlays = vert ? overlays.filter((o) => !onShort(o)) : overlays
     // One frame, finished: faces, scene effects, comments, text and stickers
     // at its time in the clip, `st` (faces found by `finder`).
-    const render = async (draw: (c: CanvasRenderingContext2D) => void, st: number, finder: FaceScout | RemoteScout | null) => {
+    const render = async (draw: (c: CanvasRenderingContext2D) => void, st: number, finder: FaceScout | RemoteScout | null, inIntro = false) => {
       draw(ctx)
       const faces: FaceEdit[] = []
       for (const f of finder ? await finder.at(st) : []) {
@@ -272,7 +296,7 @@ export async function exportVideo(
       let out = processFaces(canvas, faces, frame, hq, st)
       // Text, stickers and comments on top, at this frame's time in the
       // clip (comments kept off the faces there).
-      const ov = overlays.some((o) => poseAt(o, st))
+      const ov = landOverlays.some((o) => (inIntro || !o.intro) && poseAt(o, st))
       const dm = danmaku.some((p) => st >= p.d.start && st < p.d.start + p.life)
       const sc = sceneAt(scenes, st)
       if (ov || dm || sc) {
@@ -282,8 +306,16 @@ export async function exportVideo(
         cc.drawImage(out, 0, 0, W, H)
         if (sc) drawScenes(cc, scenes, st, W, H)
         if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
-        if (ov) drawOverlays(cc, overlays, st, W, H, null, edit.faceAt)
+        if (ov) drawOverlays(cc, landOverlays, st, W, H, null, edit.faceAt, inIntro)
         out = compose
+      }
+      if (vert) {
+        short ??= Object.assign(document.createElement('canvas'), { width: OW, height: OH })
+        const sc2 = short.getContext('2d')!
+        sc2.imageSmoothingQuality = 'high'
+        drawVertical(sc2, out, vert, OW, OH)
+        drawOverlays(sc2, shortOverlays, st, OW, OH, null, undefined, inIntro)
+        out = short
       }
       return out
     }
@@ -305,7 +337,7 @@ export async function exportVideo(
             const d = sample.duration > 0 ? sample.duration : 1 / info.fps
             const ks = ticksIn(Math.max(0, st - s0), Math.min(s1, st + d) - s0)
             if (!ks.length) continue
-            kc.drawImage(await render((c) => sample.draw(c, 0, 0, W, H), st, iscout), 0, 0, W, H)
+            kc.drawImage(await render((c) => sample.draw(c, 0, 0, W, H), st, iscout, true), 0, 0, OW, OH)
             intro.push({ img: await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92)), ticks: ks })
           } finally {
             sample.close()
@@ -322,14 +354,18 @@ export async function exportVideo(
     const at = await input.getPrimaryAudioTrack()
     // (and its sound, decoded ahead the same way)
     const introSound = map.intro && at ? await introAudio(at, map.intro.s0, map.intro.s1) : null
-    const mixing = !!at && (!!edit.audio || !!map.intro) && !plainAudio({ volume: 1, sounds: [], ...edit.audio, cuts }, map)
+    // (turned to the loudness short-video apps play at)
+    // ponytail: measured over the whole trim, cuts included (upgrade: measure the kept parts only)
+    const gain = at && edit.loudness ? await loudnessGain(at, startTs, span.end, edit.audio?.volume ?? 1) : 1
+    const mixEdit: AudioEdit = { volume: 1, sounds: [], ...edit.audio, cuts, gain, pace }
+    const mixing = !!at && (!!edit.audio || !!map.intro || gain !== 1 || pace !== 1) && !plainAudio(mixEdit, map)
     const aac = !!at && (at.codec !== 'aac' || mixing) && (await canEncodeAudio('aac'))
     // (sound mixed here has to be encoded here: AAC, or Opus where only
     // that can be)
     const mixCodec = mixing ? (aac ? 'aac' : await getFirstEncodableAudioCodec(['opus'])) : null
     const audio = mixing
       ? mixCodec
-        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor({ volume: 1, sounds: [], ...edit.audio, cuts }, startTs, map, introSound) }
+        ? { codec: mixCodec, forceTranscode: true, process: audioProcessor(mixEdit, startTs, map, introSound) }
         : { discard: true as const }
       : aac
         ? { codec: 'aac' as const }
@@ -367,7 +403,7 @@ export async function exportVideo(
       const outs = [...before, ...ticks.map((k) => new VideoSample(out, { timestamp: k / G!, duration: 1 / G! }))]
       if (rev) {
         const kc = keep.getContext('2d')!
-        kc.drawImage(out, 0, 0, W, H)
+        kc.drawImage(out, 0, 0, OW, OH)
         const img = await new Promise<Blob>((ok, no) => keep.toBlob((b) => (b ? ok(b) : no(new Error('JPEG'))), 'image/jpeg', 0.92))
         back ??= { seg: rev.seg, frames: [] }
         back.frames.push({ img, ticks: rev.ticks })
@@ -384,7 +420,7 @@ export async function exportVideo(
       const kc = keep.getContext('2d')!
       for (const f of list) {
         const bmp = await createImageBitmap(f.img)
-        kc.drawImage(bmp, 0, 0, W, H)
+        kc.drawImage(bmp, 0, 0, OW, OH)
         bmp.close()
         for (const k of f.ticks) outs.push(new VideoSample(keep, { timestamp: k / G!, duration: 1 / G! }))
       }
@@ -404,8 +440,8 @@ export async function exportVideo(
         codec,
         quality: new Quality({ bitrate: plan.bitrate }),
         forceTranscode: true,
-        processedWidth: W,
-        processedHeight: H,
+        processedWidth: OW,
+        processedHeight: OH,
         process: async (sample) => {
           // (the cold open goes out before the first frame)
           const pre = intro ? await flushIntro() : []
@@ -429,7 +465,7 @@ export async function exportVideo(
     const blob = await sink.finish('video/mp4')
     // H.264 + AAC already: no need to rewrite it before it's shared.
     if (codec === 'avc' && (!at || (at.codec === 'aac' && !mixing) || aac)) markShareable(blob)
-    return { blob, droppedAudio, frames: { expected, written: await countFrames(blob) }, width: W, height: H }
+    return { blob, droppedAudio, frames: { expected, written: await countFrames(blob) }, width: OW, height: OH }
   } catch (e) {
     await sink.discard()
     if (signal?.aborted) throw new DOMException('Canceled', 'AbortError')

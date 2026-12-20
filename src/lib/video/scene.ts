@@ -1,3 +1,5 @@
+import { REACTIONS, hostCanvas } from '../show/avatars'
+
 // Scene effects: whole-frame effects for a stretch of the video — a flash,
 // a shake, a zoom punch, blur, glitch, colour looks, light leaks — and
 // particles drifting over it (snow, hearts, stars, confetti). Each is a
@@ -25,6 +27,9 @@ export type SceneKind =
   | 'speedlines'
   | 'heartbeat'
   | 'dolly'
+  | 'closeup'
+  | 'zoom3'
+  | 'tremble'
   | 'spin'
   | 'thunder'
   | 'horror'
@@ -34,8 +39,16 @@ export type SceneKind =
   | 'rain'
   | 'bokeh'
   | 'laugh'
+  | 'tr-stripes'
+  | 'tr-pixel'
+  | 'tr-heart'
+  | 'tr-disco'
+  | 'tr-glitch'
+  | 'tr-whip'
+  | 'tr-crash'
+  | 'tr-burst'
 
-export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camera' | 'Look' | 'Particles'; len: number }[] = [
+export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camera' | 'Look' | 'Particles' | 'Transition'; len: number }[] = [
   { id: 'flash', label: 'Flash', icon: '⚡', group: 'Camera', len: 0.6 },
   { id: 'shake', label: 'Shake', icon: '〰️', group: 'Camera', len: 1 },
   { id: 'punch', label: 'Zoom punch', icon: '🔍', group: 'Camera', len: 0.8 },
@@ -44,6 +57,9 @@ export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camer
   { id: 'rgb', label: 'RGB split', icon: '🌈', group: 'Camera', len: 1.5 },
   { id: 'heartbeat', label: 'Heartbeat', icon: '💓', group: 'Camera', len: 2.2 },
   { id: 'dolly', label: 'Slow push', icon: '🎬', group: 'Camera', len: 3 },
+  { id: 'closeup', label: 'Close-up', icon: '🎯', group: 'Camera', len: 1.6 },
+  { id: 'zoom3', label: 'Triple zoom', icon: '🔎', group: 'Camera', len: 1.2 },
+  { id: 'tremble', label: 'Tremble', icon: '🫨', group: 'Camera', len: 1.6 },
   { id: 'spin', label: 'Spin', icon: '🌀', group: 'Camera', len: 0.8 },
   { id: 'thunder', label: 'Lightning', icon: '🌩️', group: 'Camera', len: 1.6 },
   { id: 'vignette', label: 'Vignette', icon: '⚫', group: 'Look', len: 3 },
@@ -64,6 +80,16 @@ export const SCENES: { id: SceneKind; label: string; icon: string; group: 'Camer
   { id: 'rain', label: 'Rain', icon: '🌧️', group: 'Particles', len: 4 },
   { id: 'bokeh', label: 'Bokeh', icon: '🌟', group: 'Particles', len: 4 },
   { id: 'laugh', label: 'LOL rain', icon: '😂', group: 'Particles', len: 3 },
+  // Transitions: they cover the picture by their middle and uncover it,
+  // so a cut there (or a jump in time) happens out of sight.
+  { id: 'tr-crash', label: 'Host crash', icon: '💥', group: 'Transition', len: 1 },
+  { id: 'tr-burst', label: 'Emoji burst', icon: '🤩', group: 'Transition', len: 1 },
+  { id: 'tr-stripes', label: 'Stripe swipe', icon: '🎏', group: 'Transition', len: 0.9 },
+  { id: 'tr-pixel', label: 'Pixel dissolve', icon: '👾', group: 'Transition', len: 0.9 },
+  { id: 'tr-heart', label: 'Heart iris', icon: '💖', group: 'Transition', len: 1.2 },
+  { id: 'tr-disco', label: 'Disco flash', icon: '🪩', group: 'Transition', len: 1.1 },
+  { id: 'tr-glitch', label: 'Glitch cut', icon: '📼', group: 'Transition', len: 0.7 },
+  { id: 'tr-whip', label: 'Whip pan', icon: '💨', group: 'Transition', len: 0.7 },
 ]
 
 export interface SceneClip {
@@ -76,6 +102,11 @@ export interface SceneClip {
   strength: number
   /** Made by the show's auto edit. */
   auto?: boolean
+  /** where a close-up goes, in fractions of the frame (else the middle) */
+  focus?: { x: number; y: number }
+  /** A transition over a cut: the part cut out (source seconds), not
+   *  counted in its time, so it covers the picture right where the cut is. */
+  skip?: [number, number]
 }
 
 export const sceneLabel = (k: SceneKind) => SCENES.find((s) => s.id === k)?.label ?? k
@@ -114,14 +145,311 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
   const on = list.filter((s) => t >= s.start && t < s.end)
   if (!on.length) return
   // Camera moves first (they move the picture), then looks, then particles.
-  const order: Record<string, number> = { Camera: 0, Look: 1, Particles: 2 }
+  const order: Record<string, number> = { Camera: 0, Look: 1, Particles: 2, Transition: 3 }
   on.sort((a, b) => order[SCENES.find((s) => s.id === a.kind)!.group] - order[SCENES.find((s) => s.id === b.kind)!.group])
   for (const s of on) {
-    const k = t - s.start
-    const len = s.end - s.start
+    const cut = s.skip ? s.skip[1] - s.skip[0] : 0
+    const k = t - s.start - (s.skip && t >= s.skip[1] ? cut : 0)
+    const len = s.end - s.start - cut
     const g = s.strength
     ctx.save()
     switch (s.kind) {
+      case 'tr-stripes': {
+        // Diagonal bars in the show's colours, the hosts riding them, sweep
+        // in from the left, cover the frame with a big double LOL popping in
+        // the middle, and sweep on out to the right.
+        const p = clamp01(k / len)
+        const c = 1 - Math.abs(2 * p - 1)
+        if (p > 0.5) shakePicture(ctx, W, H, (1 - c) < 0.35 ? 0.03 * (1 - (1 - c) / 0.35) : 0, k)
+        const cols = ['#8a6cff', '#ff8a3d', '#2a1550', '#ffd1b8', '#b9a6ff']
+        const riders = ['husky-lol', 'fox-shocked', 'husky-extra', 'fox-lol', 'husky-shocked']
+        const n = cols.length
+        const slant = H * 0.35
+        const lag = 0.08
+        const span = W + 2 * slant
+        for (let i = 0; i < n; i++) {
+          const ph = p < 0.5 ? p / 0.5 : (p - 0.5) / 0.5
+          const q = clamp01((ph - i * lag) / (1 - (n - 1) * lag))
+          const e = q < 0.5 ? 2 * q * q : 1 - 2 * (1 - q) * (1 - q)
+          const x = p < 0.5 ? -span * (1 - e) : span * e
+          const y0 = (i * H) / n
+          const y1 = ((i + 1) * H) / n + 1
+          ctx.fillStyle = cols[i]
+          ctx.beginPath()
+          ctx.moveTo(x - slant, y0)
+          ctx.lineTo(x + W + slant, y0)
+          ctx.lineTo(x + W + slant * 0.6, y1)
+          ctx.lineTo(x - slant * 1.4, y1)
+          ctx.closePath()
+          ctx.fill()
+          // (white speed streaks along each bar's leading edge)
+          ctx.fillStyle = 'rgba(255,255,255,0.75)'
+          const lead = p < 0.5 ? x + W + slant * 0.8 : x - slant
+          for (let j = 0; j < 3; j++) ctx.fillRect(lead - (j + 1) * W * 0.09 * (p < 0.5 ? 1 : -1) - W * 0.06, y0 + ((j + 1) * (y1 - y0)) / 4, W * 0.06, Math.max(2, H * 0.006))
+          // (a host riding the bar's front, spinning)
+          const hs = (y1 - y0) * 1.05
+          head(ctx, riders[i], p < 0.5 ? x + W + slant * 0.1 - hs * 0.6 : x - slant * 0.3 + hs * 0.6, (y0 + y1) / 2, hs, (p < 0.5 ? 1 : -1) * k * 9)
+        }
+        if (c > 0.6) {
+          const b = backOut(clamp01((c - 0.6) / 0.4))
+          star(ctx, W / 2, H / 2, H * 0.48 * b, H * 0.3 * b, 14, k * 2, '#ffe14d', DISCO_INK)
+          head(ctx, 'husky-lol', W / 2 - H * 0.2 * b, H / 2, H * 0.42 * b, -0.15)
+          head(ctx, 'fox-lol', W / 2 + H * 0.2 * b, H / 2, H * 0.42 * b, 0.15)
+        }
+        break
+      }
+      case 'tr-pixel': {
+        // Big pixels in the show's colours pop in at random till the frame
+        // is covered, some of them the hosts' heads, then pop out again.
+        const c = 1 - Math.abs(2 * clamp01(k / len) - 1)
+        const cell = Math.ceil(Math.max(W, H) / 14)
+        const cols = ['#8a6cff', '#ff8a3d', '#2a1550', '#ffd1b8']
+        const half = k / len > 0.5 ? 1 : 0
+        const faces = ['husky-lol', 'fox-lol', 'husky-shocked', 'fox-extra']
+        for (let y = 0, j = 0; y < H; y += cell)
+          for (let x = 0; x < W; x += cell, j++) {
+            const r = rnd(j, 7 + half)
+            if (r > c * 1.08) continue
+            // (each pixel pops: a little big as it lands)
+            const pop = 1 + 0.25 * Math.max(0, 1 - (c * 1.08 - r) * 8)
+            const s = cell * pop
+            ctx.fillStyle = cols[Math.floor(rnd(j, 9) * cols.length)]
+            ctx.fillRect(x + cell / 2 - s / 2, y + cell / 2 - s / 2, s + 1, s + 1)
+            if (rnd(j, 11) < 0.16) head(ctx, faces[Math.floor(rnd(j, 13) * faces.length)], x + cell / 2, y + cell / 2, s * 0.95, 0)
+          }
+        break
+      }
+      case 'tr-heart': {
+        // A cartoon iris for love-story talk: the picture shrinks to a heart
+        // with hearts floating up, the hosts (buddies, never a couple) each in
+        // their own corner rolling their eyes at it; at the cut the big heart
+        // cracks in two and drifts apart, then it opens again.
+        const p = clamp01(k / len)
+        const c = Math.abs(2 * p - 1)
+        const r = Math.hypot(W, H) * 0.62 * c * c
+        ctx.fillStyle = '#1a0b2e'
+        ctx.beginPath()
+        ctx.rect(0, 0, W, H)
+        if (r > 1) heartPath(ctx, W / 2, H / 2 + r * 0.1, r)
+        ctx.fill('evenodd')
+        if (r > 1) {
+          ctx.strokeStyle = '#ff6f9c'
+          ctx.lineWidth = Math.max(3, H * 0.012)
+          ctx.beginPath()
+          heartPath(ctx, W / 2, H / 2 + r * 0.1, r)
+          ctx.stroke()
+        }
+        const shut = 1 - c
+        // (little hearts rising round the edge)
+        for (let i = 0; i < 14; i++) {
+          const y = H * (1.1 - ((rnd(i, 21) + k * (0.6 + rnd(i, 22))) % 1.2))
+          const x = W * (i % 2 ? 0.05 + rnd(i, 23) * 0.22 : 0.73 + rnd(i, 23) * 0.22)
+          ctx.globalAlpha = 0.85 * shut
+          ctx.fillStyle = i % 3 ? '#ff6f9c' : '#ffd1e0'
+          ctx.beginPath()
+          heartPath(ctx, x, y, H * (0.025 + rnd(i, 24) * 0.03))
+          ctx.fill()
+        }
+        ctx.globalAlpha = 1
+        // (a cracked heart in the middle, its halves drifting apart)
+        if (shut > 0.6) {
+          const g = backOut(clamp01((shut - 0.6) / 0.4))
+          const hr = H * 0.14 * g
+          const apart = H * 0.05 * g
+          for (const side of [-1, 1]) {
+            ctx.save()
+            ctx.translate(W / 2 + side * apart, H * 0.36)
+            ctx.rotate(side * 0.18 * g)
+            ctx.beginPath()
+            // (each half: its side of the frame, cut along a zigzag crack)
+            const z = [0, -1, 0, -0.45, 0.12, -0.2, -0.1, 0.15, 0.08, 0.5, 0, 0.95]
+            ctx.moveTo(0, z[1] * hr)
+            for (let j = 2; j < z.length; j += 2) ctx.lineTo(z[j] * hr, z[j + 1] * hr)
+            ctx.lineTo(side * hr * 1.4, hr)
+            ctx.lineTo(side * hr * 1.4, -hr)
+            ctx.closePath()
+            ctx.clip()
+            ctx.fillStyle = '#ff3d7f'
+            ctx.beginPath()
+            heartPath(ctx, 0, 0, hr)
+            ctx.fill()
+            ctx.restore()
+          }
+        }
+        // (each host in their own corner, unimpressed)
+        const peek = backOut(clamp01((shut - 0.3) / 0.45))
+        const hs = H * 0.4
+        head(ctx, 'husky-eyeroll', W * 0.13, H * (1.15 - 0.32 * peek), hs, 0.2)
+        head(ctx, 'fox-speechless', W * 0.87, H * (1.15 - 0.32 * peek), hs, -0.2)
+        break
+      }
+      case 'tr-disco': {
+        // The disco ball drops in, beams sweep round faster and brighter,
+        // the hosts dance in from the sides, confetti bursts, and a white
+        // flash at the cut.
+        const p = clamp01(k / len)
+        const c = 1 - Math.abs(2 * p - 1)
+        if (p > 0.5) shakePicture(ctx, W, H, 0.025 * c, k)
+        ctx.fillStyle = `rgba(20,8,40,${0.45 * c})`
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalCompositeOperation = 'lighter'
+        const cols = ['#ff3da6', '#3dd6ff', '#ffe14d', '#8a6cff', '#5dffb0']
+        const R = Math.hypot(W, H)
+        const by = -H * 0.3 + H * 0.42 * backOut(clamp01(c * 1.6))
+        for (let i = 0; i < 14; i++) {
+          const a = i * ((Math.PI * 2) / 14) + p * Math.PI * 4 * (i % 2 ? 1 : -1)
+          ctx.globalAlpha = 0.6 * c * g
+          ctx.fillStyle = cols[i % cols.length]
+          ctx.beginPath()
+          ctx.moveTo(W / 2, by)
+          ctx.arc(W / 2, by, R, a, a + 0.13)
+          ctx.closePath()
+          ctx.fill()
+        }
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.globalAlpha = 1
+        discoBall(ctx, W / 2, by, H * 0.13, k)
+        // (the hosts bopping in from the sides)
+        const inn = backOut(clamp01(c * 1.5))
+        const bop = Math.abs(Math.sin(k * 14)) * H * 0.05
+        head(ctx, 'husky-extra', -H * 0.3 + (W * 0.2 + H * 0.3) * inn, H * 0.7 - bop, H * 0.42, Math.sin(k * 14) * 0.2)
+        head(ctx, 'fox-lol', W + H * 0.3 - (W * 0.2 + H * 0.3) * inn, H * 0.7 - (H * 0.05 - bop), H * 0.42, -Math.sin(k * 14) * 0.2)
+        if (p > 0.4) confetti(ctx, W / 2, H / 2, (p - 0.4) * 1.6, W, H, 60)
+        ctx.globalAlpha = Math.max(0, (c - 0.7) / 0.3) ** 1.5
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(0, 0, W, H)
+        break
+      }
+      case 'tr-glitch': {
+        // A burst of glitch peaking at the cut: the screen torn, gone dark,
+        // and a giant shocked host face glitching through it.
+        const c = 1 - Math.abs(2 * clamp01(k / len) - 1)
+        const tick = Math.floor(k * 24)
+        scratch = canvasOf(scratch, W, H)
+        const sc = scratch.getContext('2d')!
+        sc.clearRect(0, 0, W, H)
+        sc.drawImage(ctx.canvas, 0, 0)
+        for (let i = 0; i < 12; i++) {
+          const y = rnd(tick * 7 + i, 3) * H
+          const h = (0.02 + rnd(tick * 5 + i, 4) * 0.12) * H
+          ctx.drawImage(scratch, 0, y, W, h, (rnd(tick * 3 + i, 5) - 0.5) * 0.5 * W * c, y, W, h)
+        }
+        rgbSplit(ctx, W, H, 0.04 * c)
+        ctx.globalAlpha = Math.max(0, (c - 0.6) / 0.4)
+        ctx.fillStyle = '#0b0614'
+        ctx.fillRect(0, 0, W, H)
+        ctx.globalAlpha = 1
+        if (c > 0.55) {
+          const id = tick % 4 < 2 ? 'fox-shocked' : 'husky-shocked'
+          const s = H * 0.9 * (0.9 + 0.1 * rnd(tick, 31))
+          const off = (rnd(tick, 32) - 0.5) * W * 0.04
+          ctx.globalCompositeOperation = 'lighter'
+          ctx.globalAlpha = 0.7
+          tinted(ctx, id, W / 2 + off - s * 0.03, H / 2, s, '#ff2bd6')
+          tinted(ctx, id, W / 2 + off + s * 0.03, H / 2, s, '#2bf0ff')
+          ctx.globalCompositeOperation = 'source-over'
+          ctx.globalAlpha = 1
+          head(ctx, id, W / 2 + off, H / 2, s, 0)
+          // (torn through: a few slices of it slipped)
+          scratch = canvasOf(scratch, W, H)
+          sc.clearRect(0, 0, W, H)
+          sc.drawImage(ctx.canvas, 0, 0)
+          for (let i = 0; i < 4; i++) {
+            const y = rnd(tick * 11 + i, 33) * H
+            const h = (0.02 + rnd(tick * 13 + i, 34) * 0.06) * H
+            ctx.drawImage(scratch, 0, y, W, h, (rnd(tick * 17 + i, 35) - 0.5) * 0.12 * W, y, W, h)
+          }
+        }
+        break
+      }
+      case 'tr-whip': {
+        // A fast pan: the picture smears off to the left with speed lines,
+        // the fox shooting across, and the next comes smearing in from the
+        // right (squeezed narrow and stretched back: a sideways blur).
+        const p = clamp01(k / len)
+        const c = 1 - Math.abs(2 * p - 1)
+        const dx = (p < 0.5 ? -1 : 1) * c * c * W * 0.6
+        const sw = Math.max(8, Math.round(W / (1 + 60 * c * c)))
+        small = canvasOf(small, sw, H)
+        const sm = small.getContext('2d')!
+        sm.imageSmoothingQuality = 'high'
+        sm.drawImage(ctx.canvas, 0, 0, sw, H)
+        ctx.imageSmoothingEnabled = true
+        ctx.drawImage(small, dx, 0, W, H)
+        ctx.drawImage(small, dx + (dx < 0 ? W : -W), 0, W, H)
+        ctx.fillStyle = 'rgba(255,255,255,0.8)'
+        for (let i = 0; i < 26; i++) {
+          if (rnd(i, 41) > c) continue
+          const y = rnd(i, 42) * H
+          const l = W * (0.15 + rnd(i, 43) * 0.4) * c
+          const x = ((rnd(i, 44) * W * 2 - k * W * 6) % (W * 2)) + W * 0.5
+          ctx.fillRect(x - l, y, l, Math.max(2, H * 0.005 * (1 + rnd(i, 45))))
+        }
+        // (the fox dashing across, a trail behind)
+        const fx = W * 1.3 - p * W * 1.6
+        for (let i = 5; i >= 0; i--) head(ctx, 'fox-extra', fx + i * H * 0.12, H * 0.5, H * 0.55, -0.15, i ? 0.12 : 1)
+        break
+      }
+      case 'tr-crash': {
+        // The hosts fly in from both sides and crash in the middle: a comic
+        // POW, rays, a white hit and the screen shaking; the burst fills the
+        // frame at the cut, then they bounce off and it shrinks away.
+        const p = clamp01(k / len)
+        const c = 1 - Math.abs(2 * p - 1)
+        if (p > 0.5) shakePicture(ctx, W, H, 0.05 * c, k)
+        const hs = H * 0.62
+        if (p > 0.38) {
+          const b = c * c
+          const R = Math.hypot(W, H) * 0.75
+          star(ctx, W / 2, H / 2, R * b, R * b * 0.72, 16, k * 1.5, '#ff8a3d', DISCO_INK)
+          star(ctx, W / 2, H / 2, R * b * 0.72, R * b * 0.52, 16, -k * 1.5, '#ffe14d', null)
+          star(ctx, W / 2, H / 2, R * b * 0.42, R * b * 0.3, 12, k * 3, '#fff', null)
+          rays(ctx, W, H, W / 2, H / 2, 30, c, DISCO_INK)
+        }
+        if (p < 0.5) {
+          const q = p / 0.5
+          const e = q * q * (3 - 2 * q)
+          head(ctx, 'husky-shocked', -hs + (W / 2 - hs * 0.3 + hs) * e, H * 0.52, hs, e * 0.3)
+          head(ctx, 'fox-shocked', W + hs - (W / 2 - hs * 0.3 + hs) * e, H * 0.52, hs, -e * 0.3)
+          rays(ctx, W, H, W / 2, H / 2, 40, q, 'rgba(255,255,255,0.85)')
+        }
+        if (p >= 0.5) {
+          const q = (p - 0.5) / 0.5
+          const e = backOut(q)
+          head(ctx, 'husky-lol', W / 2 - hs * 0.3 - W * 0.6 * e, H * 0.52 - H * 0.5 * q * (1 - q) * 2, hs * (1 - 0.3 * q), -q * 3)
+          head(ctx, 'fox-lol', W / 2 + hs * 0.3 + W * 0.6 * e, H * 0.52 - H * 0.5 * q * (1 - q) * 2, hs * (1 - 0.3 * q), q * 3)
+        }
+        ctx.globalAlpha = Math.max(0, 1 - Math.abs(p - 0.5) / 0.06)
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(0, 0, W, H)
+        break
+      }
+      case 'tr-burst': {
+        // A burst of the hosts' faces: dozens fly out of the middle,
+        // spinning and growing, till they and a purple glow cover the frame
+        // at the cut, then scatter off the edges.
+        const p = clamp01(k / len)
+        const c = 1 - Math.abs(2 * p - 1)
+        const grd = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.hypot(W, H) / 2)
+        grd.addColorStop(0, `rgba(255,138,61,${Math.min(1, c * 1.3)})`)
+        grd.addColorStop(0.5, `rgba(138,108,255,${Math.min(1, c * 1.3)})`)
+        grd.addColorStop(1, `rgba(42,21,80,${Math.min(1, c * 1.3)})`)
+        ctx.fillStyle = grd
+        ctx.fillRect(0, 0, W, H)
+        rays(ctx, W, H, W / 2, H / 2, 36, c, 'rgba(255,255,255,0.5)')
+        const ids = ['husky-lol', 'fox-lol', 'husky-shocked', 'fox-shocked', 'husky-extra', 'fox-extra', 'husky-eyeroll', 'fox-speechless']
+        const R = Math.hypot(W, H) * 0.75
+        for (let i = 0; i < 46; i++) {
+          const a = rnd(i, 51) * Math.PI * 2
+          const sp = 0.4 + rnd(i, 52) * 0.8
+          const d = R * Math.min(1.4, p * sp * 1.6)
+          const s = H * (0.12 + rnd(i, 53) * 0.22) * (0.4 + p * 1.2)
+          head(ctx, ids[i % ids.length], W / 2 + Math.cos(a) * d, H / 2 + Math.sin(a) * d * 0.8, s, (rnd(i, 54) - 0.5) * 8 * p)
+        }
+        const b = backOut(clamp01(c * 1.6))
+        head(ctx, p < 0.5 ? 'husky-lol' : 'fox-lol', W / 2, H / 2, H * 0.55 * b * (0.6 + 0.4 * c), 0)
+        break
+      }
       case 'flash': {
         // (a sharp burst, then fading)
         const a = (k < 0.08 ? k / 0.08 : Math.exp(-(k - 0.08) * 6)) * g
@@ -266,6 +594,38 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         const pulse = Math.max(Math.exp(-((p / 0.07) ** 2)), 0.7 * Math.exp(-(((p - 0.25) / 0.07) ** 2)), Math.exp(-(((p - 1) / 0.07) ** 2))) * ramp(k, len, 0.2)
         movePicture(ctx, W, H, 1 + 0.07 * g * pulse, 0, 0, 0)
         vignetteFill(ctx, W, H, `rgba(170,0,20,${0.55 * g * pulse})`, 0.4)
+        break
+      }
+      case 'closeup': {
+        // A quick push in on one face (a reaction shot from a fixed
+        // camera): there in 0.25 s, held, eased back out over the last 0.45 s.
+        const e = k < 0.25 ? 1 - (1 - k / 0.25) ** 3 : k > len - 0.45 ? Math.max(0, (len - k) / 0.45) ** 2 : 1
+        const z = 1 + 0.35 * g * e
+        const f = s.focus ?? { x: 0.5, y: 0.5 }
+        // (the face toward the middle, as far as the picture still fills the frame)
+        const lim = ((z - 1) * W) / 2
+        const limY = ((z - 1) * H) / 2
+        const dx = Math.max(-lim, Math.min(lim, -z * (f.x - 0.5) * W))
+        const dy = Math.max(-limY, Math.min(limY, -z * (f.y - 0.5) * H))
+        movePicture(ctx, W, H, z, dx, dy, 0)
+        break
+      }
+      case 'zoom3': {
+        // Variety-show "shock" zoom: three hard cuts in, each closer
+        // (toward the face, if one is set), held, then straight back.
+        const step = k < len * 0.85 ? Math.min(3, 1 + Math.floor(k / (len * 0.22))) : 0
+        const z = 1 + 0.17 * g * step
+        const f = s.focus ?? { x: 0.5, y: 0.42 }
+        const lim = ((z - 1) * W) / 2
+        const limY = ((z - 1) * H) / 2
+        movePicture(ctx, W, H, z, Math.max(-lim, Math.min(lim, -z * (f.x - 0.5) * W)), Math.max(-limY, Math.min(limY, -z * (f.y - 0.5) * H)), 0)
+        break
+      }
+      case 'tremble': {
+        // Nervous: a fast small jitter while the picture creeps in.
+        const a = g * ramp(k, len, 0.15)
+        const z = 1 + 0.02 * a + 0.06 * g * Math.min(1, k / len)
+        movePicture(ctx, W, H, z, (Math.sin(k * 97) + Math.sin(k * 143) * 0.6) * 0.004 * W * a, Math.cos(k * 113) * 0.004 * H * a, Math.sin(k * 71) * 0.004 * a)
         break
       }
       case 'dolly': {
@@ -666,4 +1026,135 @@ function particles(ctx: CanvasRenderingContext2D, kind: SceneKind, k: number, le
       }
     }
   }
+}
+
+// ---- Transition helpers ----------------------------------------------------------
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+/** Overshoots a little and settles: a pop. */
+const backOut = (x: number) => 1 + 2.70158 * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2
+const DISCO_INK = '#241a3d'
+
+// The hosts' pixel heads (show/avatars.ts), drawn once each at their
+// reaction's end pose.
+const sprites = new Map<string, HTMLCanvasElement>()
+function sprite(id: string) {
+  let s = sprites.get(id)
+  if (!s) {
+    s = hostCanvas(id, REACTIONS[id]?.len ?? 0, 256)
+    sprites.set(id, s)
+  }
+  return s
+}
+/** A host's head (`id`: a reaction, e.g. fox-lol) `size` across at x, y. */
+function head(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, rot = 0, alpha = 1) {
+  if (size < 2) return
+  ctx.save()
+  ctx.globalAlpha *= alpha
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(sprite(id), -size / 2, -size / 2, size, size)
+  ctx.restore()
+}
+let tint: HTMLCanvasElement | null = null
+/** A head as a flat colour silhouette (for an RGB-split ghost). */
+function tinted(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, color: string) {
+  tint = canvasOf(tint, 256, 256)
+  const t = tint.getContext('2d')!
+  t.globalCompositeOperation = 'source-over'
+  t.clearRect(0, 0, 256, 256)
+  t.drawImage(sprite(id), 0, 0)
+  t.globalCompositeOperation = 'source-in'
+  t.fillStyle = color
+  t.fillRect(0, 0, 256, 256)
+  ctx.save()
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(tint, x - size / 2, y - size / 2, size, size)
+  ctx.restore()
+}
+/** A comic starburst: `n` points between radii r1 (out) and r2 (in). */
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, r1: number, r2: number, n: number, rot: number, fill: string, stroke: string | null) {
+  if (r1 < 1) return
+  ctx.beginPath()
+  for (let i = 0; i < n * 2; i++) {
+    const r = i % 2 ? r2 : r1
+    const a = rot + (i * Math.PI) / n
+    ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r)
+  }
+  ctx.closePath()
+  ctx.fillStyle = fill
+  ctx.fill()
+  if (stroke) {
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = Math.max(3, r1 * 0.03)
+    ctx.lineJoin = 'round'
+    ctx.stroke()
+  }
+}
+/** Manga speed lines rushing in toward x, y (`a`: 0..1, how many and how far). */
+function rays(ctx: CanvasRenderingContext2D, W: number, H: number, x: number, y: number, n: number, a: number, color: string) {
+  if (a <= 0.01) return
+  const R = Math.hypot(W, H)
+  ctx.fillStyle = color
+  for (let i = 0; i < n; i++) {
+    if (rnd(i, 61) > a) continue
+    const ang = (i / n) * Math.PI * 2 + rnd(i, 62) * 0.1
+    const w = 0.012 + rnd(i, 63) * 0.02
+    const inner = R * (0.55 - 0.3 * a) * (0.8 + rnd(i, 64) * 0.4)
+    ctx.beginPath()
+    ctx.moveTo(x + Math.cos(ang - w) * R, y + Math.sin(ang - w) * R)
+    ctx.lineTo(x + Math.cos(ang + w) * R, y + Math.sin(ang + w) * R)
+    ctx.lineTo(x + Math.cos(ang) * inner, y + Math.sin(ang) * inner)
+    ctx.closePath()
+    ctx.fill()
+  }
+}
+function heartPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  ctx.moveTo(cx, cy + r * 0.6)
+  ctx.bezierCurveTo(cx - r * 1.1, cy - r * 0.1, cx - r * 0.55, cy - r * 0.95, cx, cy - r * 0.45)
+  ctx.bezierCurveTo(cx + r * 0.55, cy - r * 0.95, cx + r * 1.1, cy - r * 0.1, cx, cy + r * 0.6)
+}
+/** A mirror ball, its tiles glinting as it turns. */
+function discoBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, k: number) {
+  ctx.strokeStyle = '#ccc'
+  ctx.lineWidth = Math.max(2, r * 0.04)
+  ctx.beginPath()
+  ctx.moveTo(x, y - r)
+  ctx.lineTo(x, y - r * 4)
+  ctx.stroke()
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  ctx.clip()
+  ctx.fillStyle = '#8d8aa6'
+  ctx.fillRect(x - r, y - r, r * 2, r * 2)
+  const t = r / 4
+  for (let i = 0, j = 0; i < 8; i++)
+    for (let m = 0; m < 8; m++, j++) {
+      const v = 0.5 + 0.5 * Math.sin(k * 10 + rnd(j, 71) * 6)
+      ctx.fillStyle = `rgb(${180 + 75 * v},${180 + 75 * v},${200 + 55 * v})`
+      ctx.fillRect(x - r + m * t + 1, y - r + i * t + 1, t - 2, t - 2)
+    }
+  ctx.restore()
+}
+/** Confetti flung out from x, y (`q`: 0..1 how far it's flown). */
+function confetti(ctx: CanvasRenderingContext2D, x: number, y: number, q: number, W: number, H: number, n: number) {
+  const cols = ['#ff3da6', '#3dd6ff', '#ffe14d', '#8a6cff', '#ff8a3d', '#fff']
+  for (let i = 0; i < n; i++) {
+    const a = rnd(i, 81) * Math.PI * 2
+    const d = Math.hypot(W, H) * 0.6 * q * (0.4 + rnd(i, 82))
+    const s = H * 0.02 * (0.6 + rnd(i, 83))
+    ctx.save()
+    ctx.translate(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.8 + H * 0.3 * q * q)
+    ctx.rotate(q * 12 * (rnd(i, 84) - 0.5))
+    ctx.fillStyle = cols[i % cols.length]
+    ctx.fillRect(-s / 2, -s / 4, s, s / 2)
+    ctx.restore()
+  }
+}
+/** Shakes the picture itself (the hit after an impact), `a` of the frame. */
+function shakePicture(ctx: CanvasRenderingContext2D, W: number, H: number, a: number, k: number) {
+  if (a <= 0.001) return
+  movePicture(ctx, W, H, 1 + a * 2, Math.sin(k * 71) * a * W, Math.cos(k * 57) * a * H, Math.sin(k * 43) * a * 0.5)
 }

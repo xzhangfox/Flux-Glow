@@ -22,6 +22,49 @@ export interface SoundClip {
    *  in and out (seconds) over `length`. */
   offset?: number
   fade?: number
+  /** Background music: when someone talks (seconds from its start, in the
+   *  output's time), it dips under them. */
+  duck?: [number, number][]
+}
+
+/** How far music dips under talking, and how fast it moves (seconds). */
+export const DUCK = { level: 0.3, ramp: 0.2 }
+
+/** Its loudness at `rel` seconds in: 1, or dipped while someone talks
+ *  (ramping down before and back up after). */
+export function duckAt(duck: [number, number][] | undefined, rel: number): number {
+  if (!duck) return 1
+  // (the first that hasn't ended yet: ranges are in order and don't overlap)
+  let lo = 0
+  let hi = duck.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (duck[mid][1] + DUCK.ramp < rel) lo = mid + 1
+    else hi = mid
+  }
+  let g = 1
+  for (let i = lo; i < duck.length; i++) {
+    const [a, b] = duck[i]
+    if (rel < a - DUCK.ramp) break
+    if (rel > b + DUCK.ramp) continue
+    const k = rel < a ? (a - rel) / DUCK.ramp : rel > b ? (rel - b) / DUCK.ramp : 0
+    g = Math.min(g, DUCK.level + (1 - DUCK.level) * k)
+  }
+  return g
+}
+
+/** Talking (source seconds) as the parts music dips under, in a sound's own
+ *  time: `outAt` maps a source time into the output; `at` is the sound's
+ *  start there. Gaps under 0.6 s are bridged (no pumping between words). */
+export function duckRanges(talk: [number, number][], outAt: (s: number) => number, at: number): [number, number][] {
+  const r = talk.map(([a, b]) => [outAt(a) - at, outAt(b) - at] as [number, number]).filter(([a, b]) => b > a && b > 0).sort((x, y) => x[0] - y[0])
+  const out: [number, number][] = []
+  for (const x of r) {
+    const last = out[out.length - 1]
+    if (last && x[0] - last[1] < 0.6) last[1] = Math.max(last[1], x[1])
+    else out.push([...x])
+  }
+  return out
 }
 
 /** Background music: a long sound, under the whole video. */
@@ -158,7 +201,7 @@ const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12)
 /** A repeatable random number source. */
 const seeded = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
 
-export const SOUND_GROUPS = ['Whoosh', 'Hit', 'Pop', 'Sparkle', 'Party', 'Fail', 'Life', 'Glitch', 'Drama', 'Feels', 'Meme', '8-bit'] as const
+export const SOUND_GROUPS = ['Mood music', 'Whoosh', 'Hit', 'Pop', 'Sparkle', 'Party', 'Fail', 'Life', 'Glitch', 'Drama', 'Feels', 'Meme', '8-bit'] as const
 export type SoundGroup = (typeof SOUND_GROUPS)[number]
 
 /** A library sound: recorded (a file in public/sfx/, `len` its length) or
@@ -167,6 +210,24 @@ interface LibSound { id: string; label: string; group: SoundGroup; len: number; 
 
 // Recorded sounds, in the order the panel shows them.
 const RECORDED: LibSound[] = [
+  // Real recordings for the show's templates (CC0: soundkit, alvana-audio,
+  // VSCO-2-CE violin and cello; docs/ASSETS.md).
+  // A few seconds of music to set a stretch's mood (arranged from VSCO-2-CE
+  // instrument recordings, CC0).
+  { id: 'bgm-romance', label: 'Sweet pop', group: 'Mood music', len: 5.2 },
+  { id: 'bgm-suspense', label: 'Suspense hit', group: 'Mood music', len: 3.6 },
+  { id: 'bgm-comedy', label: 'Bouncy comedy', group: 'Mood music', len: 3.4 },
+  { id: 'bgm-epic', label: 'Hype drop', group: 'Mood music', len: 4.6 },
+  { id: 'badumtss', label: 'Ba-dum-tss', group: 'Meme', len: 2.8 },
+  { id: 'vinyl-scratch', label: 'Record scratch', group: 'Meme', len: 0.8 },
+  { id: 'crickets-night', label: 'Crickets', group: 'Meme', len: 3.2 },
+  { id: 'sad-trombone', label: 'Sad trombone', group: 'Fail', len: 3.9 },
+  { id: 'crowd-clap', label: 'Crowd clapping', group: 'Party', len: 4.69 },
+  { id: 'wink-sparkle', label: 'Wink', group: 'Sparkle', len: 0.89 },
+  { id: 'harp-run', label: 'Harp run', group: 'Sparkle', len: 3.84 },
+  { id: 'violin-sad', label: 'Sad violin', group: 'Feels', len: 4.17 },
+  { id: 'heartbeat-real', label: 'Heartbeat', group: 'Drama', len: 1.55 },
+  { id: 'braam', label: 'Braam', group: 'Drama', len: 2.3 },
   { id: 'whoosh-fast-hard', label: 'Whoosh', group: 'Whoosh', len: 0.27 },
   { id: 'whoosh-medium-hard', label: 'Whoosh big', group: 'Whoosh', len: 0.57 },
   { id: 'whoosh-slow-medium', label: 'Slow whoosh', group: 'Whoosh', len: 1.02 },
@@ -652,6 +713,26 @@ const SYNTH: (Omit<LibSound, 'group'> & { group: SoundGroup | '' })[] = [
     const sh = crunch(c, 12)
     sh.connect(o)
     noise(c, sh, 0, 0.8, 'lowpass', 2400, 120, 0.7, 0.001)
+  } },
+  // The show's own sting (加州迪斯科): a disco bass run, four-on-the-floor kick,
+  // open hi-hats and a bright stab on the last beat. Made here, ours to use.
+  { id: 'disco-sting', label: 'Show sting', group: 'Party', len: 1.9, build: (c, o) => {
+    const b = 0.125 // (an eighth at 120 bpm)
+    const lp = c.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = 1400
+    lp.Q.value = 6
+    lp.connect(o)
+    // octave-jumping disco bass: E2 E3 E2 E3 G2 G3 A2 B2
+    ;[40, 52, 40, 52, 43, 55, 45, 47].forEach((n, i) => tone(c, lp, 'sawtooth', midi(n), midi(n), i * b, b * 0.8, 0.32, 0.004))
+    for (let i = 0; i < 4; i++) {
+      tone(c, o, 'sine', 120, 45, i * 2 * b, 0.18, 0.75, 0.001) // kick
+      noise(c, o, (i * 2 + 1) * b, 0.09, 'highpass', 8000, 7000, 0.22, 0.002) // open hat
+    }
+    // the stab: E minor 9 on beat 5, ringing out
+    ;[64, 67, 71, 74, 78].forEach((n) => strings(c, o, midi(n), 8 * b, 0.005, 0.12, 0.7, 0.05, 5000))
+    tone(c, o, 'sine', midi(40), midi(40), 8 * b, 0.8, 0.45, 0.004)
+    noise(c, o, 8 * b, 0.6, 'highpass', 9000, 6000, 0.18, 0.002)
   } },
   // Hit: transitions and impacts
   { id: 'punch', label: 'Punch', group: '', len: 0.5, build: (c, o) => {
