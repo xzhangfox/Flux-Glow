@@ -81,6 +81,30 @@ test('voices: two voices told apart and matched to the hosts by mouth', async ()
   lines.forEach((l, i) => assert.equal(who.get(l), i % 3 === 0 ? 'fox' : 'husky'))
 })
 
+test('voices: three hosts (any heads) matched by mouth; one host takes every line', async () => {
+  const { voiceHosts, speakerOf, findMoments } = await import('../src/lib/show/emotions.ts')
+  const rnd = ((s) => () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5))(11)
+  const V = [0, 1, 2].map(() => Array.from({ length: 192 }, rnd))
+  const near = (v) => v.map((x) => x + rnd() * 0.3)
+  // lines go round the three voices, voice k said by cast[k]
+  const cast = ['shiba', 'alien', 'bear']
+  const lines = Array.from({ length: 15 }, (_, i) => ({ text: 'x', start: i * 3, end: i * 3 + 2, voice: near(V[i % 3]) }))
+  const face = (h, t) => {
+    const i = Math.floor(t / 3)
+    const talking = cast.indexOf(h) === i % 3 && i < 9
+    return { open: talking ? 0.3 + 0.2 * Math.sin(t * 20) : 0.1, smile: 0, brow: 0, eyes: 0 }
+  }
+  assert.equal(speakerOf(lines[1], face, cast), 'alien')
+  const who = voiceHosts(lines, face, cast)
+  lines.forEach((l, i) => assert.equal(who.get(l), cast[i % 3]))
+  // one host alone: every pick is theirs
+  const solo = ['bear']
+  const one = (h, t) => (h === 'bear' ? { open: 0.3 + 0.2 * Math.sin(t * 20), smile: 0, brow: 0, eyes: 0 } : null)
+  const ms = findMoments([{ text: '哈哈哈哈笑死我了', start: 1, end: 3 }, { text: '真的假的', start: 5, end: 6 }], one, null, { start: 0, end: 8 }, solo)
+  assert.ok(ms.length >= 2)
+  for (const m of ms) if (m.rule) assert.equal(m.rule.host, 'bear')
+})
+
 test('shorts: the densest stretches, from a line after a pause to just after the laugh', async () => {
   const { shortsOf } = await import('../src/lib/show/emotions.ts')
   const lines = Array.from({ length: 60 }, (_, i) => ({ text: `第${i}句话`, start: i * 5 + (i % 10 === 0 ? 1.5 : 0), end: i * 5 + 4 }))
@@ -98,14 +122,20 @@ test('vertical: two hosts stacked, crops inside the frame and shaped for their h
   const { verticalOf } = await import('../src/lib/video/vertical.ts')
   const husky = [{ x0: 0.2, y0: 0.25, x1: 0.32, y1: 0.47 }]
   const fox = [{ x0: 0.66, y0: 0.22, x1: 0.78, y1: 0.45 }]
-  const v = verticalOf(husky, fox, 16 / 9)
+  const v = verticalOf([husky, fox], 16 / 9)
   assert.equal(v.crops.length, 2)
   for (const c of v.crops) {
     assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1 + 1e-9 && c.y + c.h <= 1 + 1e-9)
     assert.ok(Math.abs((c.w * 16) / (c.h * 9) - 9 / 8) < 1e-6)
   }
   assert.ok(v.crops[0].x < 0.3 && v.crops[1].x > 0.4)
-  assert.equal(verticalOf(husky, [], 16 / 9).crops.length, 1)
+  assert.equal(verticalOf([husky, []], 16 / 9).crops.length, 1)
+  // three hosts: three bands, left to right going top down
+  const mid = [{ x0: 0.44, y0: 0.24, x1: 0.56, y1: 0.46 }]
+  const three = verticalOf([husky, mid, fox], 16 / 9)
+  assert.equal(three.crops.length, 3)
+  for (const c of three.crops) assert.ok(c.x >= 0 && c.x + c.w <= 1 + 1e-9 && Math.abs((c.w * 16) / (c.h * 9) - 27 / 16) < 1e-6)
+  assert.ok(three.crops[0].x < three.crops[1].x && three.crops[1].x < three.crops[2].x)
 })
 
 test('whole-video speed: sound stretched to length at its own pitch, in pieces or at once', async () => {

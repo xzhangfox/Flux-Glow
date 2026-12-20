@@ -32,6 +32,7 @@ import { SCENES, drawScenes, newSceneId, reserveSceneIds, sceneLabel, type Scene
 import { SceneClipPanel, SceneLibraryPanel } from './video/ScenePanel'
 import { MoodPanel } from './video/MoodPanel'
 import { ShowPanel, type BubbleWho } from './video/ShowPanel'
+import { HOST_EFFECT, hostOfEffect, type Host } from '../lib/show/avatars'
 import { KEY_WORDS, askGemini, type Plan, moodMusic, shortsOf, type Short, beatsFrom, emotion, findMoments, framed, hookOf, hookText, type EmotionId, type FaceAt as HostFaceAt, type Pick } from '../lib/show/emotions'
 import { grabFrames, laughsFrom, pauses, soundOf, speechFile, type Sound } from '../lib/show/cues'
 import { verticalOf } from '../lib/video/vertical'
@@ -350,6 +351,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const bottomRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const placed = useMemo<Placed[]>(() => layoutDanmaku(danmaku, aspect), [danmaku, aspect])
+  // (the show's hosts, left to right, for the preview's transitions: see castNow)
+  const hostsRef = useRef<Host[]>([])
   const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace })
   state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace }
   // Where a person's face is at a time (text and stickers that follow one).
@@ -599,7 +602,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       }
       const oc = out.getContext('2d')!
       oc.drawImage(result, 0, 0)
-      if (!s.showBefore && s.scenes.length) drawScenes(oc, s.scenes, time, w, h)
+      if (!s.showBefore && s.scenes.length) drawScenes(oc, s.scenes, time, w, h, hostsRef.current)
       if (!s.showBefore && s.placed.length) drawDanmaku(oc, s.placed, time, w, h, analysisRef.current?.boxesAt(time).map((b) => b.box) ?? [])
       if (!s.showBefore && s.overlays.length) drawOverlays(oc, s.overlays, time, w, h, v.paused ? s.selOv : null, faceAt, introNow.current && !v.paused)
       if (v.paused) updateTags(time)
@@ -1223,19 +1226,49 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
 
   // ---- Show kit: hosts, talk bubbles, insert cards ----
   const [editCard, setEditCard] = useState<{ id: number; card: CardSpec } | null>(null)
-  /** Who's the husky / the fox here: whoever wears that head, else the
-   *  leftmost / rightmost face. */
-  const hostPerson = (host: 'husky' | 'fox', at = time): number | null => {
+  /** Who's that host here: whoever wears that head, else (the show's usual
+   *  pair) the leftmost face for the husky, the rightmost for the fox. */
+  const hostPerson = (host: Host, at = time): number | null => {
     const boxes = analysisRef.current?.boxesAt(at) ?? []
     const worn = wornBy(host)
     if (worn !== null) return worn
-    if (boxes.length < 2) return null
+    if (boxes.length < 2 || (host !== 'husky' && host !== 'fox')) return null
     const byX = [...boxes].sort((a, b) => a.box.x0 + a.box.x1 - (b.box.x0 + b.box.x1))
     return (host === 'husky' ? byX[0] : byX[byX.length - 1]).id
   }
   /** The person wearing that host's head effect, if anyone is. */
-  const wornBy = (host: 'husky' | 'fox'): number | null =>
-    analysisRef.current?.people.find((p) => paramsFor(p.id)?.effectId === (host === 'fox' ? 'foxhead' : 'huskyhead'))?.id ?? null
+  const wornBy = (host: Host): number | null => analysisRef.current?.people.find((p) => paramsFor(p.id)?.effectId === HOST_EFFECT[host])?.id ?? null
+  /** The show's hosts here: each animal head worn (one host per head, up
+   *  to three), left to right by where its wearer sits. Their reactions,
+   *  bubbles and the transitions' heads follow. */
+  const castNow = (): { host: Host; id: number; x: number }[] => {
+    const an = analysisRef.current
+    if (!an) return []
+    const seen = new Map<Host, { id: number; x: number }>()
+    for (const p of an.people) {
+      const host = hostOfEffect(paramsFor(p.id)?.effectId)
+      if (!host || seen.has(host) || !p.spans.length) continue
+      // (where they sit: their box a moment into each stretch they're in)
+      const xs = p.spans.slice(0, 5).flatMap(([a, b]) => an.boxesAt((a + b) / 2).filter((x) => x.id === p.id).map((x) => (x.box.x0 + x.box.x1) / 2))
+      seen.set(host, { id: p.id, x: xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0.5 })
+    }
+    return [...seen].map(([host, v]) => ({ host, ...v })).sort((a, b) => a.x - b.x).slice(0, 3)
+  }
+  // (who wears what changes with the edit, and once the analysis is in)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cast = useMemo(castNow, [all, per, off, phase])
+  const castHosts = cast.map((c) => c.host)
+  hostsRef.current = castHosts
+  /** Which side of the frame a host's things go: their corner, and the way
+   *  their bubble's tail points (at them). By their seat when worn, else the
+   *  usual pair's (husky left, fox right). */
+  const sideOf = (host: Host): 'l' | 'm' | 'r' => {
+    const c = cast.find((x) => x.host === host)
+    if (!c) return host === 'husky' ? 'l' : 'r'
+    if (cast.length === 1) return 'r'
+    const i = cast.indexOf(c)
+    return i === 0 ? 'l' : i === cast.length - 1 ? 'r' : 'm'
+  }
   /** A talk bubble at `at`, over the host's head on the tail's side, following them. */
   const makeBubble = async (text: string, who: BubbleWho, tail: 'l' | 'r', at: number): Promise<Overlay | null> => {
     const src: OverlaySource = { type: 'text', text, style: who === 'bar' ? 'say-bar' : `say-${who}-${tail}` }
@@ -1252,7 +1285,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const w = Math.min(0.5, hf / (made.ratio * aspect))
     const person = who === 'bar' ? null : hostPerson(who, start)
     const b = person !== null ? faceAt(person, start) : null
-    let x = who === 'bar' ? 0.5 : who === 'husky' ? 0.3 : 0.7
+    let x = who === 'bar' ? 0.5 : { l: 0.3, m: 0.5, r: 0.7 }[sideOf(who)]
     let y = who === 'bar' ? 0.1 : 0.22
     if (b) {
       // above their head, to the side the tail comes from
@@ -1287,9 +1320,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setPanel('overlay')
   }
   /** An emotion beat at `at` for a host: their reaction in their corner of
-   *  the frame (husky left, fox right), a talk bubble over their head, the
-   *  template's sounds and scene effect. `auto`: made by the auto edit. */
-  const makeBeat = async (id: EmotionId, host: 'husky' | 'fox', at: number, say: string | null, auto: boolean) => {
+   *  the frame (the side they sit on; the middle one's at the bottom middle),
+   *  a talk bubble over their head, the template's sounds and scene effect.
+   *  `auto`: made by the auto edit. */
+  const makeBeat = async (id: EmotionId, host: Host, at: number, say: string | null, auto: boolean) => {
+    const side = sideOf(host)
     const e = emotion(id)
     const start = Math.min(Math.max(at, trim.start), Math.max(trim.start, end - 0.5))
     const ov: Overlay[] = []
@@ -1298,11 +1333,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const made = await overlayImage(art)
       const hf = 0.3
       const w = hf / (made.ratio * aspect)
-      ov.push({ id: newOverlayId(), src: art, ...made, x: host === 'husky' ? w / 2 + 0.02 : 1 - w / 2 - 0.02, y: 1 - hf / 2 - 0.03, w, rot: 0, start, end: Math.min(end, start + 2.2), animIn: 'pop', animOut: 'pop', loop: 'none', auto })
+      ov.push({ id: newOverlayId(), src: art, ...made, x: side === 'l' ? w / 2 + 0.02 : side === 'm' ? 0.5 : 1 - w / 2 - 0.02, y: 1 - hf / 2 - 0.03, w, rot: 0, start, end: Math.min(end, start + 2.2), animIn: 'pop', animOut: 'pop', loop: 'none', auto })
     } catch {
       // (no sticker: the rest still goes in)
     }
-    const bubble = await makeBubble(say ?? e.say, host, host === 'husky' ? 'l' : 'r', start + 0.15)
+    const bubble = await makeBubble(say ?? e.say, host, side === 'r' ? 'r' : 'l', start + 0.15)
     if (bubble) ov.push({ ...bubble, auto })
     const snd: SoundClip[] = []
     for (const x of e.sounds) {
@@ -1319,7 +1354,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       .map((x) => ({ id: newSceneId(), kind: x.kind, start: start + x.at, end: Math.min(end, start + x.at + x.len), strength: x.strength, auto }))
     return { ov, snd, sc }
   }
-  const addBeat = async (id: EmotionId, host: 'husky' | 'fox') => {
+  const addBeat = async (id: EmotionId, host: Host) => {
     videoRef.current?.pause()
     const b = await makeBeat(id, host, time, null, false)
     dirty.current = true
@@ -1344,7 +1379,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const autoBlocked = (): string | null => {
     if (!isDesktop) return 'Auto edit runs on a computer (it listens to the whole clip).'
     if (!fixedCam) return 'Turn on Fixed camera first (the show is shot from a fixed camera).'
-    if (wornBy('husky') === null || wornBy('fox') === null) return 'Put the Husky Head and the Fox Head on the two hosts first.'
+    if (!cast.length) return 'Put an animal head on each host first (1–3 people, one head each).'
     return null
   }
   // the pauses the auto edit cut (cuts carry no mark of their own)
@@ -1399,9 +1434,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       return showToast("Couldn't caption the clip — see Captions")
     }
     setAutoBusy('Finding the moments…')
-    const ids = { husky: wornBy('husky')!, fox: wornBy('fox')! }
-    const face: HostFaceAt = (h, t) => an.faceAt(ids[h], t)
-    const moments = findMoments(lines, face, sound, { start: trim.start, end })
+    const ids = Object.fromEntries(cast.map((c) => [c.host, c.id])) as Record<Host, number>
+    const face: HostFaceAt = (h, t) => (h in ids ? an.faceAt(ids[h], t) : null)
+    const moments = findMoments(lines, face, sound, { start: trim.start, end }, castHosts)
     let picks: Map<number, Pick> | null = null
     let plan: Plan | null = null
     if (autoBrain === 'gemini' && moments.length && source) {
@@ -1411,7 +1446,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       try {
         const look = framed(moments, heard ? 8 : 24)
         const jpegs = await grabFrames(source, look.map((i) => moments[i].at))
-        const res = await askGemini(moments, look.flatMap((i, k) => (jpegs[k] ? [{ moment: i, jpeg: jpegs[k]! }] : [])), heard ? { audio: heard.blob, t0: trim.start } : undefined)
+        const res = await askGemini(moments, look.flatMap((i, k) => (jpegs[k] ? [{ moment: i, jpeg: jpegs[k]! }] : [])), heard ? { audio: heard.blob, t0: trim.start } : undefined, castHosts)
         picks = res.picks
         plan = res.plan
       } catch (e) {
@@ -1775,7 +1810,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         setExporting((e) => (e ? { ...e, progress: p } : e))
       }
       // (a short: its span, the hosts stacked where they sit through it)
-      const seen = (host: 'husky' | 'fox') => {
+      const seen = (host: Host) => {
         const id = wornBy(host)
         const out: { x0: number; y0: number; x1: number; y1: number }[] = []
         if (short && id != null) for (let t = short.start; t < short.end; t += 1) {
@@ -1788,13 +1823,14 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const title = short?.title ? await makeBubble(short.title, 'bar', 'l', short.start) : null
       const overlays = !short ? snapshot.overlays : [...snapshot.overlays.filter((o) => !o.intro), ...(title ? [{ ...title, x: 0.5, y: 0.1, start: short.start, end: Math.min(short.end, short.start + 3.5), intro: true }] : [])]
       const res = await exportVideo(source, an, (id) => paramsFor(id, snapshot), snapshot.all, { size: outSize, fps: outFps, bitrate: outRate, quality }, onProgress, ac.signal, {
-        ...(short ? { vertical: verticalOf(seen('husky'), seen('fox'), aspect) } : {}),
+        ...(short ? { vertical: verticalOf((castHosts.length ? castHosts : (['husky', 'fox'] as Host[])).map(seen), aspect) } : {}),
         trim: short ? { start: short.start, end: short.end } : snapshot.trim,
         overlays,
         cuts: snapshot.cuts,
         danmaku: snapshot.placed,
         audio: { volume: snapshot.volume, sounds: soundBufs, cuts: snapshot.cuts },
         scenes: snapshot.scenes,
+        hosts: castHosts,
         speeds: snapshot.speeds,
         freezes: snapshot.freezes,
         intro: !short && snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,
@@ -2095,6 +2131,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             )}
             {panel === 'show' && (
               <ShowPanel
+                cast={castHosts}
                 onHost={(id) => void addOverlay({ type: 'art', id })}
                 onEmotion={(id, host) => void addBeat(id, host)}
                 auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0 || autoIntro.current, brain: autoBrain, cutPauses: autoCutPauses, signedIn: !!signedInUser, hook: autoHook, intro: timeMap.intro }}
@@ -2128,6 +2165,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onEffect={addScene}
                 onApply={(m) => void applyMood(m)}
                 onBeat={(id, host) => void addBeat(id, host)}
+                hosts={castHosts}
               />
             )}
             {panel === 'sounds' && (

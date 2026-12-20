@@ -9,6 +9,7 @@
 // tool with no feeling, such as a transition whoosh or a LIVE badge, it's
 // covered by GENERAL). `npm run test:catalog` fails for one in neither.
 
+import { HOSTS } from './show/avatars'
 import type { SceneKind } from './video/scene'
 import { EMOTIONS } from './show/emotions'
 
@@ -168,10 +169,11 @@ export const showEmotionsOf = (mood: string) => EMOTIONS.filter((e) => e.mood ==
  *  sticker and sound groups, and single ids. */
 export const GENERAL = {
   stickerGroups: ['Live'],
-  stickers: ['arrow', 'circle', 'underline', 'show-husky', 'show-fox'],
+  // (each host's plain head; their reactions go by the show templates' moods)
+  stickers: ['arrow', 'circle', 'underline', ...HOSTS.map((h) => `show-${h}`)],
   soundGroups: ['Whoosh', 'Life'],
   // transitions go anywhere there's a cut
   sceneGroups: ['Transition'],
   // the hosts' talk bubbles go with whichever template uses them
-  text: ['say-husky-l', 'say-husky-r', 'say-fox-l', 'say-fox-r', 'say-bar', 'punch', 'punch-hot'],
+  text: [...HOSTS.flatMap((h) => [`say-${h}-l`, `say-${h}-r`]), 'say-bar', 'punch', 'punch-hot'],
 }

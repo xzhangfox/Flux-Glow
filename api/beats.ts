@@ -46,23 +46,33 @@ const MAX_MOMENTS = 1500
 const MAX_CHARS = 60000
 const MAX_FRAMES = 24
 const MAX_JPEG = 80_000 // base64 chars (a 320 px frame is ~20k)
-const CUE = /^(laugh|gasp|smile|brows)(:(husky|fox))?$|^loud$/
+const CUE = /^(laugh|gasp|smile|brows)(:(husky|fox|shiba|alien|bear))?$|^loud$/
+// (same ids as Host in src/lib/show/avatars.ts: the animal head each host wears)
+const HOSTS = ['husky', 'fox', 'shiba', 'alien', 'bear'] as const
+type Host = (typeof HOSTS)[number]
+const NAME: Record<Host, string> = { husky: 'Husky', fox: 'Fox', shiba: 'Shiba', alien: 'Alien', bear: 'Bear' }
+const DUO: Host[] = ['husky', 'fox']
+const isHost = (x: unknown): x is Host => HOSTS.includes(x as Host)
 
-const SYSTEM = `You edit 加州迪斯科 (California Disco), a two-host Chinese talk show filmed from a fixed camera. Husky sits left, Fox sits right; both wear cartoon animal heads. The editor adds a pop-up beat at the funniest moments: a pixel avatar of a host making a reaction, a short speech bubble and a sound effect.
+/** The brief, for the hosts in this video (left to right). */
+const systemFor = (cast: Host[]) => `You edit 加州迪斯科 (California Disco), a ${cast.length === 1 ? 'one-host' : cast.length === 2 ? 'two-host' : 'three-host'} Chinese talk show filmed from a fixed camera. ${seats(cast)}; ${cast.length === 1 ? 'the host wears a cartoon animal head' : cast.length === 2 ? 'both wear cartoon animal heads' : 'all wear cartoon animal heads'}. The editor adds a pop-up beat at the funniest moments: a pixel avatar of a host making a reaction, a short speech bubble and a sound effect.
 
-You get the talk as numbered moments: each caption line with its time and who said it ("husky", "fox", or "?" when unknown), plus moments with no words (a laugh or a gasp between lines). Each may carry cues the editor measured: laugh (laughter heard, ":fox" = who laughs), loud (an outburst), smile:<host> and brows:<host> (that host smiled or raised their brows), gasp:<host> (mouth suddenly wide open). Some moments come with a small video frame (the real hosts, before the animal heads are added; Husky on the left, Fox on the right). Use the words first, the cues and frames to judge how it landed and who reacts.
+You get the talk as numbered moments: each caption line with its time and who said it (${cast.map((h) => `"${h}"`).join(', ')}, or "?" when unknown), plus moments with no words (a laugh or a gasp between lines). Each may carry cues the editor measured: laugh (laughter heard, ":${cast[cast.length - 1]}" = who laughs), loud (an outburst), smile:<host> and brows:<host> (that host smiled or raised their brows), gasp:<host> (mouth suddenly wide open). Some moments come with a small video frame (the real hosts, before the animal heads are added; ${cast.map((h, i) => `${NAME[h]} ${cast.length === 1 ? 'in the middle' : i === 0 ? 'on the left' : i === cast.length - 1 ? 'on the right' : 'in the middle'}`).join(', ')}). Use the words first, the cues and frames to judge how it landed and who reacts.
 
 Pick the moments that deserve a beat. For each, choose:
 - emotion, one of:
 ${IDS.map((id) => `  - ${id}: ${EMOTIONS[id]}`).join('\n')}
-- host: whose reaction it is. Often the listener reacting to the other's line (Fox announces news, Husky is shocked), sometimes the speaker (laughing at their own joke, fake crying).
+- host: whose reaction it is. ${cast.length === 1 ? 'There is one host: always ' + cast[0] + '.' : `Often a listener reacting to another's line (${NAME[cast[cast.length - 1]]} announces news, ${NAME[cast[0]]} is shocked), sometimes the speaker (laughing at their own joke, fake crying).`}
 - say: the bubble, at most 8 Chinese characters (or 3 short English words), in the show's playful roast tone. Reuse the line's own words when they are short and punchy.
 
 Pick at most one beat per 3 seconds, and only moments that land; leave flat lines out. A real laugh after a line is the strongest sign a line landed. Answer in the language of the captions.`
 
+const seats = (cast: Host[]) =>
+  cast.length === 1 ? `${NAME[cast[0]]} sits alone` : cast.length === 2 ? `${NAME[cast[0]]} sits left, ${NAME[cast[1]]} sits right` : `${NAME[cast[0]]} sits left, ${NAME[cast[1]]} in the middle, ${NAME[cast[2]]} right`
+
 const LISTEN = `
 
-You also get the episode's sound: listen to all of it before you answer. Hear how each line is said (deadpan, sarcastic, teasing, fake-serious), the timing of the comeback, and who laughs at whose joke. Trust what you hear over the measured cues. The two hosts are close friends who roast each other — never a couple.
+You also get the episode's sound: listen to all of it before you answer. Hear how each line is said (deadpan, sarcastic, teasing, fake-serious), the timing of the comeback, and who laughs at whose joke. Trust what you hear over the measured cues. The hosts are close friends who roast each other — never a couple.
 
 Then plan the edit, the way a professional short-video editor would after watching the whole thing. Refer to moments only by their numbers.
 - For each pick, setup: the number of the moment where that joke's setup begins (the line that makes the punchline land; the pick's own number when it needs none). The setup is kept, and the beat lands on the punchline.
@@ -81,7 +91,7 @@ const SCHEMA = {
         properties: {
           moment: { type: 'integer' },
           emotion: { type: 'string', enum: IDS },
-          host: { type: 'string', enum: ['husky', 'fox'] },
+          host: { type: 'string', enum: DUO as string[] },
           say: { type: 'string' },
         },
         required: ['moment', 'emotion', 'host', 'say'],
@@ -114,11 +124,20 @@ interface Moment {
   text: string
   start: number
   end: number
-  who: 'husky' | 'fox' | null
+  who: Host | null
   cues: string[]
 }
 
-function read(body: unknown): { moments: Moment[]; frames: { moment: number; jpeg: string }[] } {
+/** A schema with the hosts allowed narrowed to `cast`. */
+const forCast = <T extends typeof SCHEMA>(schema: T, cast: Host[]): T => ({
+  ...schema,
+  properties: { ...schema.properties, picks: { ...schema.properties.picks, items: { ...schema.properties.picks.items, properties: { ...schema.properties.picks.items.properties, host: { type: 'string', enum: cast } } } } },
+})
+
+function read(body: unknown): { moments: Moment[]; frames: { moment: number; jpeg: string }[]; cast: Host[] } {
+  // who's in it, left to right (1–3 different heads; else the usual pair)
+  const rawCast = (body as { cast?: unknown })?.cast
+  const cast = Array.isArray(rawCast) && rawCast.length >= 1 && rawCast.length <= 3 && rawCast.every(isHost) && new Set(rawCast).size === rawCast.length ? (rawCast as Host[]) : DUO
   const raw = (body as { moments?: unknown })?.moments
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_MOMENTS) throw new AuthError(400, `Send 1–${MAX_MOMENTS} moments.`)
   let chars = 0
@@ -129,7 +148,7 @@ function read(body: unknown): { moments: Moment[]; frames: { moment: number; jpe
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new AuthError(400, 'Each moment needs start and end.')
     const cues = Array.isArray(m?.cues) ? m.cues.filter((c): c is string => typeof c === 'string' && CUE.test(c)).slice(0, 8) : []
     chars += text.length
-    return { text, start, end, cues, who: m?.who === 'husky' || m?.who === 'fox' ? m.who : null } as Moment
+    return { text, start, end, cues, who: isHost(m?.who) && cast.includes(m.who) ? m.who : null } as Moment
   })
   if (chars > MAX_CHARS) throw new AuthError(413, 'Too much text for one call.')
   const rawFrames = (body as { frames?: unknown }).frames
@@ -138,7 +157,7 @@ function read(body: unknown): { moments: Moment[]; frames: { moment: number; jpe
       ? [{ moment: f.moment as number, jpeg: f.jpeg }]
       : [],
   )
-  return { moments, frames }
+  return { moments, frames, cast }
 }
 
 const isIdx = (x: unknown, n: number): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) < n
@@ -167,7 +186,7 @@ export async function POST(req: Request): Promise<Response> {
     const got = await body(req).catch((e) => {
       throw e instanceof AuthError ? e : new AuthError(400, 'The request couldn’t be read.')
     })
-    const { moments, frames } = read(got.json)
+    const { moments, frames, cast } = read(got.json)
     const audio = got.audio
     // (the sound's start on the captions' clock: times are given from it)
     const t0 = audio ? Math.max(0, Number((got.json as { t0?: unknown })?.t0) || 0) : 0
@@ -185,9 +204,9 @@ export async function POST(req: Request): Promise<Response> {
       model: MODEL,
       contents: [{ role: 'user', parts }],
       config: {
-        systemInstruction: audio ? SYSTEM + LISTEN : SYSTEM,
+        systemInstruction: audio ? systemFor(cast) + LISTEN : systemFor(cast),
         responseMimeType: 'application/json',
-        responseJsonSchema: audio ? LISTEN_SCHEMA : SCHEMA,
+        responseJsonSchema: forCast(audio ? LISTEN_SCHEMA : SCHEMA, cast),
         // (planning a whole episode wants more thought than picking beats)
         thinkingConfig: { thinkingLevel: audio ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW },
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
@@ -201,7 +220,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     // (checked again: the app only trusts what it can place)
     const picks = (parsed.picks ?? [])
-      .filter((p) => Number.isInteger(p.moment) && p.moment >= 0 && p.moment < moments.length && IDS.includes(p.emotion as EmotionId) && (p.host === 'husky' || p.host === 'fox'))
+      .filter((p) => Number.isInteger(p.moment) && p.moment >= 0 && p.moment < moments.length && IDS.includes(p.emotion as EmotionId) && isHost(p.host) && cast.includes(p.host))
       .map((p) => ({ moment: p.moment, emotion: p.emotion, host: p.host, say: String(p.say ?? '').trim().slice(0, 16), ...(audio && isIdx(p.setup, moments.length) && p.setup! <= p.moment ? { setup: p.setup } : {}) }))
     const n = moments.length
     const ok = (x: Span | undefined): x is Span => !!x && isIdx(x.from, n) && isIdx(x.to, n) && x.from <= x.to

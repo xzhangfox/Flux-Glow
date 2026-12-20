@@ -1,6 +1,6 @@
 import { CJK_HEAVY, PIXEL, fontReady } from './textFonts'
 import { ANIM_EMOJI, EMOJI_3D } from './stickerPacks'
-import { REACTIONS, cyberGlitch, hostCanvas } from './show/avatars'
+import { BUBBLE, HOSTS, HOST_LABEL, REACTIONS, cyberGlitch, hostCanvas, type Host } from './show/avatars'
 import type { AnimationConfigWithData } from 'lottie-web'
 
 // Stickers for a captured/edited photo. Every sticker — preset art, emoji,
@@ -296,10 +296,8 @@ export const TEXT_STYLES: TextStyle[] = [
   { id: 'tube', label: 'Neon tube' },
   { id: 'cyber', label: 'Cyber' },
   { id: 'cursive', label: 'Ink' },
-  { id: 'say-husky-l', label: 'Husky ◀' },
-  { id: 'say-husky-r', label: 'Husky ▶' },
-  { id: 'say-fox-l', label: 'Fox ◀' },
-  { id: 'say-fox-r', label: 'Fox ▶' },
+  // the hosts' talk bubbles, one pair (tail left / right) for each head
+  ...HOSTS.flatMap((h) => [{ id: `say-${h}-l`, label: `${HOST_LABEL[h]} ◀` }, { id: `say-${h}-r`, label: `${HOST_LABEL[h]} ▶` }]),
   { id: 'say-bar', label: 'Title bar' },
   { id: 'horror', label: 'Horror' },
   { id: 'shock', label: 'Shock' },
@@ -341,10 +339,7 @@ const SANS = `Manrope, "Arial Black", Arial, ${CJK_HEAVY}`
 const SMILEY = `"Smiley Sans", ${CJK_HEAVY}`
 const SERIF = '"Noto Serif SC", "Songti SC", serif'
 const FONT: Record<string, string> = {
-  'say-husky-l': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
-  'say-husky-r': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
-  'say-fox-l': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
-  'say-fox-r': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
+  ...Object.fromEntries(HOSTS.flatMap((h) => [`say-${h}-l`, `say-${h}-r`]).map((id) => [id, `400 %SIZE% ${PIXEL}, ${SMILEY}`])),
   'say-bar': `400 %SIZE% ${PIXEL}, ${SMILEY}`,
   horror: `400 %SIZE% Creepster, "Ma Shan Zheng", cursive`,
   shock: `400 %SIZE% Bangers, "ZCOOL QingKe HuangYou", ${CJK_HEAVY}`,
@@ -485,11 +480,8 @@ export function textCanvas(text: string, style: string): HTMLCanvasElement {
 
   lines.forEach((line, i) => {
     const y = y0 + i * lineH
-    switch (style) {
-      case 'say-husky-l':
-      case 'say-husky-r':
-      case 'say-fox-l':
-      case 'say-fox-r':
+    // (every host's bubble letters are the same)
+    switch (style.startsWith('say-') ? 'say-bar' : style) {
       case 'say-bar': {
         // bold neon pixel letters on a 3D block: a thin ink edge, a stepped
         // ink extrusion down-right and a magenta side; each layer drawn twice,
@@ -786,7 +778,7 @@ function textRandom(text: string, salt = 0) {
 function sayBubble(ctx: CanvasRenderingContext2D, cx: number, cy: number, tw: number, bh: number, style: string) {
   const u = 10
   const snap = (v: number) => Math.round(v / u) * u
-  const fox = style.includes('fox')
+  const host = (HOSTS.find((h) => style.startsWith(`say-${h}-`)) ?? 'fox') as Host
   const right = style.endsWith('-r')
   const bar = style === 'say-bar'
   const w = snap(tw + (bar ? 160 : 110))
@@ -814,7 +806,7 @@ function sayBubble(ctx: CanvasRenderingContext2D, cx: number, cy: number, tw: nu
   // a thick block: an ink edge round the whole volume, a darker side going
   // three blocks down-right, a thinner ink line round the face, then the face
   // with a light top-left and dark bottom-right bevel
-  const [face, light, dark] = bar || fox ? ['#ffc79a', '#ffe6d1', '#e08a52'] : ['#d6cdff', '#f1edff', '#9d8de8']
+  const [face, light, dark] = BUBBLE[bar ? 'fox' : host]
   for (let k = 3; k >= 0; k--) paint('#241a3d', 2 * u, k * u, k * u)
   for (let k = 3; k >= 1; k--) paint('#4b3b80', 0, k * u, k * u)
   paint('#241a3d', u, 0, 0)
