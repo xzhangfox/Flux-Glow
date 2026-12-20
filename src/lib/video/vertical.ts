@@ -13,7 +13,7 @@ export interface Crop {
 }
 
 /** What goes in the 9:16 frame: one crop filling it, or two stacked. */
-export type Vertical = { crops: [Crop] | [Crop, Crop] }
+export type Vertical = { crops: Crop[] }
 
 const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]
 
@@ -35,12 +35,13 @@ function around(boxes: Box[], aspect: number, shape: number): Crop {
   return { x, y, w, h }
 }
 
-/** The layout for a clip: both hosts seen → stacked (`top` above
- *  `bottom`); one → that one, filling the frame; none → the middle. */
-export function verticalOf(top: Box[], bottom: Box[], aspect: number): Vertical {
-  if (top.length && bottom.length) return { crops: [around(top, aspect, 9 / 8), around(bottom, aspect, 9 / 8)] }
-  const one = top.length ? top : bottom
-  if (one.length) return { crops: [around(one, aspect, 9 / 16)] }
+/** The layout for a clip, from where each host (left to right) is seen in
+ *  it: two or three seen → stacked in that order, top down; one → that
+ *  one, filling the frame; none → the middle. */
+export function verticalOf(seen: Box[][], aspect: number): Vertical {
+  // (each host seen gets a band: one fills it, two or three stack)
+  const on = seen.filter((b) => b.length)
+  if (on.length) return { crops: on.map((b) => around(b, aspect, (9 / 16) * on.length)) }
   const w = Math.min(1, 9 / 16 / aspect)
   return { crops: [{ x: (1 - w) / 2, y: 0, w, h: 1 }] }
 }
@@ -54,9 +55,7 @@ export function drawVertical(ctx: CanvasRenderingContext2D, src: CanvasImageSour
     const y1 = Math.round(((i + 1) * H) / n)
     ctx.drawImage(src, c.x * src.width, c.y * src.height, c.w * src.width, c.h * src.height, 0, y0, W, y1 - y0)
   })
-  if (n === 2) {
-    // (a thin seam between the two)
-    ctx.fillStyle = 'rgba(0,0,0,0.85)'
-    ctx.fillRect(0, Math.round(H / 2) - Math.round(H / 400), W, Math.round(H / 200))
-  }
+  // (a thin seam between each two)
+  ctx.fillStyle = 'rgba(0,0,0,0.85)'
+  for (let i = 1; i < n; i++) ctx.fillRect(0, Math.round((i * H) / n) - Math.round(H / 400), W, Math.round(H / 200))
 }

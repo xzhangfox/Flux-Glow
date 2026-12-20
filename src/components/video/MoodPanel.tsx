@@ -3,7 +3,8 @@ import { findArt, artThumb, TEXT_STYLES } from '../../lib/stickers'
 import { findSound, playSound } from '../../lib/video/sounds'
 import { SCENES, type SceneKind } from '../../lib/video/scene'
 import { showEmotionsOf, type Mood } from '../../lib/moods'
-import type { EmotionId } from '../../lib/show/emotions'
+import type { Host } from '../../lib/show/avatars'
+import { DUO, type EmotionId } from '../../lib/show/emotions'
 import { IconPlay, IconPlus } from '../icons'
 import MoodChips, { moodSample, useMood } from '../MoodChips'
 import { StylePreview } from '../StickerPanel'
@@ -12,12 +13,12 @@ import { StylePreview } from '../StickerPanel'
 // stickers, sounds and scene effects made for it, each added at the playhead
 // with a tap — or the whole set at once.
 
-export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply, onBeat }: { onBeat: (id: EmotionId, host: 'husky' | 'fox') => void; onText: (text: string, style: string) => void; onSticker: (id: string) => void; onSound: (id: string) => void; onEffect: (k: SceneKind) => void; onApply: (m: Mood) => void }) {
+export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply, onBeat, hosts: worn = [] }: { onBeat: (id: EmotionId, host: Host) => void; hosts?: Host[]; onText: (text: string, style: string) => void; onSticker: (id: string) => void; onSound: (id: string) => void; onEffect: (k: SceneKind) => void; onApply: (m: Mood) => void }) {
   const [mood, setMood] = useMood()
   const [heard, setHeard] = useState<string | null>(null)
   const sample = moodSample(mood)
-  // the show hosts' reactions filed under this mood (both hosts)
-  const hosts = showEmotionsOf(mood.id).flatMap((e) => (['husky', 'fox'] as const).map((host) => ({ e, host, art: findArt(`show-${host}-${e.id}`) })))
+  // the show hosts' reactions filed under this mood: the heads worn (else the usual pair)
+  const hosts = showEmotionsOf(mood.id).flatMap((e) => (worn.length ? worn : DUO).map((host) => ({ e, host, art: findArt(`show-${host}-${e.id}`) })))
   const row = 'flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1'
   const head = 'text-[10.5px] font-semibold uppercase tracking-wide text-white/45 mb-1'
   return (

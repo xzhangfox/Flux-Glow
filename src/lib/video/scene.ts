@@ -1,4 +1,4 @@
-import { REACTIONS, hostCanvas } from '../show/avatars'
+import { REACTIONS, hostCanvas, HOST_COLOR, type Host } from '../show/avatars'
 
 // Scene effects: whole-frame effects for a stretch of the video — a flash,
 // a shake, a zoom punch, blur, glitch, colour looks, light leaks — and
@@ -107,6 +107,9 @@ export interface SceneClip {
   /** A transition over a cut: the part cut out (source seconds), not
    *  counted in its time, so it covers the picture right where the cut is. */
   skip?: [number, number]
+  /** The hosts a transition shows, left to right, when set; else the
+   *  video's own (drawScenes' `hosts`). */
+  cast?: Host[]
 }
 
 export const sceneLabel = (k: SceneKind) => SCENES.find((s) => s.id === k)?.label ?? k
@@ -140,14 +143,16 @@ function canvasOf(c: HTMLCanvasElement | null, w: number, h: number) {
 export const sceneAt = (list: SceneClip[], t: number) => list.some((s) => t >= s.start && t < s.end)
 
 /** Draws the scene effects on at `t` onto `ctx` (its canvas holds the
- *  frame, W × H). */
-export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: number, W: number, H: number) {
+ *  frame, W × H). `hosts`: the video's hosts, left to right (the animal
+ *  heads worn), whose pixel heads and colours the transitions use. */
+export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: number, W: number, H: number, hosts: Host[] = DUO) {
   const on = list.filter((s) => t >= s.start && t < s.end)
   if (!on.length) return
   // Camera moves first (they move the picture), then looks, then particles.
   const order: Record<string, number> = { Camera: 0, Look: 1, Particles: 2, Transition: 3 }
   on.sort((a, b) => order[SCENES.find((s) => s.id === a.kind)!.group] - order[SCENES.find((s) => s.id === b.kind)!.group])
   for (const s of on) {
+    cast = s.cast?.length ? s.cast : hosts.length ? hosts : DUO
     const cut = s.skip ? s.skip[1] - s.skip[0] : 0
     const k = t - s.start - (s.skip && t >= s.skip[1] ? cut : 0)
     const len = s.end - s.start - cut
@@ -161,8 +166,8 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         const p = clamp01(k / len)
         const c = 1 - Math.abs(2 * p - 1)
         if (p > 0.5) shakePicture(ctx, W, H, (1 - c) < 0.35 ? 0.03 * (1 - (1 - c) / 0.35) : 0, k)
-        const cols = ['#8a6cff', '#ff8a3d', '#2a1550', '#ffd1b8', '#b9a6ff']
-        const riders = ['husky-lol', 'fox-shocked', 'husky-extra', 'fox-lol', 'husky-shocked']
+        const cols = [col(0), col(-1), '#2a1550', light(1), light(0)]
+        const riders = ['lol', 'shocked', 'extra', 'lol', 'shocked'].map((e, i) => nth(i, e))
         const n = cols.length
         const slant = H * 0.35
         const lag = 0.08
@@ -193,8 +198,8 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         if (c > 0.6) {
           const b = backOut(clamp01((c - 0.6) / 0.4))
           star(ctx, W / 2, H / 2, H * 0.48 * b, H * 0.3 * b, 14, k * 2, '#ffe14d', DISCO_INK)
-          head(ctx, 'husky-lol', W / 2 - H * 0.2 * b, H / 2, H * 0.42 * b, -0.15)
-          head(ctx, 'fox-lol', W / 2 + H * 0.2 * b, H / 2, H * 0.42 * b, 0.15)
+          head(ctx, lhs('lol'), W / 2 - H * 0.2 * b, H / 2, H * 0.42 * b, -0.15)
+          head(ctx, rhs('lol'), W / 2 + H * 0.2 * b, H / 2, H * 0.42 * b, 0.15)
         }
         break
       }
@@ -203,9 +208,9 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         // is covered, some of them the hosts' heads, then pop out again.
         const c = 1 - Math.abs(2 * clamp01(k / len) - 1)
         const cell = Math.ceil(Math.max(W, H) / 14)
-        const cols = ['#8a6cff', '#ff8a3d', '#2a1550', '#ffd1b8']
+        const cols = [col(0), col(-1), '#2a1550', light(-1)]
         const half = k / len > 0.5 ? 1 : 0
-        const faces = ['husky-lol', 'fox-lol', 'husky-shocked', 'fox-extra']
+        const faces = ['lol', 'lol', 'shocked', 'extra'].map((e, i) => nth(i, e))
         for (let y = 0, j = 0; y < H; y += cell)
           for (let x = 0; x < W; x += cell, j++) {
             const r = rnd(j, 7 + half)
@@ -279,8 +284,8 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         // (each host in their own corner, unimpressed)
         const peek = backOut(clamp01((shut - 0.3) / 0.45))
         const hs = H * 0.4
-        head(ctx, 'husky-eyeroll', W * 0.13, H * (1.15 - 0.32 * peek), hs, 0.2)
-        head(ctx, 'fox-speechless', W * 0.87, H * (1.15 - 0.32 * peek), hs, -0.2)
+        head(ctx, lhs('eyeroll'), W * 0.13, H * (1.15 - 0.32 * peek), hs, 0.2)
+        head(ctx, rhs('speechless'), W * 0.87, H * (1.15 - 0.32 * peek), hs, -0.2)
         break
       }
       case 'tr-disco': {
@@ -312,8 +317,8 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         // (the hosts bopping in from the sides)
         const inn = backOut(clamp01(c * 1.5))
         const bop = Math.abs(Math.sin(k * 14)) * H * 0.05
-        head(ctx, 'husky-extra', -H * 0.3 + (W * 0.2 + H * 0.3) * inn, H * 0.7 - bop, H * 0.42, Math.sin(k * 14) * 0.2)
-        head(ctx, 'fox-lol', W + H * 0.3 - (W * 0.2 + H * 0.3) * inn, H * 0.7 - (H * 0.05 - bop), H * 0.42, -Math.sin(k * 14) * 0.2)
+        head(ctx, lhs('extra'), -H * 0.3 + (W * 0.2 + H * 0.3) * inn, H * 0.7 - bop, H * 0.42, Math.sin(k * 14) * 0.2)
+        head(ctx, rhs('lol'), W + H * 0.3 - (W * 0.2 + H * 0.3) * inn, H * 0.7 - (H * 0.05 - bop), H * 0.42, -Math.sin(k * 14) * 0.2)
         if (p > 0.4) confetti(ctx, W / 2, H / 2, (p - 0.4) * 1.6, W, H, 60)
         ctx.globalAlpha = Math.max(0, (c - 0.7) / 0.3) ** 1.5
         ctx.fillStyle = '#fff'
@@ -340,7 +345,7 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         ctx.fillRect(0, 0, W, H)
         ctx.globalAlpha = 1
         if (c > 0.55) {
-          const id = tick % 4 < 2 ? 'fox-shocked' : 'husky-shocked'
+          const id = tick % 4 < 2 ? rhs('shocked') : lhs('shocked')
           const s = H * 0.9 * (0.9 + 0.1 * rnd(tick, 31))
           const off = (rnd(tick, 32) - 0.5) * W * 0.04
           ctx.globalCompositeOperation = 'lighter'
@@ -387,7 +392,7 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         }
         // (the fox dashing across, a trail behind)
         const fx = W * 1.3 - p * W * 1.6
-        for (let i = 5; i >= 0; i--) head(ctx, 'fox-extra', fx + i * H * 0.12, H * 0.5, H * 0.55, -0.15, i ? 0.12 : 1)
+        for (let i = 5; i >= 0; i--) head(ctx, rhs('extra'), fx + i * H * 0.12, H * 0.5, H * 0.55, -0.15, i ? 0.12 : 1)
         break
       }
       case 'tr-crash': {
@@ -401,7 +406,7 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         if (p > 0.38) {
           const b = c * c
           const R = Math.hypot(W, H) * 0.75
-          star(ctx, W / 2, H / 2, R * b, R * b * 0.72, 16, k * 1.5, '#ff8a3d', DISCO_INK)
+          star(ctx, W / 2, H / 2, R * b, R * b * 0.72, 16, k * 1.5, col(-1), DISCO_INK)
           star(ctx, W / 2, H / 2, R * b * 0.72, R * b * 0.52, 16, -k * 1.5, '#ffe14d', null)
           star(ctx, W / 2, H / 2, R * b * 0.42, R * b * 0.3, 12, k * 3, '#fff', null)
           rays(ctx, W, H, W / 2, H / 2, 30, c, DISCO_INK)
@@ -409,15 +414,18 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         if (p < 0.5) {
           const q = p / 0.5
           const e = q * q * (3 - 2 * q)
-          head(ctx, 'husky-shocked', -hs + (W / 2 - hs * 0.3 + hs) * e, H * 0.52, hs, e * 0.3)
-          head(ctx, 'fox-shocked', W + hs - (W / 2 - hs * 0.3 + hs) * e, H * 0.52, hs, -e * 0.3)
+          head(ctx, lhs('shocked'), -hs + (W / 2 - hs * 0.3 + hs) * e, H * 0.52, hs, e * 0.3)
+          head(ctx, rhs('shocked'), W + hs - (W / 2 - hs * 0.3 + hs) * e, H * 0.52, hs, -e * 0.3)
+          // (a third host drops in from the top into the pile)
+          if (cast.length > 2) head(ctx, nth(1, 'shocked'), W / 2, -hs + (H * 0.42 + hs) * e, hs * 0.9, 0)
           rays(ctx, W, H, W / 2, H / 2, 40, q, 'rgba(255,255,255,0.85)')
         }
         if (p >= 0.5) {
           const q = (p - 0.5) / 0.5
           const e = backOut(q)
-          head(ctx, 'husky-lol', W / 2 - hs * 0.3 - W * 0.6 * e, H * 0.52 - H * 0.5 * q * (1 - q) * 2, hs * (1 - 0.3 * q), -q * 3)
-          head(ctx, 'fox-lol', W / 2 + hs * 0.3 + W * 0.6 * e, H * 0.52 - H * 0.5 * q * (1 - q) * 2, hs * (1 - 0.3 * q), q * 3)
+          head(ctx, lhs('lol'), W / 2 - hs * 0.3 - W * 0.6 * e, H * 0.52 - H * 0.5 * q * (1 - q) * 2, hs * (1 - 0.3 * q), -q * 3)
+          head(ctx, rhs('lol'), W / 2 + hs * 0.3 + W * 0.6 * e, H * 0.52 - H * 0.5 * q * (1 - q) * 2, hs * (1 - 0.3 * q), q * 3)
+          if (cast.length > 2) head(ctx, nth(1, 'lol'), W / 2, H * 0.42 - (H * 0.42 + hs) * e, hs * 0.9 * (1 - 0.3 * q), q * 2)
         }
         ctx.globalAlpha = Math.max(0, 1 - Math.abs(p - 0.5) / 0.06)
         ctx.fillStyle = '#fff'
@@ -437,7 +445,7 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
         ctx.fillStyle = grd
         ctx.fillRect(0, 0, W, H)
         rays(ctx, W, H, W / 2, H / 2, 36, c, 'rgba(255,255,255,0.5)')
-        const ids = ['husky-lol', 'fox-lol', 'husky-shocked', 'fox-shocked', 'husky-extra', 'fox-extra', 'husky-eyeroll', 'fox-speechless']
+        const ids = ['lol', 'lol', 'shocked', 'shocked', 'extra', 'extra', 'eyeroll', 'speechless'].map((e, i) => nth(i, e))
         const R = Math.hypot(W, H) * 0.75
         for (let i = 0; i < 46; i++) {
           const a = rnd(i, 51) * Math.PI * 2
@@ -447,7 +455,7 @@ export function drawScenes(ctx: CanvasRenderingContext2D, list: SceneClip[], t: 
           head(ctx, ids[i % ids.length], W / 2 + Math.cos(a) * d, H / 2 + Math.sin(a) * d * 0.8, s, (rnd(i, 54) - 0.5) * 8 * p)
         }
         const b = backOut(clamp01(c * 1.6))
-        head(ctx, p < 0.5 ? 'husky-lol' : 'fox-lol', W / 2, H / 2, H * 0.55 * b * (0.6 + 0.4 * c), 0)
+        head(ctx, p < 0.5 ? lhs('lol') : rhs('lol'), W / 2, H / 2, H * 0.55 * b * (0.6 + 0.4 * c), 0)
         break
       }
       case 'flash': {
@@ -1034,6 +1042,19 @@ const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
 /** Overshoots a little and settles: a pop. */
 const backOut = (x: number) => 1 + 2.70158 * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2
 const DISCO_INK = '#241a3d'
+
+// Who the transitions show: the clip's cast, left to right.
+const DUO: Host[] = ['husky', 'fox']
+let cast: Host[] = DUO
+/** The leftmost / rightmost host's reaction `e` (e.g. lol), as a sprite id. */
+const lhs = (e: string) => `${cast[0]}-${e}`
+const rhs = (e: string) => `${cast[cast.length - 1]}-${e}`
+/** Host `i` (going round the cast)'s reaction `e`. */
+const nth = (i: number, e: string) => `${cast[i % cast.length]}-${e}`
+/** Host `i`'s colour, bold or light (negative: from the right). */
+const hostAt = (i: number) => cast[((i % cast.length) + cast.length) % cast.length]
+const col = (i: number) => HOST_COLOR[hostAt(i)][0]
+const light = (i: number) => HOST_COLOR[hostAt(i)][1]
 
 // The hosts' pixel heads (show/avatars.ts), drawn once each at their
 // reaction's end pose.

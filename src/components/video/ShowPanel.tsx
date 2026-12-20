@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ART, artThumb } from '../../lib/stickers'
 import { cardImage, type Badge, type CardSpec } from '../../lib/show/card'
+import { HOSTS, HOST_LABEL, type Host } from '../../lib/show/avatars'
 import { EMOTIONS, type EmotionId, type Short } from '../../lib/show/emotions'
 import { IconImage, IconPlus } from '../icons'
 
@@ -8,7 +9,7 @@ import { IconImage, IconPlus } from '../icons'
 // bubbles that sit by whoever is talking, a title bar, and the B-roll insert
 // card cut to for a moment (photo + one line, a holiday corner, a reveal).
 
-export type BubbleWho = 'husky' | 'fox' | 'bar'
+export type BubbleWho = Host | 'bar'
 
 const seg = (on: boolean) => `h-8 px-3 rounded-full text-[11.5px] font-semibold flex-shrink-0 border transition ${on ? 'bg-white text-black border-white' : 'bg-white/[0.06] text-white/80 border-white/10'}`
 const field = 'w-full min-w-0 h-9 px-3 rounded-xl bg-white/[0.08] border border-white/15 text-[13px] text-white placeholder:text-white/40 outline-none focus:border-primary/70'
@@ -17,10 +18,12 @@ const head = 'text-[10.5px] font-semibold uppercase tracking-wide text-white/45 
 /** m:ss.s */
 const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 
-export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPauses, onHook, onClearIntro, onClearAuto, shorts = [], onShort, onSeekShort, onBubble, onCard, editing, onDoneEditing }: {
+export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain, onCutPauses, onHook, onClearIntro, onClearAuto, shorts = [], onShort, onSeekShort, onBubble, onCard, editing, onDoneEditing }: {
+  /** the hosts in this video, left to right: the animal heads worn (none: all are offered) */
+  cast?: Host[]
   onHost: (artId: string) => void
   /** a whole emotion beat (sticker, bubble, sounds, effect) for a host at the playhead */
-  onEmotion: (id: EmotionId, host: 'husky' | 'fox') => void
+  onEmotion: (id: EmotionId, host: Host) => void
   /** the auto edit: why it can't run (or null), what it's doing (or null), whether it's made anything */
   auto: { blocked: string | null; busy: string | null; made: boolean; brain: 'rules' | 'gemini'; cutPauses: boolean; signedIn: boolean; hook: boolean; intro: { s0: number; s1: number } | null }
   onAuto: () => void
@@ -40,8 +43,17 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPause
 }) {
   const [tab, setTab] = useState<'talk' | 'card'>(editing ? 'card' : 'talk')
   const [text, setText] = useState('')
-  const [who, setWho] = useState<BubbleWho>('fox')
-  const [tail, setTail] = useState<'l' | 'r'>('r')
+  // the hosts offered: whoever's heads are worn, else every head
+  const shown = cast.length ? cast : HOSTS
+  // (the tail points at them: left of the middle → their bubble sits to their right)
+  //  (as the editor places them: the rightmost, or one alone, on the right; no heads worn: the husky left, the rest right)
+  const tailOf = (h: Host): 'l' | 'r' => (!cast.length ? (h === 'husky' ? 'l' : 'r') : cast.indexOf(h) === cast.length - 1 ? 'r' : 'l')
+  const [pick, setWho] = useState<BubbleWho>(shown[shown.length - 1])
+  // (a head taken off since: the rightmost one now)
+  const who: BubbleWho = pick === 'bar' || shown.includes(pick) ? pick : shown[shown.length - 1]
+  const host: Host = who === 'bar' ? shown[shown.length - 1] : who
+  const [tailPick, setTail] = useState<'l' | 'r' | null>(null)
+  const tail = tailPick ?? (who === 'bar' ? 'l' : tailOf(who))
   const hosts = ART.filter((a) => a.group === 'Show')
 
   return (
@@ -126,28 +138,37 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPause
           )}
 
           <p className={head}>Emotions · sticker, bubble, sound and effect in one</p>
-          <div className="flex gap-1.5 mb-1.5">
-            {(['husky', 'fox'] as const).map((h) => (
-              <button key={h} onClick={() => setWho(h)} className={seg((who === 'bar' ? 'fox' : who) === h)}>
-                {h === 'husky' ? 'Husky' : 'Fox'}
+          {!cast.length && <p className="text-[10.5px] text-white/45 mb-1.5">No animal head on anyone yet: every head is here. Put heads on in Effects and only theirs show.</p>}
+          <div className="flex gap-1.5 mb-1.5 overflow-x-auto no-scrollbar">
+            {shown.map((h) => (
+              <button
+                key={h}
+                onClick={() => {
+                  setWho(h)
+                  setTail(null)
+                }}
+                className={seg(host === h)}
+              >
+                <img src={artThumb(hosts.find((a) => a.host === h)!)} alt="" className="w-5 h-5 -ml-1 mr-1 inline-block object-contain" draggable={false} />
+                {HOST_LABEL[h]}
               </button>
             ))}
           </div>
           <div className="flex flex-wrap gap-1.5 mb-3">
             {EMOTIONS.map((e) => (
-              <button key={e.id} onClick={() => onEmotion(e.id, who === 'husky' ? 'husky' : 'fox')} aria-label={`Add ${e.label}`} className="h-9 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] text-white/85 flex items-center gap-1 active:scale-95 transition">
+              <button key={e.id} onClick={() => onEmotion(e.id, host)} aria-label={`Add ${e.label}`} className="h-9 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] text-white/85 flex items-center gap-1 active:scale-95 transition">
                 <span className="text-[15px] leading-none">{e.icon}</span>
                 {e.label}
               </button>
             ))}
           </div>
 
-          {(['husky', 'fox'] as const).map((h) => (
+          {shown.map((h) => (
             <div key={h}>
-              <p className={head}>{h === 'husky' ? 'Husky' : 'Fox'}</p>
+              <p className={head}>{HOST_LABEL[h]}</p>
               <div className="flex flex-wrap gap-2 mb-3">
                 {hosts
-                  .filter((a) => a.host?.startsWith(h))
+                  .filter((a) => a.host === h || a.host?.startsWith(`${h}-`))
                   .map((a) => (
                     <button key={a.id} onClick={() => onHost(a.id)} aria-label={`Add ${h} ${a.label}`} className="w-14 flex flex-col items-center gap-1 active:scale-95 transition">
                       <span className="w-14 h-14 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center">
@@ -169,21 +190,21 @@ export function ShowPanel({ onHost, onEmotion, auto, onAuto, onBrain, onCutPause
             </button>
           </div>
           <div className="flex gap-1.5 mb-1.5 overflow-x-auto no-scrollbar">
-            {(['husky', 'fox', 'bar'] as const).map((w) => (
+            {[...shown, 'bar' as const].map((w) => (
               <button
                 key={w}
                 onClick={() => {
                   setWho(w)
-                  // (the tail points at them: the husky sits left, the fox right)
-                  if (w !== 'bar') setTail(w === 'husky' ? 'l' : 'r')
+                  // (the tail points at them, by where they sit)
+                  setTail(null)
                 }}
                 className={seg(who === w)}
               >
-                {w === 'husky' ? 'Husky says' : w === 'fox' ? 'Fox says' : 'Title bar'}
+                {w === 'bar' ? 'Title bar' : `${HOST_LABEL[w]} says`}
               </button>
             ))}
             {who !== 'bar' && (
-              <button onClick={() => setTail((t) => (t === 'l' ? 'r' : 'l'))} className={seg(false)} aria-label="Flip the tail">
+              <button onClick={() => setTail(tail === 'l' ? 'r' : 'l')} className={seg(false)} aria-label="Flip the tail">
                 Tail {tail === 'l' ? '◀' : '▶'}
               </button>
             )}

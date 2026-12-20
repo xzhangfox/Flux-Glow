@@ -101,13 +101,22 @@ function talking(face: FaceAt, host: Host, t0: number, t1: number): number {
   return Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length)
 }
 
-/** Who said `line`: the host whose mouth moves most through it. */
-export function speakerOf(line: Said, face: FaceAt): Host | null {
-  const h = talking(face, 'husky', line.start, line.end)
-  const f = talking(face, 'fox', line.start, line.end)
-  if (Math.max(h, f) < 0.02) return null
-  return h > f ? 'husky' : 'fox'
+/** The show's usual pair: the husky on the left, the fox on the right. */
+export const DUO: Host[] = ['husky', 'fox']
+
+/** Who said `line`: the host (of `cast`, the heads worn) whose mouth moves most through it. */
+export function speakerOf(line: Said, face: FaceAt, cast: Host[] = DUO): Host | null {
+  let best: Host | null = null
+  let most = 0.02
+  for (const h of cast) {
+    const m = talking(face, h, line.start, line.end)
+    if (m >= most) [best, most] = [h, m]
+  }
+  return best
 }
+
+/** Every order of `xs` (the cast: at most 3, so at most 6). */
+const orders = <T,>(xs: T[]): T[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])))
 
 const cos = (a: number[], b: number[]) => {
   let d = 0, x = 0, y = 0
@@ -155,27 +164,29 @@ export function voicesOf(lines: Said[], same = 0.5): { of: number[]; talk: numbe
   return { of, talk }
 }
 
-/** Who says each line by their voice: the two voices that talk most are
- *  the hosts, matched up by whose mouth moves while each one talks. Lines
- *  in neither (a guest, a print missing) are left out, for the mouths to
- *  tell; nothing when the mouths can't match them. */
-export function voiceHosts(lines: Said[], face: FaceAt): Map<Said, Host> {
+/** Who says each line by their voice: the voices that talk most (one per
+ *  host in `cast`) are the hosts, matched up by whose mouth moves while
+ *  each one talks. Lines in none (a guest, a print missing) are left out,
+ *  for the mouths to tell; nothing when the mouths can't match them. */
+export function voiceHosts(lines: Said[], face: FaceAt, cast: Host[] = DUO): Map<Said, Host> {
   const out = new Map<Said, Host>()
   const { of, talk } = voicesOf(lines)
-  const [a, b] = talk.map((t, i) => [t, i]).sort((x, y) => y[0] - x[0]).map(([, i]) => i)
-  if (a === undefined || b === undefined) return out
+  const top = talk.map((t, i) => [t, i]).sort((x, y) => y[0] - x[0]).map(([, i]) => i).slice(0, cast.length)
+  if (top.length < cast.length) return out
   // votes[voice][host]: the lines whose mouths say that host
-  const votes = { [a]: { husky: 0, fox: 0 }, [b]: { husky: 0, fox: 0 } } as Record<number, Record<Host, number>>
+  const votes = new Map(top.map((v) => [v, new Map<Host, number>()]))
   lines.forEach((l, i) => {
-    if (of[i] !== a && of[i] !== b) return
-    const h = speakerOf(l, face)
-    if (h) votes[of[i]][h]++
+    const row = votes.get(of[i])
+    const h = row && speakerOf(l, face, cast)
+    if (row && h) row.set(h, (row.get(h) ?? 0) + 1)
   })
-  const straight = votes[a].husky + votes[b].fox
-  const crossed = votes[a].fox + votes[b].husky
-  if (straight === crossed) return out
-  const host = straight > crossed ? { [a]: 'husky', [b]: 'fox' } : { [a]: 'fox', [b]: 'husky' }
-  lines.forEach((l, i) => host[of[i]] && out.set(l, host[of[i]] as Host))
+  // the matching of voices to hosts the mouths agree with most (a tie: none)
+  const scored = orders(cast)
+    .map((o) => ({ o, n: top.reduce((a, v, k) => a + (votes.get(v)!.get(o[k]) ?? 0), 0) }))
+    .sort((x, y) => y.n - x.n)
+  if (!scored[0].n || (scored[1] && scored[1].n === scored[0].n)) return out
+  const host = new Map(top.map((v, k) => [v, scored[0].o[k]]))
+  lines.forEach((l, i) => host.has(of[i]) && out.set(l, host.get(of[i])!))
   return out
 }
 
@@ -223,8 +234,6 @@ export interface Moment {
   score: number
 }
 
-const HOSTS: Host[] = ['husky', 'fox']
-const other = (h: Host): Host => (h === 'fox' ? 'husky' : 'fox')
 
 /** A host's usual face over the clip, and how much it varies: to tell a
  *  smile or raised brows from their resting face. */
@@ -266,8 +275,13 @@ function peak(face: FaceAt, host: Host, u: ReturnType<typeof usual>, k: 'smile' 
  *    shocked.
  *  Every line is a moment, with what was seen and heard on it, so the
  *  Gemini picker can choose others. */
-export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o: { start: number; end: number }): Moment[] {
-  const u = { husky: usual(face, 'husky', o.start, o.end), fox: usual(face, 'fox', o.start, o.end) }
+export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o: { start: number; end: number }, cast: Host[] = DUO): Moment[] {
+  const HOSTS = cast
+  const u = Object.fromEntries(cast.map((h) => [h, usual(face, h, o.start, o.end)])) as Record<Host, ReturnType<typeof usual>>
+  // (when no one can be told: the host on the right, as in the show the fox)
+  const fallback = cast[cast.length - 1]
+  // the one listening to `h` (with three, the next along)
+  const other = (h: Host): Host => cast[(cast.indexOf(h) + 1) % cast.length]
   const laughSpans = sound ? (sound.laughs ?? laughs(sound)) : []
   const loud = sound ? shouts(sound) : []
   const overlaps = (a: Span, t0: number, t1: number) => a.start < t1 && a.end > t0
@@ -288,9 +302,9 @@ export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o:
     if (l && !laughAfter.has(l)) laughAfter.set(l, sp)
   }
   // who's talking: by voice where it tells, else by mouth
-  const byVoice = voiceHosts(lines, face)
+  const byVoice = voiceHosts(lines, face, cast)
   const out: Moment[] = lines.map((line) => {
-    const who = byVoice.get(line) ?? speakerOf(line, face)
+    const who = byVoice.get(line) ?? speakerOf(line, face, cast)
     const cues: string[] = []
     const after = laughAfter.get(line)
     if (after) used.add(after)
@@ -310,12 +324,12 @@ export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o:
       // (on the word: about where in the line it's said)
       const frac = Math.min(0.8, line.text.toLowerCase().indexOf(hit.word) / Math.max(1, line.text.length))
       at = Math.min(line.end - 0.2, line.start + (line.end - line.start) * frac + 0.2)
-      rule = { emotion: hit.id, host: who ?? 'fox', say: bubbleWords(line.text, e) }
+      rule = { emotion: hit.id, host: who ?? fallback, say: bubbleWords(line.text, e) }
       // (a word alone is weak in a long talk; a laugh or a face that agrees makes it)
       score = hit.id === 'lol' && after ? 3 : 1.2 + Math.min(0.8, cues.length * 0.4)
     } else if (after) {
       at = Math.max(line.start, after.start + 0.2)
-      rule = { emotion: 'lol', host: lh ?? (who ? other(who) : 'fox'), say: emotion('lol').say }
+      rule = { emotion: 'lol', host: lh ?? (who ? other(who) : fallback), say: emotion('lol').say }
       score = 2 + after.strength
     }
     // (with the laugh it got: the cold open ends on it)
@@ -326,7 +340,7 @@ export function findMoments(lines: Said[], face: FaceAt, sound: Sound | null, o:
   for (const sp of laughSpans) {
     if (used.has(sp)) continue
     const h = laugher(sp)
-    out.push({ start: sp.start, end: sp.end, at: sp.start + 0.2, text: '', line: null, who: null, cues: [h ? `laugh:${h}` : 'laugh'], rule: { emotion: 'lol', host: h ?? 'fox', say: emotion('lol').say }, score: 2 + sp.strength })
+    out.push({ start: sp.start, end: sp.end, at: sp.start + 0.2, text: '', line: null, who: null, cues: [h ? `laugh:${h}` : 'laugh'], rule: { emotion: 'lol', host: h ?? fallback, say: emotion('lol').say }, score: 2 + sp.strength })
   }
   // gasps: a mouth open much wider than it's been just before (or brows shot up), outside the lines said
   for (const host of HOSTS) {
@@ -424,11 +438,15 @@ export async function askGemini(
   moments: Moment[],
   frames: { moment: number; jpeg: string }[],
   listen?: { audio: Blob; t0: number },
+  cast: Host[] = DUO,
 ): Promise<{ picks: Map<number, Pick>; plan: Plan | null }> {
+  const duo = cast.join() === DUO.join()
   const meta = JSON.stringify({
     moments: moments.map((m) => ({ text: m.text, start: +m.start.toFixed(2), end: +m.end.toFixed(2), who: m.who, cues: m.cues })),
     frames,
     ...(listen ? { t0: +listen.t0.toFixed(3) } : {}),
+    // (who's in it, left to right, when not the usual pair)
+    ...(duo ? {} : { cast }),
   })
   const key = 'glow_beats:' + (await hex(new TextEncoder().encode(meta))) + (listen ? ':' + (await hex(await listen.audio.arrayBuffer())).slice(0, 16) : '')
   let got: Answer | null = null
@@ -458,7 +476,7 @@ export async function askGemini(
       /* (full: just not remembered) */
     }
   }
-  const picks = new Map(got.picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment]).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
+  const picks = new Map(got.picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment] && cast.includes(p.host)).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
   return { picks, plan: got.plan ? planOf(moments, got.picks, got.plan) : null }
 }
 

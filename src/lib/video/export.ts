@@ -1,4 +1,5 @@
 import { ALL_FORMATS, BlobSource, Conversion, Input, VideoSampleSink, Mp4OutputFormat, Output, Quality, VideoSample, canEncodeAudio, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
+import type { Host } from '../show/avatars'
 import { processFaces, type EditParams, type FaceEdit } from '../pipeline'
 import type { VideoAnalysis } from './analyze'
 import { outputSink } from './disk'
@@ -53,6 +54,8 @@ export interface ExportEdit {
   audio?: AudioEdit
   /** Scene effects. */
   scenes?: SceneClip[]
+  /** The show's hosts, left to right (scene.ts drawScenes). */
+  hosts?: Host[]
   /** Where each person's face is (text and stickers that follow one). */
   faceAt?: FaceAt
   /** Parts sped up, slowed down or reversed; frames held still. */
@@ -304,7 +307,7 @@ export async function exportVideo(
         const cc = compose.getContext('2d')!
         cc.imageSmoothingQuality = 'high'
         cc.drawImage(out, 0, 0, W, H)
-        if (sc) drawScenes(cc, scenes, st, W, H)
+        if (sc) drawScenes(cc, scenes, st, W, H, edit.hosts)
         if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
         if (ov) drawOverlays(cc, landOverlays, st, W, H, null, edit.faceAt, inIntro)
         out = compose
