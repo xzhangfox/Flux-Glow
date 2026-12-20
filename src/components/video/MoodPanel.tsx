@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { findArt, artThumb, TEXT_STYLES } from '../../lib/stickers'
 import { findSound, playSound } from '../../lib/video/sounds'
 import { SCENES, type SceneKind } from '../../lib/video/scene'
-import type { Mood } from '../../lib/moods'
+import { showEmotionsOf, type Mood } from '../../lib/moods'
+import type { EmotionId } from '../../lib/show/emotions'
 import { IconPlay, IconPlus } from '../icons'
 import MoodChips, { moodSample, useMood } from '../MoodChips'
 import { StylePreview } from '../StickerPanel'
@@ -11,10 +12,12 @@ import { StylePreview } from '../StickerPanel'
 // stickers, sounds and scene effects made for it, each added at the playhead
 // with a tap — or the whole set at once.
 
-export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply }: { onText: (text: string, style: string) => void; onSticker: (id: string) => void; onSound: (id: string) => void; onEffect: (k: SceneKind) => void; onApply: (m: Mood) => void }) {
+export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply, onBeat }: { onBeat: (id: EmotionId, host: 'husky' | 'fox') => void; onText: (text: string, style: string) => void; onSticker: (id: string) => void; onSound: (id: string) => void; onEffect: (k: SceneKind) => void; onApply: (m: Mood) => void }) {
   const [mood, setMood] = useMood()
   const [heard, setHeard] = useState<string | null>(null)
   const sample = moodSample(mood)
+  // the show hosts' reactions filed under this mood (both hosts)
+  const hosts = showEmotionsOf(mood.id).flatMap((e) => (['husky', 'fox'] as const).map((host) => ({ e, host, art: findArt(`show-${host}-${e.id}`) })))
   const row = 'flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1'
   const head = 'text-[10.5px] font-semibold uppercase tracking-wide text-white/45 mb-1'
   return (
@@ -27,6 +30,20 @@ export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply }: { o
         </button>
       </div>
       <MoodChips value={mood.id} onChange={setMood} className="mb-2.5" />
+
+      {hosts.length > 0 && (
+        <>
+          <p className={head}>Show hosts · whole beat</p>
+          <div className={`${row} mb-2`}>
+            {hosts.map(({ e, host, art }) => (
+              // the show's whole beat: the reaction, its bubble, sounds and scene effect
+              <button key={art.id} onClick={() => onBeat(e.id, host)} aria-label={`Add ${art.label} with its bubble and sounds`} className="w-11 h-11 flex-shrink-0 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center active:scale-95 transition">
+                <img src={artThumb(art)} alt="" loading="lazy" className="w-9 h-9 object-contain" draggable={false} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <p className={head}>Text</p>
       <div className={`${row} mb-2`}>

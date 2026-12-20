@@ -1905,7 +1905,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       {/* Bottom: panel, timeline, people, tools */}
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-stretch">
         {panel && ready && (
-          <div ref={panelRef} key={panel + lookKey} className="fg-panel rounded-t-[22px] bg-black/55 backdrop-blur-xl border-t border-white/10 px-3.5 pt-3 pb-1">
+          <div ref={panelRef} key={panel + lookKey} className="fg-panel max-h-[52dvh] overflow-y-auto overscroll-contain rounded-t-[22px] bg-black/55 backdrop-blur-xl border-t border-white/10 px-3.5 pt-3 pb-1">
             {panel === 'text' && <StickerPanel key="text" title="Text" initialTab="text" count={overlays.length} onAdd={addFromPanel} onClearAll={() => {
               dirty.current = true
               setOverlays([])
@@ -1966,6 +1966,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onSound={(id) => void addSound({ type: 'lib', id })}
                 onEffect={addScene}
                 onApply={(m) => void applyMood(m)}
+                onBeat={(id, host) => void addBeat(id, host)}
               />
             )}
             {panel === 'sounds' && (

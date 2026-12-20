@@ -15,6 +15,8 @@ export type EmotionId = 'eyeroll' | 'speechless' | 'shy' | 'shocked' | 'scared' 
 
 export interface Emotion {
   id: EmotionId
+  /** the mood (moods.ts) it's filed under */
+  mood: string
   label: string
   icon: string
   /** the bubble's words when the line said isn't a short one */
@@ -30,23 +32,23 @@ export interface Emotion {
 }
 
 export const EMOTIONS: Emotion[] = [
-  { id: 'eyeroll', label: 'Eye roll', icon: '🙄', say: '行吧', more: ['呵呵', '就这？', '得了吧'], sounds: [{ id: 'swish-hard', at: 0.1, volume: 0.8 }, { id: 'pfft', at: 0.7, volume: 0.9 }], scene: { kind: 'vignette', len: 1.4, strength: 0.6 },
+  { id: 'eyeroll', mood: 'disdain', label: 'Eye roll', icon: '🙄', say: '行吧', more: ['呵呵', '就这？', '得了吧'], sounds: [{ id: 'swish-hard', at: 0.1, volume: 0.8 }, { id: 'pfft', at: 0.7, volume: 0.9 }], scene: { kind: 'vignette', len: 1.4, strength: 0.6 },
     words: ['切', '呵呵', '行吧', '随便', '得了吧', '拉倒', '就这', 'whatever', 'sure', 'ok then'] },
-  { id: 'speechless', label: 'Speechless', icon: '😑', say: '……', more: ['无语了', '我真的会谢', '离谱'], sounds: [{ id: 'crickets', at: 0.1, volume: 0.9 }], scene: { kind: 'mono', len: 1.6, strength: 0.7 },
+  { id: 'speechless', mood: 'speechless', label: 'Speechless', icon: '😑', say: '……', more: ['无语了', '我真的会谢', '离谱'], sounds: [{ id: 'crickets', at: 0.1, volume: 0.9 }], scene: { kind: 'mono', len: 1.6, strength: 0.7 },
     words: ['无语', '服了', '离谱', '醉了', '绝了', '无话可说', '我不知道说什么', 'speechless', 'unbelievable'] },
-  { id: 'shy', label: 'Shy', icon: '😳', say: '讨厌啦～', more: ['哎呀～', '别说了别说了', '脸红了'], sounds: [{ id: 'sting-playful-short', at: 0, volume: 0.7 }, { id: 'pop-small-bubble', at: 0.35, volume: 0.8 }], scene: { kind: 'pink', len: 2, strength: 0.7 },
+  { id: 'shy', mood: 'shy', label: 'Shy', icon: '😳', say: '讨厌啦～', more: ['哎呀～', '别说了别说了', '脸红了'], sounds: [{ id: 'sting-playful-short', at: 0, volume: 0.7 }, { id: 'pop-small-bubble', at: 0.35, volume: 0.8 }], scene: { kind: 'pink', len: 2, strength: 0.7 },
     words: ['害羞', '不好意思', '讨厌', '脸红', '嘿嘿', '喜欢你', '夸我', 'blush', 'stop it', 'cute'] },
-  { id: 'shocked', label: 'Shocked', icon: '😱', say: '啊？！', more: ['不会吧？！', '我的天', '真的假的？！'], sounds: [{ id: 'dundun', at: 0, volume: 1 }, { id: 'gasp', at: 0.25, volume: 0.9 }], scene: { kind: 'punch', len: 0.8, strength: 0.9 },
+  { id: 'shocked', mood: 'shock', label: 'Shocked', icon: '😱', say: '啊？！', more: ['不会吧？！', '我的天', '真的假的？！'], sounds: [{ id: 'dundun', at: 0, volume: 1 }, { id: 'gasp', at: 0.25, volume: 0.9 }], scene: { kind: 'punch', len: 0.8, strength: 0.9 },
     words: ['什么？', '什么?', '啥？', '真的假的', '天哪', '我的天', '卧槽', '不会吧', '居然', '竟然', '震惊', 'what', 'omg', 'no way', 'seriously'] },
-  { id: 'scared', label: 'Scared', icon: '😨', say: '救命！', more: ['好可怕', '别吓我', '溜了溜了'], sounds: [{ id: 'stinger', at: 0, volume: 0.8 }, { id: 'heart', at: 0.4, volume: 0.9 }], scene: { kind: 'horror', len: 2, strength: 0.6 },
+  { id: 'scared', mood: 'horror', label: 'Scared', icon: '😨', say: '救命！', more: ['好可怕', '别吓我', '溜了溜了'], sounds: [{ id: 'stinger', at: 0, volume: 0.8 }, { id: 'heart', at: 0.4, volume: 0.9 }], scene: { kind: 'horror', len: 2, strength: 0.6 },
     words: ['吓', '害怕', '可怕', '救命', '恐怖', '吓死', '好怕', 'scary', 'scared', 'help'] },
-  { id: 'shrink', label: 'Shrink', icon: '🫣', say: '我错了…', more: ['我闭嘴', '对不起嘛', '算我输'], sounds: [{ id: 'transform-deflate', at: 0, volume: 0.9 }, { id: 'gulp', at: 0.6, volume: 1 }], scene: { kind: 'vignette', len: 1.6, strength: 0.8 },
+  { id: 'shrink', mood: 'awkward', label: 'Shrink', icon: '🫣', say: '我错了…', more: ['我闭嘴', '对不起嘛', '算我输'], sounds: [{ id: 'transform-deflate', at: 0, volume: 0.9 }, { id: 'gulp', at: 0.6, volume: 1 }], scene: { kind: 'vignette', len: 1.6, strength: 0.8 },
     words: ['对不起', '我错了', '不敢', '怂', '算了算了', '饶了我', 'sorry', 'my bad'] },
-  { id: 'lol', label: 'LOL', icon: '😂', say: '笑死', more: ['哈哈哈哈', '绷不住了', '笑不活了', '救命好好笑', '笑到头掉'], sounds: [{ id: 'rimshot', at: 0, volume: 0.9 }], scene: { kind: 'laugh', len: 2.2, strength: 0.8 },
+  { id: 'lol', mood: 'lol', label: 'LOL', icon: '😂', say: '笑死', more: ['哈哈哈哈', '绷不住了', '笑不活了', '救命好好笑', '笑到头掉'], sounds: [{ id: 'rimshot', at: 0, volume: 0.9 }], scene: { kind: 'laugh', len: 2.2, strength: 0.8 },
     words: ['哈哈', '笑死', '好笑', '绷不住', '太逗', '乐死', 'lol', 'haha', 'funny', 'hilarious'] },
-  { id: 'extra', label: 'Extra', icon: '💅', say: '本宫知道了', more: ['不愧是我', '优雅永不过时', '高级'], sounds: [{ id: 'shimmer-medium-bright', at: 0, volume: 0.8 }, { id: 'magic', at: 0.3, volume: 0.6 }], scene: { kind: 'stars', len: 2, strength: 0.8 },
+  { id: 'extra', mood: 'smug', label: 'Extra', icon: '💅', say: '本宫知道了', more: ['不愧是我', '优雅永不过时', '高级'], sounds: [{ id: 'shimmer-medium-bright', at: 0, volume: 0.8 }, { id: 'magic', at: 0.3, volume: 0.6 }], scene: { kind: 'stars', len: 2, strength: 0.8 },
     words: ['本宫', '优雅', '高级', '精致', '美美', '不愧是我', 'fabulous', 'iconic', 'slay'] },
-  { id: 'sob', label: 'Sobbing', icon: '😭', say: '呜呜呜', more: ['破防了', '泪目', '心疼'], sounds: [{ id: 'sadpiano', at: 0, volume: 0.8 }], scene: { kind: 'rain', len: 2.6, strength: 0.7 },
+  { id: 'sob', mood: 'sobbing', label: 'Sobbing', icon: '😭', say: '呜呜呜', more: ['破防了', '泪目', '心疼'], sounds: [{ id: 'sadpiano', at: 0, volume: 0.8 }], scene: { kind: 'rain', len: 2.6, strength: 0.7 },
     words: ['哭', '呜', '难过', '伤心', '心疼', '太惨', '泪目', '破防', 'cry', 'sad', 'heartbroken'] },
 ]
 
