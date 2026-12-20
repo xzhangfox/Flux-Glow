@@ -608,14 +608,13 @@ function guapi(fit: AccessoryFit) {
   return { group }
 }
 
-/** Party glasses for the new year: gold rims and red lacquer arms, with a
- *  big gold "2027" standing on top. */
+/** Party glasses for the new year: gold rims and red lacquer arms, "20"
+ *  welded on top of the left lens and "27" on the right. */
 function glasses2027(fit: AccessoryFit) {
   const group = new THREE.Group()
   const gold = GOLD()
   const T = 0.032
   const tube = (pts: V3[], closed: boolean, segs: number, mat: THREE.Material, rad = T) => group.add(new THREE.Mesh(taperedTube(pts, () => rad, segs, 12, closed).g, mat))
-  const cs = fit.lenses.map((L) => vec(L.c))
   for (const L of fit.lenses) {
     const c = vec(L.c)
     const n = vec(L.n)
@@ -630,47 +629,52 @@ function glasses2027(fit: AccessoryFit) {
   }
   tube(fit.bridge.map(vec), false, 24, gold)
   for (const arm of fit.arms) tube(arm.map(vec), false, 64, LACQUER(), T * 0.9)
-  // "2027": gold numerals with a red edge, on a plate that bows round the brow.
+  // "20" welded over the left lens and "27" over the right: each numeral
+  // plate held up on two gold posts, with a blob of solder at every joint.
   const r = fit.lenses[0].r
-  const span = cs[0].distanceTo(cs[1]) + r * 2.6
-  const h = span * 0.36
-  const tex = canvasTexture(1024, 368, (g) => {
-    g.font = '900 300px "Arial Black", Impact, sans-serif'
-    g.textAlign = 'center'
-    g.textBaseline = 'middle'
-    g.lineJoin = 'round'
-    g.lineWidth = 44
-    g.strokeStyle = '#b30f19'
-    g.strokeText('2027', 512, 196)
-    const gr = g.createLinearGradient(0, 60, 0, 330)
-    gr.addColorStop(0, '#fff2b0')
-    gr.addColorStop(0.45, '#f2c14e')
-    gr.addColorStop(1, '#b8801f')
-    g.fillStyle = gr
-    g.fillText('2027', 512, 196)
-    // (a few sparkles)
-    g.fillStyle = '#fff7d6'
-    for (const [x, y, k] of [[110, 70, 26], [930, 80, 22], [960, 300, 14], [70, 290, 16]] as const) {
-      g.beginPath()
-      g.moveTo(x, y - k)
-      g.quadraticCurveTo(x, y, x + k, y)
-      g.quadraticCurveTo(x, y, x, y + k)
-      g.quadraticCurveTo(x, y, x - k, y)
-      g.quadraticCurveTo(x, y, x, y - k)
-      g.fill()
+  const solder = new THREE.SphereGeometry(T * 1.25, 14, 10)
+  fit.lenses.forEach((L, k) => {
+    const text = k === 0 ? '20' : '27'
+    const c = vec(L.c)
+    const n = vec(L.n)
+    const u = new THREE.Vector3().crossVectors(V(0, 1, 0), n).normalize()
+    const v = new THREE.Vector3().crossVectors(n, u).normalize()
+    const w = r * 2.6
+    const h = r * 1.42
+    const tex = canvasTexture(512, 280, (g) => {
+      g.font = '900 250px "Arial Black", Impact, sans-serif'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.lineJoin = 'round'
+      g.lineWidth = 40
+      g.strokeStyle = '#b30f19'
+      g.strokeText(text, 256, 150)
+      const gr = g.createLinearGradient(0, 40, 0, 260)
+      gr.addColorStop(0, '#fff2b0')
+      gr.addColorStop(0.45, '#f2c14e')
+      gr.addColorStop(1, '#b8801f')
+      g.fillStyle = gr
+      g.fillText(text, 256, 150)
+    })
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, alphaTest: 0.35, metalness: 0.5, roughness: 0.3, clearcoat: 1, side: THREE.DoubleSide }))
+    // (standing a post's length above the rim, facing as the lens does)
+    const gap = r * 0.32
+    const pc = c.clone().addScaledVector(v, r + gap + h * 0.42)
+    plate.position.copy(pc)
+    plate.lookAt(pc.clone().add(n))
+    group.add(plate)
+    // two posts, from the top of the rim up into the numerals' feet
+    for (const a of [Math.PI / 2 - 0.6, Math.PI / 2 + 0.6]) {
+      const foot = c.clone().addScaledVector(u, r * Math.cos(a)).addScaledVector(v, r * Math.sin(a))
+      const top = foot.clone().addScaledVector(v, gap + h * 0.12)
+      tube([foot, foot.clone().lerp(top, 0.5), top], false, 8, gold, T * 0.7)
+      for (const q of [foot, top]) {
+        const blob = new THREE.Mesh(solder, gold)
+        blob.position.copy(q)
+        group.add(blob)
+      }
     }
   })
-  const plate = new THREE.PlaneGeometry(span, h, 24, 1)
-  const pp = plate.getAttribute('position') as THREE.BufferAttribute
-  for (let i = 0; i < pp.count; i++) {
-    const x = pp.getX(i) / (span / 2)
-    pp.setZ(i, -0.16 * span * x * x)
-  }
-  plate.computeVertexNormals()
-  const sign = new THREE.Mesh(plate, new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, alphaTest: 0.35, metalness: 0.5, roughness: 0.3, clearcoat: 1, side: THREE.DoubleSide }))
-  const mid = cs[0].clone().add(cs[1]).multiplyScalar(0.5)
-  sign.position.set(mid.x, Math.max(cs[0].y, cs[1].y) + r + h * 0.42, Math.max(cs[0].z, cs[1].z) + 0.02)
-  group.add(sign)
   return { group }
 }
 

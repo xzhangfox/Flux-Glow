@@ -33,12 +33,21 @@ function Art({ id }: { id: AccessoryId }) {
   if (id === 'glasses2027')
     return (
       <svg viewBox="0 0 48 48" className="w-9 h-9">
-        <text x="24" y="20" textAnchor="middle" fontSize="15" fontWeight="900" fontFamily="Arial Black, Impact, sans-serif" fill="#f2c14e" stroke="#b30f19" strokeWidth="1.4" paintOrder="stroke">2027</text>
-        <g fill="#ffcf6a55" stroke="#e8b84a" strokeWidth="2.6">
-          <circle cx="15" cy="31" r="7" />
-          <circle cx="33" cy="31" r="7" />
+        <g fontSize="12" fontWeight="900" fontFamily="Arial Black, Impact, sans-serif" fill="#f2c14e" stroke="#b30f19" strokeWidth="1.3" paintOrder="stroke" textAnchor="middle">
+          <text x="14" y="15">20</text>
+          <text x="34" y="15">27</text>
         </g>
-        <path d="M22 30 Q24 27.5 26 30 M8 30 L4 27 M40 30 L44 27" stroke="#d0141f" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        <g stroke="#e8b84a" strokeWidth="1.4">
+          <path d="M11 16 V22 M17 16 V22 M31 16 V22 M37 16 V22" />
+        </g>
+        <g fill="#e8b84a">
+          {[11, 17, 31, 37].map((x) => <circle key={x} cx={x} cy="22.5" r="1.4" />)}
+        </g>
+        <g fill="#ffcf6a55" stroke="#e8b84a" strokeWidth="2.4">
+          <circle cx="14" cy="30" r="7" />
+          <circle cx="34" cy="30" r="7" />
+        </g>
+        <path d="M21 29 Q24 26.5 27 29 M7 29 L4 26 M41 29 L44 26" stroke="#d0141f" strokeWidth="2.2" fill="none" strokeLinecap="round" />
       </svg>
     )
   if (id === 'firecrackers')
@@ -153,29 +162,19 @@ export default function AccessoryRing({ effectId, label, thumb, from, onClose }:
     // (whatever shows a still redraws with it)
     effectsChanged()
   }
-  // The bubbles fan out over the head (up to 4 in the first arc, more in a
-  // second arc further out: New Year's three in, Christmas's out), so the
-  // whole fan sits above the held tile and the strip stays in view; kept on
-  // screen.
-  const n = ACCESSORIES.length
-  const inner = n > 4 ? 3 : n
-  const R = [104, 172]
-  const angle = (i: number) => {
-    const ring = i < inner ? 0 : 1
-    const m = ring ? n - inner : inner
-    const k = ring ? i - inner : i
-    const step = m > 1 ? Math.min(Math.PI / 3.6, (Math.PI * 5) / 6 / (m - 1)) : 0
-    return { ring, a: -Math.PI / 2 + (k - (m - 1) / 2) * step }
-  }
-  const spots = ACCESSORIES.map((_, i) => angle(i))
-  // (how far the bubbles, with their labels, reach below and above the centre)
-  const below = Math.max(48, ...spots.map(({ ring, a }) => R[ring] * Math.sin(a) + 50))
-  const above = Math.max(48, ...spots.map(({ ring, a }) => -R[ring] * Math.sin(a) + 34))
-  const side = (n > inner ? R[1] : R[0]) + 40
+  // Eight places in a ring round the lifted head, clockwise from the top
+  // (the ones not used yet stay as empty bubbles); kept on screen.
+  const SLOTS = 8
+  const R = 120
+  const ids: (AccessoryId | null)[] = Array.from({ length: SLOTS }, (_, i) => ACCESSORIES[i] ?? null)
+  const angle = (i: number) => -Math.PI / 2 + (i / SLOTS) * Math.PI * 2
+  const reach = R + 44
   const W = window.innerWidth
-  const cx = Math.min(Math.max(from.left + from.width / 2, side + 8), W - side - 8)
-  const cy = Math.max(above + 40, from.top - 10 - below)
-  const spot = (i: number) => ({ x: cx + Math.cos(spots[i].a) * R[spots[i].ring], y: cy + Math.sin(spots[i].a) * R[spots[i].ring] })
+  const cx = Math.min(Math.max(from.left + from.width / 2, reach + 8), W - reach - 8)
+  // (above the held tile where there's room, else as high as fits)
+  const cy = Math.min(Math.max(reach + 40, from.top - 10 - reach), window.innerHeight - reach - 8)
+  const above = reach
+  const spot = (i: number) => ({ x: cx + Math.cos(angle(i)) * R, y: cy + Math.sin(angle(i)) * R })
   const lift = { '--fg-from-x': `${from.left + from.width / 2 - cx}px`, '--fg-from-y': `${from.top + from.height / 2 - cy}px` } as CSSProperties
   return createPortal(
     <div data-keep-panel role="dialog" aria-modal="true" aria-label={zh ? `${label} 的配件` : `${label} accessories`} className="fixed inset-0 z-[80] fg-ring-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -187,8 +186,10 @@ export default function AccessoryRing({ effectId, label, thumb, from, onClose }:
       >
         {thumb && <img src={thumb} alt="" className="w-full h-full object-cover" draggable={false} />}
       </button>
-      {ACCESSORIES.map((id, i) => {
+      {ids.map((id, i) => {
         const p = spot(i)
+        if (!id)
+          return <span key={`empty-${i}`} aria-hidden="true" className="absolute -ml-8 -mt-8 w-16 h-16 rounded-full border border-dashed border-white/25 bg-white/[0.04] fg-ring-bubble" style={{ left: p.x, top: p.y, animationDelay: `${60 + i * 45}ms` }} />
         const sel = on.has(id)
         return (
           <button
@@ -212,7 +213,7 @@ export default function AccessoryRing({ effectId, label, thumb, from, onClose }:
         )
       })}
       <p className="absolute -translate-x-1/2 text-center text-[12px] font-medium text-white/85 whitespace-nowrap fg-ring-bubble" style={{ left: cx, top: cy - above - 26, animationDelay: '200ms' }}>
-        {zh ? '点气泡戴上，再点一下摘下 · 可以叠戴' : 'Tap to wear, again to take off · mix freely'}
+        {zh ? '点气泡戴上，再点一下摘下 · 帽子、眼镜各戴一件' : 'Tap to wear, again to take off · one hat, one pair of glasses'}
       </p>
     </div>,
     document.body,
