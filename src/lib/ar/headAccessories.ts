@@ -43,8 +43,10 @@ export interface AccessoryFit {
   /** The skullcap's band round the head, and its axis. */
   capRing: N3[]
   capAxis: N3
-  /** Where each earring hangs from (left, right). */
-  hooks: N3[]
+  /** The earring (one, on the right ear): the hole it goes through, the
+   *  way the hoop loops out from it (out and down, round the ear's edge),
+   *  and the hoop's axis. */
+  pierce: { hole: N3; dir: N3; axis: N3 }
 }
 
 /** The head's shape, as the fitting needs it. */
@@ -221,28 +223,24 @@ export function fitAccessories(s: HeadShape): AccessoryFit {
   const capAxis = V(0, 1, 0.12).normalize()
   const capRing = loopOnHead(s, capAxis, 0.8, 48, -0.012, 5)
 
-  // ---- Earrings: from the lower outer edge of each ear (the side of the
-  // head where there's none), out far enough that the string hangs clear.
-  const DROP = 0.95
-  const hooks = [-1, 1].map((side) => {
-    const ear = s.ears.find((e) => Math.sign(e.base.x) === side)
-    const at = ear ? ear.base.clone().addScaledVector(ear.up, ear.h * 0.22) : V(side * 0.9, s.eyeY + 0.25, s.centre.z - 0.15)
-    const hit = march(s.all, V(side * 3, at.y, at.z), V(-side, 0, 0), 3.5) ?? at
-    const p = hit.clone().add(V(side * 0.02, 0, 0))
-    // (clear of the fur all the way down)
-    for (let k = 0; k < 40; k++) {
-      let low = Infinity
-      for (let i = 1; i <= 8; i++) low = Math.min(low, s.fur(p.x, p.y - (DROP * i) / 8, p.z))
-      if (low > 0.06) break
-      p.x += side * 0.02
-    }
-    return p
-  })
+  // ---- Earring: one, pierced through the right ear near its outer edge
+  // (the side of the head where there's no ear), the hoop looping out and
+  // down round the edge so the crackers hang free.
+  const ear = s.ears.find((e) => e.base.x > 0)
+  const at = ear ? ear.base.clone().addScaledVector(ear.up, ear.h * 0.3) : V(0.9, s.eyeY + 0.25, s.centre.z - 0.15)
+  const edge = march(s.all, V(3, at.y, at.z), V(-1, 0, 0), 3.5) ?? at
+  const dir = V(1, -0.8, 0).normalize()
+  const face = ear ? V(0, 0, 1) : gradient(s.body, edge)
+  const pierce = {
+    hole: arr(edge.clone().addScaledVector(dir, -0.06)),
+    dir: arr(dir),
+    axis: arr(new THREE.Vector3().crossVectors(face, dir).normalize()),
+  }
 
   return {
     capRing: capRing.map(arr),
     capAxis: arr(capAxis),
-    hooks: hooks.map(arr),
+    pierce,
     hatRing: hatRing.map(arr),
     hatAxis: arr(hatAxis),
     lenses: lenses.map((L) => ({ c: arr(L.c), n: arr(L.n), r })),
@@ -608,6 +606,39 @@ function guapi(fit: AccessoryFit) {
   return { group }
 }
 
+// Bold digits for the 2027 glasses, drawn from bars and arcs (0.6 wide, 1
+// tall, strokes 0.2), as shapes to extrude. FOOT: where each one stands
+// (x, at its bottom), for its post.
+function band(p: THREE.Vector2, q: THREE.Vector2, w: number) {
+  const d = q.clone().sub(p).normalize()
+  const o = new THREE.Vector2(-d.y, d.x).multiplyScalar(w / 2)
+  return new THREE.Shape([p.clone().add(o), q.clone().add(o), q.clone().sub(o), p.clone().sub(o)])
+}
+function arcBand(cx: number, cy: number, R: number, w: number, a0: number, a1: number) {
+  const sh = new THREE.Shape()
+  sh.absarc(cx, cy, R + w / 2, a0, a1, true)
+  sh.absarc(cx, cy, R - w / 2, a1, a0, false)
+  sh.closePath()
+  return sh
+}
+const P2 = (x: number, y: number) => new THREE.Vector2(x, y)
+const DIGITS: Record<string, () => THREE.Shape[]> = {
+  '0': () => {
+    const o = new THREE.Shape()
+    o.absellipse(0.3, 0.5, 0.3, 0.5, 0, Math.PI * 2, false, 0)
+    const h = new THREE.Path()
+    h.absellipse(0.3, 0.5, 0.11, 0.3, 0, Math.PI * 2, true, 0)
+    o.holes.push(h)
+    return [o]
+  },
+  '2': () => {
+    const end = -0.55
+    return [arcBand(0.3, 0.7, 0.2, 0.2, Math.PI * 0.95, end), band(P2(0.3 + 0.2 * Math.cos(end), 0.7 + 0.2 * Math.sin(end)), P2(0.08, 0.12), 0.2), band(P2(0, 0.1), P2(0.6, 0.1), 0.2)]
+  },
+  '7': () => [band(P2(0, 0.9), P2(0.6, 0.9), 0.2), band(P2(0.55, 0.85), P2(0.2, 0.02), 0.2)],
+}
+const FOOT: Record<string, number> = { '0': 0.3, '2': 0.3, '7': 0.2 }
+
 /** Party glasses for the new year: gold rims and red lacquer arms, "20"
  *  welded on top of the left lens and "27" on the right. */
 function glasses2027(fit: AccessoryFit) {
@@ -629,57 +660,53 @@ function glasses2027(fit: AccessoryFit) {
   }
   tube(fit.bridge.map(vec), false, 24, gold)
   for (const arm of fit.arms) tube(arm.map(vec), false, 64, LACQUER(), T * 0.9)
-  // "20" welded over the left lens and "27" over the right: each numeral
-  // plate held up on two gold posts, with a blob of solder at every joint.
+  // "20" welded over the left lens and "27" over the right: solid gold
+  // numerals (the frame's own metal, red round their sides and bevels),
+  // each digit on a gold post soldered to the top of the rim.
   const r = fit.lenses[0].r
-  const solder = new THREE.SphereGeometry(T * 1.25, 14, 10)
+  const solder = new THREE.SphereGeometry(T * 1.3, 14, 10)
+  const red = LACQUER()
+  const S = (r * 2.25) / 1.32 // (a pair of digits, 1.32 wide, a bit wider than the lens)
   fit.lenses.forEach((L, k) => {
-    const text = k === 0 ? '20' : '27'
     const c = vec(L.c)
     const n = vec(L.n)
     const u = new THREE.Vector3().crossVectors(V(0, 1, 0), n).normalize()
     const v = new THREE.Vector3().crossVectors(n, u).normalize()
-    const w = r * 2.6
-    const h = r * 1.42
-    const tex = canvasTexture(512, 280, (g) => {
-      g.font = '900 250px "Arial Black", Impact, sans-serif'
-      g.textAlign = 'center'
-      g.textBaseline = 'middle'
-      g.lineJoin = 'round'
-      g.lineWidth = 40
-      g.strokeStyle = '#b30f19'
-      g.strokeText(text, 256, 150)
-      const gr = g.createLinearGradient(0, 40, 0, 260)
-      gr.addColorStop(0, '#fff2b0')
-      gr.addColorStop(0.45, '#f2c14e')
-      gr.addColorStop(1, '#b8801f')
-      g.fillStyle = gr
-      g.fillText(text, 256, 150)
+    const gap = r * 0.28
+    const pair = new THREE.Group()
+    const digits = (k === 0 ? '20' : '27').split('')
+    digits.forEach((d, i) => {
+      const geo = new THREE.ExtrudeGeometry(DIGITS[d](), { depth: 0.1, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.03, bevelSegments: 3, curveSegments: 24 })
+      const m = new THREE.Mesh(geo, [gold, red])
+      m.position.x = i * 0.72
+      pair.add(m)
     })
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, alphaTest: 0.35, metalness: 0.5, roughness: 0.3, clearcoat: 1, side: THREE.DoubleSide }))
-    // (standing a post's length above the rim, facing as the lens does)
-    const gap = r * 0.32
-    const pc = c.clone().addScaledVector(v, r + gap + h * 0.42)
-    plate.position.copy(pc)
-    plate.lookAt(pc.clone().add(n))
-    group.add(plate)
-    // two posts, from the top of the rim up into the numerals' feet
-    for (const a of [Math.PI / 2 - 0.6, Math.PI / 2 + 0.6]) {
-      const foot = c.clone().addScaledVector(u, r * Math.cos(a)).addScaledVector(v, r * Math.sin(a))
-      const top = foot.clone().addScaledVector(v, gap + h * 0.12)
-      tube([foot, foot.clone().lerp(top, 0.5), top], false, 8, gold, T * 0.7)
+    // (in the lens's own plane: x along u, y along v, z out of the lens)
+    pair.scale.setScalar(S)
+    pair.position.set(-0.66 * S, 0, -0.05 * S)
+    const holder = new THREE.Group()
+    holder.matrixAutoUpdate = false
+    holder.matrix.makeBasis(u, v, n).setPosition(c.clone().addScaledVector(v, r + gap))
+    holder.add(pair)
+    group.add(holder)
+    // posts: from the rim up into the foot of each digit, solder at both ends
+    digits.forEach((d, i) => {
+      const dx = (-0.66 + i * 0.72 + FOOT[d]) * S
+      const foot = c.clone().addScaledVector(u, dx).addScaledVector(v, Math.sqrt(Math.max(0, r * r - dx * dx)))
+      const top = c.clone().addScaledVector(u, dx).addScaledVector(v, r + gap + 0.06 * S)
+      tube([foot, foot.clone().lerp(top, 0.5), top], false, 8, gold, T * 0.75)
       for (const q of [foot, top]) {
         const blob = new THREE.Mesh(solder, gold)
         blob.position.copy(q)
         group.add(blob)
       }
-    }
+    })
   })
   return { group }
 }
 
-/** Firecracker earrings: from a gold hoop, a red cord, a little braid of
- *  crackers and a red tassel, swinging gently. */
+/** A firecracker earring (one ear): a gold hoop through the ear, a red
+ *  cord, a little braid of crackers and a red tassel, swinging gently. */
 function firecrackers(fit: AccessoryFit) {
   const group = new THREE.Group()
   const red = LACQUER()
@@ -701,27 +728,35 @@ function firecrackers(fit: AccessoryFit) {
   const fuseMat = new THREE.MeshStandardMaterial({ color: '#3a2a1a' })
   const cordMat = new THREE.MeshStandardMaterial({ color: '#c8101c', roughness: 0.6 })
   const swings: { g: THREE.Group; phase: number }[] = []
-  fit.hooks.forEach((h, k) => {
+  // The hoop, through the hole: a gold ring whose top passes through the ear.
+  const hole = vec(fit.pierce.hole)
+  const dir = vec(fit.pierce.dir)
+  const axis = vec(fit.pierce.axis)
+  const R = 0.085
+  const centre = hole.clone().addScaledVector(dir, R)
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(R, 0.012, 10, 40), gold)
+  hoop.position.copy(centre)
+  hoop.quaternion.setFromUnitVectors(V(0, 0, 1), axis)
+  group.add(hoop)
+  {
+    const k = 0
+    const side = 1
+    // (everything else hangs from the bottom of the hoop and swings there)
     const pivot = new THREE.Group()
-    pivot.position.copy(vec(h))
+    pivot.position.copy(centre).addScaledVector(dir, R)
     pivot.scale.setScalar(1.5)
-    const side = k === 0 ? -1 : 1
-    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.009, 8, 24), gold)
-    hoop.rotation.y = Math.PI / 2
-    hoop.position.y = -0.04
-    pivot.add(hoop)
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.12, 6), cordMat)
-    cord.position.y = -0.14
+    cord.position.y = -0.055
     pivot.add(cord)
     // a knot where the crackers hang from
     const knot = new THREE.Mesh(new THREE.OctahedronGeometry(0.035), red)
-    knot.position.y = -0.21
+    knot.position.y = -0.13
     pivot.add(knot)
     // the braid: pairs of crackers splayed out either side of the cord
     for (let i = 0; i < 4; i++) {
       for (const lr of [-1, 1]) {
         const c = new THREE.Group()
-        c.position.set(lr * 0.03, -0.27 - i * 0.075, (i % 2 ? 0.01 : -0.01) * lr)
+        c.position.set(lr * 0.03, -0.19 - i * 0.075, (i % 2 ? 0.01 : -0.01) * lr)
         c.rotation.z = lr * 0.85
         c.rotation.y = side * 0.2
         const body = new THREE.Mesh(crackerGeo, crackerMat)
@@ -737,14 +772,14 @@ function firecrackers(fit: AccessoryFit) {
     const tasselGeo = new THREE.ConeGeometry(0.04, 0.12, 16, 4, true)
     fluff(tasselGeo, 0.006, 11)
     const tassel = new THREE.Mesh(tasselGeo, new THREE.MeshPhysicalMaterial({ color: '#e0202b', roughness: 0.7, sheen: 1, side: THREE.DoubleSide }))
-    tassel.position.y = -0.62
+    tassel.position.y = -0.54
     pivot.add(tassel)
     const cap = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 8), gold)
-    cap.position.y = -0.56
+    cap.position.y = -0.48
     pivot.add(cap)
     group.add(pivot)
     swings.push({ g: pivot, phase: k * 1.7 })
-  })
+  }
   return {
     group,
     update(t: number) {
