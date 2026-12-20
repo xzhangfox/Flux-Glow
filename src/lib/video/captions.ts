@@ -134,7 +134,7 @@ export const isFiller = (text: string) => {
 
 /** The speech model in its worker (made once, kept: the model stays loaded). */
 let worker: Worker | null = null
-export function transcribe(audio: Float32Array, language: string | null, onStatus: (m: CaptionOut) => void, onLaugh?: (score: Float32Array) => void): Promise<Chunk[]> {
+export function transcribe(audio: Float32Array, language: string | null, onStatus: (m: CaptionOut) => void, onLaugh?: (score: Float32Array) => void, voices = !!onLaugh): Promise<Chunk[]> {
   worker ??= new Worker(new URL('./captionWorker.ts', import.meta.url), { type: 'module' })
   const w = worker
   return new Promise((resolve, reject) => {
@@ -148,7 +148,7 @@ export function transcribe(audio: Float32Array, language: string | null, onStatu
       else onStatus(m)
     }
     w.onerror = (e) => reject(new Error(e.message || 'Captions failed'))
-    // (the show's auto edit also wants laughs and who's talking)
-    w.postMessage({ type: 'run', audio, language, laughs: !!onLaugh, voices: !!onLaugh }, [audio.buffer])
+    // (the show's auto edit also wants laughs; it and the captions' speaker avatars, who's talking)
+    w.postMessage({ type: 'run', audio, language, laughs: !!onLaugh, voices }, [audio.buffer])
   })
 }

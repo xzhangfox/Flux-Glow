@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { TEXT_STYLES } from '../../lib/stickers'
 import { IN_ANIMS, LOOP_ANIMS, OUT_ANIMS, overlayLabel, type InAnim, type LoopAnim, type OutAnim, type Overlay } from '../../lib/video/overlays'
 import { IconClose } from '../icons'
+import { SpeakerPicker } from './CaptionPanel'
 
 // The picked text or sticker: its words and style (text), how it comes in,
 // moves and goes out, and copy / delete. Where it sits and how big is set
@@ -39,7 +40,12 @@ export default function OverlayPanel({
   keyCount = 0,
   onKey,
   onEditCard,
+  speaker,
+  onSpeaker,
 }: {
+  /** A caption with speaker avatars: who says it, the speakers so far, and every avatar there is. */
+  speaker?: { who: string; choices: string[]; all: string[] }
+  onSpeaker?: (who: string) => void
   overlay: Overlay
   onChange: (patch: Partial<Overlay>) => void
   onText: (text: string, style: string) => void
@@ -59,6 +65,7 @@ export default function OverlayPanel({
   const src = overlay.src
   const [text, setText] = useState(src.type === 'text' ? src.text : '')
   const [tab, setTab] = useState<'in' | 'loop' | 'out'>('in')
+  const [more, setMore] = useState(false)
   const len = overlay.end - overlay.start
   return (
     <div>
@@ -78,6 +85,17 @@ export default function OverlayPanel({
           </button>
         </div>
       </div>
+      {speaker && onSpeaker && (
+        <div className="mb-2.5">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="text-[11px] font-semibold text-white/60">Who says this line</span>
+            <button onClick={() => setMore((m) => !m)} className="ml-auto h-6 px-2 rounded-full bg-white/[0.07] text-[10.5px] font-semibold text-white/70">
+              {more ? 'Fewer' : 'Other avatar…'}
+            </button>
+          </div>
+          <SpeakerPicker value={speaker.who} choices={more ? speaker.all : speaker.choices} onPick={onSpeaker} none />
+        </div>
+      )}
       {src.type === 'text' && (
         <div className="mb-2.5">
           <input
