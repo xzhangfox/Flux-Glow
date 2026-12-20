@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { FADE_RIGHT_STYLE, useScrollFade, useStartAtChosen } from './useScrollFade'
 import { IconSpinner } from './icons'
 
@@ -11,23 +11,28 @@ export default function ThumbStrip({
   onSelect,
   fallback,
   onLongPress,
+  holdable,
 }: {
-  items: { id: string; label: string; badge?: string }[]
+  items: { id: string; label: string; badge?: ReactNode }[]
   thumbs: Record<string, string>
   selected: string | null
   onSelect: (id: string) => void
   /** Rendered in place of a thumbnail (e.g. an icon for "None"). */
   fallback?: (id: string) => ReactNode | null
   /** Held (not tapped): items it returns true for open something more
-   *  (an animal head's accessories). */
-  onLongPress?: (id: string) => boolean
+   *  (an animal head's accessories), from the held tile `el`. */
+  onLongPress?: (id: string, el: HTMLElement) => boolean
+  /** the items a hold does something for (they show it filling up) */
+  holdable?: ReadonlySet<string>
 }) {
   const rowRef = useRef<HTMLDivElement>(null)
   // Long press: fires after a beat held still; the tap that ends it is
   // swallowed. Scrolling the strip (moving) cancels it.
   const hold = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null)
+  const [holding, setHolding] = useState<string | null>(null)
   const cancelHold = () => {
     if (hold.current) clearTimeout(hold.current.timer)
+    setHolding(null)
   }
   const fadeRight = useScrollFade(rowRef)
   useStartAtChosen(rowRef)
@@ -50,14 +55,17 @@ export default function ThumbStrip({
             onPointerDown={(e) => {
               if (!onLongPress) return
               cancelHold()
+              const el = e.currentTarget
               const h = { x: e.clientX, y: e.clientY, fired: false, timer: 0 }
               h.timer = window.setTimeout(() => {
-                if (onLongPress(it.id)) {
+                setHolding(null)
+                if (onLongPress(it.id, el)) {
                   h.fired = true
                   navigator.vibrate?.(12)
                 }
               }, 450)
               hold.current = h
+              if (holdable?.has(it.id)) setHolding(it.id)
             }}
             onPointerMove={(e) => {
               const h = hold.current
@@ -74,6 +82,8 @@ export default function ThumbStrip({
             <span className={`relative w-14 h-14 rounded-xl overflow-hidden flex items-center justify-center bg-white/[0.06] transition ${on ? 'ring-2 ring-primary ring-offset-2 ring-offset-black/60' : 'ring-1 ring-white/10'}`}>
               {custom ?? (src ? <img src={src} alt="" className="w-full h-full object-cover" draggable={false} /> : <IconSpinner className="w-4 h-4 text-white/40 animate-spin" />)}
               {it.badge && <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-black/60 text-[9px] text-[#ff8fb1] flex items-center justify-center">{it.badge}</span>}
+              {/* (held down: a ring fills, so a long press shows it's coming) */}
+              {holding === it.id && <span className="absolute inset-0 rounded-xl fg-hold-ring" />}
             </span>
             <span className={`text-[10.5px] font-medium leading-none whitespace-nowrap ${on ? 'text-primary' : 'text-white/75'}`}>{it.label}</span>
           </button>

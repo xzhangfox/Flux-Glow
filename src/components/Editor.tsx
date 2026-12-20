@@ -17,12 +17,12 @@ import AdjustPanel from './AdjustPanel'
 import { BEAUTY_KEYS, SHAPE_KEYS, beautyItems, changedFrom, shapeItems } from './adjustItems'
 import FilterPanel from './FilterPanel'
 import ThumbStrip from './ThumbStrip'
-import AccessoryPicker, { ACCESSORY_HEADS, AccessoryHint } from './AccessoryPicker'
+import AccessoryRing, { AccessoryHint, AccessoryMark } from './AccessoryRing'
 import Slider from './Slider'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
 import { LOOKS, applyLook, findLook } from '../lib/looks'
-import { EFFECTS, EFFECT_THUMBS, findEffect, isEffectReady, onEffectReady, prepareEffect, setCustomImage } from '../lib/effects'
+import { ANIMAL_HEADS, SHOWN_EFFECTS, EFFECT_THUMBS, findEffect, isEffectReady, onEffectReady, prepareEffect, setCustomImage } from '../lib/effects'
 import CropDialog from './CropDialog'
 import VideoReview from './VideoReview'
 import type { RecordView } from '../lib/video/render'
@@ -230,7 +230,7 @@ export default function Editor({
   const [processing, setProcessing] = useState(false)
   const [panel, setPanel] = useState<Panel | null>(start?.panel ?? null)
   /** The animal head whose accessories are open (held in the Effects strip). */
-  const [accFor, setAccFor] = useState<string | null>(null)
+  const [accFor, setAccFor] = useState<{ id: string; from: DOMRect } | null>(null)
   const [showBefore, setShowBefore] = useState(false)
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user')
   const [zoom, setZoom] = useState(1)
@@ -1667,25 +1667,22 @@ export default function Editor({
             {panel === 'shape' && <AdjustPanel title="Shape" items={shape} disabled={noFace} tabs extra={bgToggle} />}
             {panel === 'effects' && (
               <div>
-                {!accFor && (
-                  <div className="flex items-center justify-between h-7 mb-3">
-                    <span className="text-[13px] font-semibold text-white">Effects</span>
-                    <span className="text-[10.5px] text-white/45">{live ? 'Tracks your face live' : 'Placed on your face'}</span>
-                  </div>
-                )}
+                <div className="flex items-center justify-between h-7 mb-3">
+                  <span className="text-[13px] font-semibold text-white">Effects</span>
+                  <span className="text-[10.5px] text-white/45">{live ? 'Tracks your face live' : 'Placed on your face'}</span>
+                </div>
                 {noFace ? (
                   <p className="text-xs text-white/60 py-4 text-center">Effects need a face in the frame.</p>
-                ) : accFor ? (
-                  <AccessoryPicker effectId={accFor} label={findEffect(accFor).label} onClose={() => setAccFor(null)} />
                 ) : (
                   <ThumbStrip
-                    onLongPress={(id) => {
-                      if (!ACCESSORY_HEADS.has(id)) return false
+                    holdable={ANIMAL_HEADS}
+                    onLongPress={(id, el) => {
+                      if (!ANIMAL_HEADS.has(id)) return false
                       setParams((p) => ({ ...p, effectId: id }))
-                      setAccFor(id)
+                      setAccFor({ id, from: el.getBoundingClientRect() })
                       return true
                     }}
-                    items={EFFECTS.map((e) => ({ id: e.id, label: e.label, badge: e.boost ? '♥' : undefined }))}
+                    items={SHOWN_EFFECTS.map((e) => ({ id: e.id, label: e.label, badge: ANIMAL_HEADS.has(e.id) ? <AccessoryMark /> : undefined }))}
                     thumbs={EFFECT_THUMBS}
                     selected={params.effectId}
                     onSelect={(id) => {
@@ -1702,7 +1699,8 @@ export default function Editor({
                     }
                   />
                 )}
-                {ACCESSORY_HEADS.has(params.effectId) && !noFace && !accFor && <AccessoryHint />}
+                {accFor && <AccessoryRing effectId={accFor.id} label={findEffect(accFor.id).label} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
+                {!noFace && <AccessoryHint />}
                 {params.effectId === 'custom' && !noFace && <p className="text-[11px] text-white/55 mt-2.5">Tap Custom again to use a different picture.</p>}
                 {findEffect(params.effectId).boost && !noFace && <p className="text-[11px] text-white/55 mt-2.5">Comes with a baby-face touch-up on top of your own Beauty and Shape settings.</p>}
               </div>

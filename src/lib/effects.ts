@@ -66,6 +66,16 @@ export const EFFECTS: EffectDef[] = [
   { id: 'custom', label: 'Custom' },
 ]
 
+/** The animal heads: 3D, they replace the whole head, face and all (so
+ *  nothing done to the face under one shows); each can wear accessories
+ *  (AccessoryRing). */
+export const ANIMAL_HEADS = new Set(['foxhead', 'huskyhead', 'shibahead', 'alienhead', 'bearhead'])
+// ponytail: only the animal heads are offered for now (Xi, 2026-12-18); the
+// other effects still render (old drafts, code) — add their ids back here to
+// offer them again.
+/** The effects the Effects strips offer. */
+export const SHOWN_EFFECTS = EFFECTS.filter((e) => e.id === 'none' || ANIMAL_HEADS.has(e.id))
+
 export const findEffect = (id: string) => EFFECTS.find((e) => e.id === id) ?? EFFECTS[0]
 
 /** Each effect's preview tile: pre-rendered (public/effects), so opening
@@ -234,9 +244,6 @@ function watchGlam() {
     .finally(() => readyListeners.forEach((fn) => fn()))
 }
 
-/** Animal heads: they replace the whole head, face and all, so nothing
- *  done to the face under one shows. */
-const ANIMAL_HEADS = new Set(['foxhead', 'huskyhead', 'shibahead', 'alienhead', 'bearhead'])
 /** Whether `effectId`, ready for face `slot`, hides the face entirely
  *  (retouching and reshaping it would be work nobody sees). */
 export const hidesFace = (effectId: string, slot = '') => ANIMAL_HEADS.has(effectId) && isEffectReady(effectId, slot)
