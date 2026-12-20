@@ -21,6 +21,7 @@ import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpe
 import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
 import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
+import { SPEAKER_EMOJI, speakersOf } from '../lib/show/speakers'
 import { captionLines, isFiller, popPhrases, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
@@ -254,6 +255,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [capLang, setCapLang] = useState<string | null>(null)
   // pop-up captions (a few words at a time, key words picked out), as short videos have them
   const [capPop, setCapPop] = useState(true)
+  // each caption's speaker as an avatar in front of it (when two or more talk)
+  const [capWho, setCapWho] = useState(true)
   const [capStatus, setCapStatus] = useState<CaptionStatus>({ kind: 'idle' })
   const initial = useMemo(() => ({ ...(startParams ?? { ...DEFAULT_PARAMS, protectBackground: loadBgProtect() }) }), [startParams])
   const [phase, setPhase] = useState<Phase>('preparing')
@@ -1112,33 +1115,39 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         ? [{ text: '大家好，欢迎来到我的频道，今天我们一起去海边看日落', timestamp: [0.2, 3.4] as [number, number] }, { text: 'Hello everyone and welcome back', timestamp: [3.6, 5.5] as [number, number] }]
         : mock === 'show'
           ? [
-              { text: '你知道吗我昨天中奖了', timestamp: [0.2, 1.6] as [number, number] },
-              { text: '真的假的', timestamp: [1.8, 2.6] as [number, number] },
-              { text: '哈哈哈哈笑死我了', timestamp: [3.0, 4.2] as [number, number] },
-              { text: '行吧随便你', timestamp: [4.6, 5.6] as [number, number] },
+              { text: '你知道吗我昨天中奖了', timestamp: [0.2, 1.6] as [number, number], voice: [1, 0, 0] },
+              { text: '真的假的', timestamp: [1.8, 2.6] as [number, number], voice: [0, 1, 0] },
+              { text: '哈哈哈哈笑死我了', timestamp: [3.0, 4.2] as [number, number], voice: [0, 1, 0.1] },
+              { text: '行吧随便你', timestamp: [4.6, 5.6] as [number, number], voice: [1, 0.1, 0] },
             ]
           : await transcribe(audio, capLang, (m) => {
               if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
               else if (m.type === 'listening') setCapStatus({ kind: 'listening', progress: m.progress })
-            }, laughed)
+            }, laughed, capWho)
       const lines = captionLines(chunks, trim.start, end - trim.start)
+      // who says each line: the head they wear, else an emoji per voice
+      const an = analysisRef.current
+      const ids = Object.fromEntries(cast.map((c) => [c.host, c.id])) as Record<Host, number>
+      const face: HostFaceAt | null = an && cast.length ? (h, t) => (h in ids ? an.faceAt(ids[h], t) : null) : null
+      const whos = capWho ? speakersOf(lines, face, castHosts) : []
       const made: Overlay[] = []
-      for (const l of lines) {
+      for (const [line, l] of lines.entries()) {
         if (isFiller(l.text)) continue
+        const who = whos[line] ? { who: whos[line] } : {}
         if (!capPop) {
-          const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle' }
+          const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle', ...who }
           const im = await overlayImage(src)
-          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true })
+          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true, line })
           continue
         }
         // a few words at a time, popping in; key words (what the show's
         // emotions listen for) bigger and yellow
         for (const p of popPhrases(l)) {
           const hot = KEY_WORDS.some((w) => p.text.toLowerCase().includes(w))
-          const src: OverlaySource = { type: 'text', text: p.text, style: hot ? 'punch-hot' : 'punch' }
+          const src: OverlaySource = { type: 'text', text: p.text, style: hot ? 'punch-hot' : 'punch', ...who }
           const im = await overlayImage(src)
           const h = hot ? 0.095 : 0.08
-          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.8, w: Math.min(0.92, h / (im.ratio * aspect)), rot: 0, start: p.start, end: Math.min(end, p.end), animIn: 'pop', animOut: 'none', loop: 'none', caption: true })
+          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.8, w: Math.min(0.92, h / (im.ratio * aspect)), rot: 0, start: p.start, end: Math.min(end, p.end), animIn: 'pop', animOut: 'none', loop: 'none', caption: true, line })
         }
       }
       dirty.current = true
@@ -1159,11 +1168,31 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const setOverlayText = async (id: number, text: string, style: string) => {
     const o = overlays.find((x) => x.id === id)
     if (!o) return
-    const made = await overlayImage({ type: 'text', text, style })
+    const src: OverlaySource = { type: 'text', text, style, ...(o.src.type === 'text' && o.src.who ? { who: o.src.who } : {}) }
+    const made = await overlayImage(src)
     // (the same height of letters, however long the words get)
-    setOverlays((l) => l.map((x) => (x.id === id ? { ...x, src: { type: 'text', text, style }, ...made, w: Math.min(1.6, (x.w * x.ratio) / made.ratio) } : x)))
+    setOverlays((l) => l.map((x) => (x.id === id ? { ...x, src, ...made, w: Math.min(1.6, (x.w * x.ratio) / made.ratio) } : x)))
     dirty.current = true
+  }  /** Gives the captions `which` picks a new speaker avatar (`to`; '' for
+   *  none), keeping their letters the same height. */
+  const setSpeaker = async (which: (o: Overlay) => boolean, to: string) => {
+    const redo = new Map<number, Awaited<ReturnType<typeof overlayImage>> & { src: OverlaySource }>()
+    for (const o of overlays) {
+      if (!o.caption || o.src.type !== 'text' || !which(o)) continue
+      const { who: _was, ...rest } = o.src
+      const src: OverlaySource = to ? { ...rest, who: to } : rest
+      redo.set(o.id, { src, ...(await overlayImage(src)) })
+    }
+    if (!redo.size) return
+    dirty.current = true
+    setOverlays((l) => l.map((x) => {
+      const r = redo.get(x.id)
+      return r ? { ...x, ...r, w: Math.min(1.6, (x.w * x.ratio) / r.ratio) } : x
+    }))
+    renderSoon()
   }
+  const whoOf = (o: Overlay) => (o.src.type === 'text' ? o.src.who ?? '' : '')
+
   const duplicateOverlay = (id: number) => {
     const o = overlays.find((x) => x.id === id)
     if (!o) return
@@ -2234,6 +2263,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 count={overlays.filter((o) => o.caption).length}
                 pop={capPop}
                 onPop={setCapPop}
+                who={capWho}
+                onWho={setCapWho}
+                speakers={[...overlays.filter((o) => o.caption && whoOf(o)).reduce((m, o) => m.set(whoOf(o), (m.get(whoOf(o)) ?? 0) + 1), new Map<string, number>())].map(([who, n]) => ({ who, n }))}
+                choices={[...castHosts, ...SPEAKER_EMOJI]}
+                onSpeaker={(from, to) => void setSpeaker((o) => whoOf(o) === from, to)}
                 onMake={() => void makeCaptions()}
                 onClear={() => {
                   dirty.current = true
@@ -2309,6 +2343,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 overlay={sel}
                 onChange={(patch) => updateOverlay(sel.id, patch)}
                 onText={(t, st) => void setOverlayText(sel.id, t, st)}
+                speaker={sel.caption && sel.src.type === 'text' && overlays.some((o) => o.caption && whoOf(o)) ? { who: whoOf(sel), choices: [...new Set([...overlays.filter((o) => o.caption).map(whoOf).filter(Boolean), ...castHosts])], all: [...castHosts, ...SPEAKER_EMOJI] } : undefined}
+                onSpeaker={(to) => void setSpeaker((o) => (sel.line !== undefined ? o.line === sel.line : o.id === sel.id), to)}
                 onDuplicate={() => duplicateOverlay(sel.id)}
                 onDelete={() => deleteOverlay(sel.id)}
                 onDone={() => setPanel(null)}

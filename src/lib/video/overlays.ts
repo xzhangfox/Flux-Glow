@@ -1,4 +1,5 @@
 import { cardImage, type CardSpec } from '../show/card'
+import { HOSTS, HOST_COLOR, hostCanvas, type Host } from '../show/avatars'
 import { artFrames, artStill, emojiCanvas, findArt, photoSticker, textCanvas, textReady } from '../stickers'
 
 // Text and stickers laid over a video, each for a stretch of time: where it
@@ -97,7 +98,7 @@ export const ART_LOOP: Record<string, LoopAnim> = {
 
 /** What an overlay was made from: enough to make it again (a saved draft
  *  keeps this, not the bitmap). */
-export type OverlaySource = { type: 'text'; text: string; style: string } | { type: 'art'; id: string } | { type: 'emoji'; char: string } | { type: 'photo'; blob: Blob } | { type: 'card'; card: CardSpec }
+export type OverlaySource = { type: 'text'; text: string; style: string; who?: string } | { type: 'art'; id: string } | { type: 'emoji'; char: string } | { type: 'photo'; blob: Blob } | { type: 'card'; card: CardSpec }
 
 export interface Overlay {
   id: number
@@ -127,6 +128,8 @@ export interface Overlay {
   keys?: Key[]
   /** Made by auto captions (removed together, made again together). */
   caption?: boolean
+  /** Which caption line it's (part of): its bursts change speaker together. */
+  line?: number
   /** Made by the show's auto edit (cleared together when it runs again). */
   auto?: boolean
   /** Shown only in the cold open (its title), not when that part plays again. */
@@ -222,7 +225,7 @@ export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasIma
   if (src.type === 'card') return cardImage(src.card)
   if (src.type === 'text') {
     await textReady(src.text, src.style)
-    const c = textCanvas(src.text, src.style)
+    const c = src.who ? withAvatar(textCanvas(src.text, src.style), src.who) : textCanvas(src.text, src.style)
     img = c
     ratio = c.height / c.width
   } else if (src.type === 'emoji') {
@@ -238,10 +241,65 @@ export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasIma
   return { img, ratio }
 }
 
+const isHost = (who: string): who is Host => (HOSTS as string[]).includes(who)
+
+/** A speaker's avatar (a caption's `who`: a host, whose pixel head it is,
+ *  or an emoji) in a round badge `d` px across: dark, ringed in the host's
+ *  colour (white for an emoji). */
+export function avatarBadge(who: string, d: number): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = c.height = d
+  const ctx = c.getContext('2d')!
+  const r = d / 2
+  const ring = Math.max(2, d * 0.07)
+  ctx.beginPath()
+  ctx.arc(r, r, r - ring / 2, 0, Math.PI * 2)
+  ctx.fillStyle = '#151826'
+  ctx.fill()
+  ctx.save()
+  ctx.clip()
+  if (isHost(who)) {
+    ctx.imageSmoothingEnabled = false
+    // (the head a little bigger than the badge, so the face fills it)
+    const s = d * 1.08
+    ctx.drawImage(hostCanvas(who, 0, 256), r - s / 2, r - s / 2 + d * 0.04, s, s)
+  } else {
+    const s = d * 0.86
+    ctx.drawImage(emojiCanvas(who), r - s / 2, r - s / 2, s, s)
+  }
+  ctx.restore()
+  ctx.lineWidth = ring
+  ctx.strokeStyle = isHost(who) ? HOST_COLOR[who][0] : '#ffffff'
+  ctx.beginPath()
+  ctx.arc(r, r, r - ring / 2, 0, Math.PI * 2)
+  ctx.stroke()
+  return c
+}
+
+/** Caption text (textCanvas: 120 px letters) with its speaker's avatar in
+ *  front of it, a little taller than the letters, a small gap before where
+ *  the letters (their outline and shadow too) begin. */
+function withAvatar(text: HTMLCanvasElement, who: string): HTMLCanvasElement {
+  const d = 156
+  const gap = 22
+  const { data, width, height } = text.getContext('2d')!.getImageData(0, 0, text.width, text.height)
+  let ink = 0
+  find: for (; ink < width; ink++) for (let y = 0; y < height; y++) if (data[(y * width + ink) * 4 + 3] > 24) break find
+  const left = Math.max(0, ink - d - gap)
+  const shift = d + gap - ink + left
+  const c = document.createElement('canvas')
+  c.width = text.width + Math.max(0, shift)
+  c.height = Math.max(text.height, d + 40)
+  const ctx = c.getContext('2d')!
+  ctx.drawImage(text, Math.max(0, shift), (c.height - text.height) / 2)
+  ctx.drawImage(avatarBadge(who, d), left, (c.height - d) / 2)
+  return c
+}
+
 /** A label for the timeline. */
 export function overlayLabel(o: Pick<Overlay, 'src'>) {
   const s = o.src
-  return s.type === 'text' ? s.text : s.type === 'emoji' ? s.char : s.type === 'art' ? findArt(s.id).label : s.type === 'card' ? `Card: ${s.card.reveal?.title || s.card.text || 'B-roll'}` : 'Photo'
+  return s.type === 'text' ? (s.who && !isHost(s.who) ? `${s.who} ${s.text}` : s.text) : s.type === 'emoji' ? s.char : s.type === 'art' ? findArt(s.id).label : s.type === 'card' ? `Card: ${s.card.reveal?.title || s.card.text || 'B-roll'}` : 'Photo'
 }
 
 /** Rows for the timeline: overlays that overlap in time go on separate
