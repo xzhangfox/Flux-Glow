@@ -1,5 +1,5 @@
 import { cardImage, type CardSpec } from '../show/card'
-import { HOSTS, HOST_COLOR, hostCanvas, type Host } from '../show/avatars'
+import { HOSTS, hostCanvas, type Host } from '../show/avatars'
 import { artFrames, artStill, emojiCanvas, findArt, photoSticker, textCanvas, textReady } from '../stickers'
 
 // Text and stickers laid over a video, each for a stretch of time: where it
@@ -244,35 +244,15 @@ export async function overlayImage(src: OverlaySource): Promise<{ img: CanvasIma
 const isHost = (who: string): who is Host => (HOSTS as string[]).includes(who)
 
 /** A speaker's avatar (a caption's `who`: a host, whose pixel head it is,
- *  or an emoji) in a round badge `d` px across: dark, ringed in the host's
- *  colour (white for an emoji). */
+ *  or an emoji), `d` px across, on its own: no frame round it. */
 export function avatarBadge(who: string, d: number): HTMLCanvasElement {
   const c = document.createElement('canvas')
   c.width = c.height = d
   const ctx = c.getContext('2d')!
-  const r = d / 2
-  const ring = Math.max(2, d * 0.07)
-  ctx.beginPath()
-  ctx.arc(r, r, r - ring / 2, 0, Math.PI * 2)
-  ctx.fillStyle = '#151826'
-  ctx.fill()
-  ctx.save()
-  ctx.clip()
   if (isHost(who)) {
     ctx.imageSmoothingEnabled = false
-    // (the head a little bigger than the badge, so the face fills it)
-    const s = d * 1.08
-    ctx.drawImage(hostCanvas(who, 0, 256), r - s / 2, r - s / 2 + d * 0.04, s, s)
-  } else {
-    const s = d * 0.86
-    ctx.drawImage(emojiCanvas(who), r - s / 2, r - s / 2, s, s)
-  }
-  ctx.restore()
-  ctx.lineWidth = ring
-  ctx.strokeStyle = isHost(who) ? HOST_COLOR[who][0] : '#ffffff'
-  ctx.beginPath()
-  ctx.arc(r, r, r - ring / 2, 0, Math.PI * 2)
-  ctx.stroke()
+    ctx.drawImage(hostCanvas(who, 0, 256), 0, 0, d, d)
+  } else ctx.drawImage(emojiCanvas(who), 0, 0, d, d)
   return c
 }
 
@@ -280,8 +260,8 @@ export function avatarBadge(who: string, d: number): HTMLCanvasElement {
  *  front of it, a little taller than the letters, a small gap before where
  *  the letters (their outline and shadow too) begin. */
 function withAvatar(text: HTMLCanvasElement, who: string): HTMLCanvasElement {
-  const d = 156
-  const gap = 22
+  const d = 170
+  const gap = 14
   const { data, width, height } = text.getContext('2d')!.getImageData(0, 0, text.width, text.height)
   let ink = 0
   find: for (; ink < width; ink++) for (let y = 0; y < height; y++) if (data[(y * width + ink) * 4 + 3] > 24) break find
