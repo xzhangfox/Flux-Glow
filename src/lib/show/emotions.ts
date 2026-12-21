@@ -166,18 +166,23 @@ export function voicesOf(lines: Said[], same = 0.5): { of: number[]; talk: numbe
 
 /** Who says each line by their voice: the voices that talk most (one per
  *  host in `cast`) are the hosts, matched up by whose mouth moves while
- *  each one talks. Lines in none (a guest, a print missing) are left out,
- *  for the mouths to tell; nothing when the mouths can't match them. */
+ *  each one talks. Then every print is placed again with the hosts' voices
+ *  alone (a few rounds, each voice the average of its lines): a stray
+ *  cluster of one host's lines joins them. A line whose print sits about
+ *  as close to two hosts' voices goes by the mouths, where they tell. Lines
+ *  like no host's voice (a guest) or with no print are left out, for the
+ *  mouths to tell; nothing when the mouths can't match the voices. */
 export function voiceHosts(lines: Said[], face: FaceAt, cast: Host[] = DUO): Map<Said, Host> {
   const out = new Map<Said, Host>()
   const { of, talk } = voicesOf(lines)
   const top = talk.map((t, i) => [t, i]).sort((x, y) => y[0] - x[0]).map(([, i]) => i).slice(0, cast.length)
   if (top.length < cast.length) return out
   // votes[voice][host]: the lines whose mouths say that host
+  const mouth = lines.map((l) => speakerOf(l, face, cast))
   const votes = new Map(top.map((v) => [v, new Map<Host, number>()]))
-  lines.forEach((l, i) => {
+  lines.forEach((_, i) => {
     const row = votes.get(of[i])
-    const h = row && speakerOf(l, face, cast)
+    const h = row && mouth[i]
     if (row && h) row.set(h, (row.get(h) ?? 0) + 1)
   })
   // the matching of voices to hosts the mouths agree with most (a tie: none)
@@ -185,8 +190,36 @@ export function voiceHosts(lines: Said[], face: FaceAt, cast: Host[] = DUO): Map
     .map((o) => ({ o, n: top.reduce((a, v, k) => a + (votes.get(v)!.get(o[k]) ?? 0), 0) }))
     .sort((x, y) => y.n - x.n)
   if (!scored[0].n || (scored[1] && scored[1].n === scored[0].n)) return out
-  const host = new Map(top.map((v, k) => [v, scored[0].o[k]]))
-  lines.forEach((l, i) => host.has(of[i]) && out.set(l, host.get(of[i])!))
+  const hostOf = scored[0].o
+  // the hosts' voices, refined over every print (k-means, k = the cast)
+  const dim = lines.find((l) => l.voice)!.voice!.length
+  let cents = top.map((v) => {
+    const c = new Array<number>(dim).fill(0)
+    lines.forEach((l, i) => of[i] === v && l.voice!.forEach((x, j) => (c[j] += x)))
+    return c
+  })
+  const GUEST = 0.3 // (like no host's voice under this)
+  let near: { k: number; best: number; next: number }[] = []
+  for (let pass = 0; pass < 4; pass++) {
+    near = lines.map((l) => {
+      if (!l.voice) return { k: -1, best: 0, next: 0 }
+      const sims = cents.map((c) => cos(l.voice!, c))
+      const k = sims.indexOf(Math.max(...sims))
+      return { k: sims[k] >= GUEST ? k : -1, best: sims[k], next: Math.max(-1, ...sims.filter((_, j) => j !== k)) }
+    })
+    cents = cents.map((c, k) => {
+      const sum = new Array<number>(dim).fill(0)
+      let n = 0
+      lines.forEach((l, i) => near[i].k === k && (n++, l.voice!.forEach((x, j) => (sum[j] += x))))
+      return n ? sum : c
+    })
+  }
+  lines.forEach((l, i) => {
+    const { k, best, next } = near[i]
+    if (k < 0) return
+    // (about as like two voices: the mouths say, where they can)
+    out.set(l, best - next < 0.05 && mouth[i] ? mouth[i]! : hostOf[k])
+  })
   return out
 }
 

@@ -21,7 +21,7 @@ import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpe
 import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
 import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
-import { SPEAKER_EMOJI, speakersOf } from '../lib/show/speakers'
+import { SPEAKER_EMOJI, moodOf, speakersOf } from '../lib/show/speakers'
 import { captionLines, isFiller, popPhrases, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
@@ -1234,10 +1234,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         ? [{ text: '大家好，欢迎来到我的频道，今天我们一起去海边看日落', timestamp: [0.2, 3.4] as [number, number] }, { text: 'Hello everyone and welcome back', timestamp: [3.6, 5.5] as [number, number] }]
         : mock === 'show'
           ? [
-              { text: '你知道吗我昨天中奖了', timestamp: [0.2, 1.6] as [number, number], voice: [1, 0, 0] },
-              { text: '真的假的', timestamp: [1.8, 2.6] as [number, number], voice: [0, 1, 0] },
-              { text: '哈哈哈哈笑死我了', timestamp: [3.0, 4.2] as [number, number], voice: [0, 1, 0.1] },
-              { text: '行吧随便你', timestamp: [4.6, 5.6] as [number, number], voice: [1, 0.1, 0] },
+              { text: '你知道吗，', timestamp: [0.2, 0.9] as [number, number], voice: [1, 0, 0] },
+              { text: '我昨天买彩票中了一百万！', timestamp: [0.95, 2.4] as [number, number], voice: [1, 0, 0], mood: 'HAPPY' },
+              { text: '真的假的？！', timestamp: [2.6, 3.4] as [number, number], voice: [0, 1, 0] },
+              { text: '哈哈哈哈笑死我了', timestamp: [3.6, 4.6] as [number, number], voice: [0, 1, 0.1] },
+              { text: '行吧随便你', timestamp: [4.8, 5.8] as [number, number], voice: [1, 0.1, 0] },
             ]
           : await transcribe(audio, capLang, (m) => {
               if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
@@ -1252,7 +1253,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       const made: Overlay[] = []
       for (const [line, l] of lines.entries()) {
         if (isFiller(l.text)) continue
-        const who = whos[line] ? { who: whos[line] } : {}
+        const mood = whos[line] ? moodOf(l) : null
+        const who = whos[line] ? { who: whos[line], ...(mood ? { mood } : {}) } : {}
         if (!capPop) {
           const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle', ...who }
           const im = await overlayImage(src)
@@ -1287,7 +1289,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const setOverlayText = async (id: number, text: string, style: string) => {
     const o = overlays.find((x) => x.id === id)
     if (!o) return
-    const src: OverlaySource = { type: 'text', text, style, ...(o.src.type === 'text' && o.src.who ? { who: o.src.who } : {}) }
+    const src: OverlaySource = { type: 'text', text, style, ...(o.src.type === 'text' && o.src.who ? { who: o.src.who, ...(o.src.mood ? { mood: o.src.mood } : {}) } : {}) }
     const made = await overlayImage(src)
     // (the same height of letters, however long the words get)
     setOverlays((l) => l.map((x) => (x.id === id ? { ...x, src, ...made, w: Math.min(1.6, (x.w * x.ratio) / made.ratio) } : x)))

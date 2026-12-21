@@ -61,7 +61,7 @@ async function laughScores(audio: Float32Array): Promise<Float32Array | undefine
 
 /** A piece said, with when; `voice`: what the speaker's voice is like
  *  (a 192-number print, for telling who's talking), where asked for. */
-export type Chunk = { text: string; timestamp: [number, number | null]; voice?: number[] }
+export type Chunk = { text: string; timestamp: [number, number | null]; voice?: number[]; mood?: string; event?: string }
 
 /** `url`'s bytes, from the browser's cache when it's been fetched before
  *  (the model is big: read into one buffer as it streams, the cache filled
@@ -124,7 +124,10 @@ async function transcribe(sp: Speech, audio: Float32Array, language: number, at:
   })
   const logits = Object.values(r)[0]
   const heard = decode(logits.data as Float32Array, logits.dims[1], sp.tokens)
-  return heard.pieces.map((p) => ({ text: p.text, timestamp: [at + p.start, at + p.end] }))
+  // (the mood and sound event the model heard, for every piece of the stretch)
+  const mood = heard.emotion && heard.emotion !== 'NEUTRAL' && heard.emotion !== 'EMO_UNKNOWN' ? { mood: heard.emotion } : {}
+  const event = heard.event && heard.event !== 'Speech' ? { event: heard.event } : {}
+  return heard.pieces.map((p) => ({ text: p.text, timestamp: [at + p.start, at + p.end], ...mood, ...event }))
 }
 
 /** Where someone is talking in `audio` (16 kHz): [start, end] samples,
@@ -155,13 +158,16 @@ function speechRuns(audio: Float32Array): [number, number][] {
  *  is spoken there (or `language`). */
 async function captions(sp: Speech, audio: Float32Array, language: number): Promise<Chunk[]> {
   const MAX = 28 * 16000
+  // (stretches of talk are put together up to 8 s, not more: the model names
+  // one mood per stretch, so short stretches let each line have its own)
+  const JOIN = 8 * 16000
   const windows: [number, number][] = []
   for (const r of speechRuns(audio)) {
     // (a run longer than a window is cut into window-sized pieces)
     for (let a = r[0]; a < r[1]; a += MAX) {
       const b = Math.min(r[1], a + MAX)
       const w = windows[windows.length - 1]
-      if (w && b - w[0] <= MAX) w[1] = b
+      if (w && b - w[0] <= JOIN) w[1] = b
       else windows.push([a, b])
     }
   }
