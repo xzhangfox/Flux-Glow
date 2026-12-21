@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { speakersOf, VOICE_EMOJI } from '../src/lib/show/speakers.ts'
+import { speakersOf, VOICE_EMOJI, moodOf, faceOf } from '../src/lib/show/speakers.ts'
 
 // two voices (prints near [1,0,0] and [0,1,0]), and a line with no print
 const A = [1, 0.05, 0]
@@ -37,4 +37,24 @@ test('heads worn but the mouths can tell nothing: voices to heads left to right 
 test('one voice: no avatars', () => {
   const one = lines.map((l) => ({ ...l, voice: l.voice && A }))
   assert.ok(speakersOf(one, null, []).every((w) => w === ''))
+})
+
+test('a print a little off (a laugh, a shout) still goes with its voice', () => {
+  const off = [0.7, 0.35, 0.3] // (unlike A enough to start a voice of its own, still nearer A than B)
+  const more = [...lines, { text: '哈哈哈哈哈', start: 8, end: 9, voice: off }]
+  assert.equal(speakersOf(more, null, []).at(-1), VOICE_EMOJI[0])
+})
+
+test("the avatar's face follows the mood: words first, then what the voice sounds like", () => {
+  assert.equal(moodOf({ text: '笑死我了' }), 'lol')
+  assert.equal(moodOf({ text: '我真的无语' }), 'speechless')
+  assert.equal(moodOf({ text: '今天天气不错', mood: 'SAD' }), 'sob')
+  assert.equal(moodOf({ text: '今天天气不错', event: 'Laughter' }), 'lol')
+  assert.equal(moodOf({ text: '你说什么？！' }), 'shocked')
+  assert.equal(moodOf({ text: '今天天气不错' }), null)
+  assert.deepEqual(faceOf('fox', 'lol', ['husky', 'fox']), { reaction: 'fox-lol' })
+  assert.deepEqual(faceOf('fox', null, ['husky', 'fox']), { reaction: 'fox' })
+  assert.deepEqual(faceOf('🙂', 'lol', []), { emoji: '😂' })
+  assert.deepEqual(faceOf('😺', 'shocked', []), { emoji: '🙀' })
+  assert.deepEqual(faceOf('🤓', 'shocked', []), { emoji: '🤓' })
 })

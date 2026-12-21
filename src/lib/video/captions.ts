@@ -43,84 +43,144 @@ export interface CaptionLine {
   end: number
   /** the speaker's voice print, where it was taken (captionWorker) */
   voice?: number[]
+  /** the mood the speech model heard in the voice (e.g. HAPPY), and a sound event (e.g. Laughter) */
+  mood?: string
+  event?: string
 }
 
 const wide = (s: string) => /[　-鿿가-힯＀-￯]/.test(s)
 
-/** What was said, as lines short enough to read (up to ~16 characters of
- *  Chinese / Japanese / Korean, ~40 otherwise), each with its share of the
- *  time; `offset`: where the audio started in the clip. */
+/** Where a line may break: between words (never inside one: 中奖, 一百万
+ *  stay whole), as character offsets, 0 and the end included. Chinese /
+ *  Japanese / Korean words are found with the browser's word breaker. */
+function breaks(text: string): number[] {
+  const out = new Set<number>([0, text.length])
+  if (wide(text) && typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    for (const s of new Intl.Segmenter('zh', { granularity: 'word' }).segment(text)) out.add(s.index)
+    // (a number is one word: no break inside 一百万 / 3000, one before it)
+    const num = /[0-9０-９.一二两三四五六七八九十百千万亿零几]+/g
+    for (let m; (m = num.exec(text)); ) {
+      for (let i = m.index + 1; i < m.index + m[0].length; i++) out.delete(i)
+      out.add(m.index)
+    }
+    // (nor before a word that only follows: 了 的 吗 呢 吧 啊 呀 嘛 么, or a mark)
+    for (const i of [...out]) if (i > 0 && i < text.length && /[了的吗呢吧啊呀嘛么着过，。！？、,.!?…~～]/.test(text[i])) out.delete(i)
+  } else for (let i = 0; i < text.length; i++) if (text[i] === ' ') out.add(i + 1)
+  return [...out].sort((x, y) => x - y)
+}
+
+const CLAUSE = /^(因为|所以|但是|可是|不过|然后|而且|如果|其实|结果|还是|就是说|大家|我们|你们|他们|because|but|so|and then|if)/i
+
+/** `text` in as few parts as fit `max` characters, as even as can be, cut
+ *  only between words (a word longer than `max` goes whole). */
+export function splitAtWords(text: string, max: number): string[] {
+  text = text.trim()
+  if (text.length <= max) return [text]
+  const at = breaks(text)
+  const n = Math.ceil(text.length / max)
+  const parts: string[] = []
+  let from = 0
+  for (let k = 1; k < n && from < text.length; k++) {
+    const left = text.length - from
+    const want = from + left / (n - k + 1)
+    // the break nearest an even share that keeps the part within max (a
+    // little further off is fine where a new clause starts: 因为, 但是, 大家…)
+    const cost = (b: number) => Math.abs(b - want) - (CLAUSE.test(text.slice(b)) ? 3 : 0)
+    // (and leaves no more than the parts still to come can hold)
+    const fits = (b: number) => b > from && b - from <= max && text.length - b <= max * (n - k)
+    let best = -1
+    for (const b of at) if (fits(b) && (best < 0 || cost(b) < cost(best))) best = b
+    if (best < 0) best = at.find((b) => b > from) ?? text.length
+    parts.push(text.slice(from, best).trim())
+    from = best
+  }
+  if (from < text.length) {
+    const rest = text.slice(from).trim()
+    // (what's left still too long: on with it)
+    parts.push(...(rest.length > max && rest.length < text.length ? splitAtWords(rest, max) : [rest]))
+  }
+  return parts.filter(Boolean)
+}
+
+const cosine = (a: number[], b: number[]) => {
+  let d = 0, x = 0, y = 0
+  for (let i = 0; i < a.length; i++) {
+    d += a[i] * b[i]
+    x += a[i] * a[i]
+    y += b[i] * b[i]
+  }
+  return d / Math.sqrt(x * y || 1)
+}
+
+/** What was said, as whole sentences where they fit (up to ~18 characters
+ *  of Chinese / Japanese / Korean, ~42 otherwise): the model's pieces end
+ *  at every comma, so pieces that run on (close together, the sentence
+ *  not ended, the same voice where both have a print) are put back
+ *  together; a sentence too long for one line is cut between words, into
+ *  even parts, each with its share of the time. `offset`: where the audio
+ *  started in the clip. */
 export function captionLines(chunks: Chunk[], offset: number, total: number): CaptionLine[] {
-  const out: CaptionLine[] = []
+  type Run = { text: string; s: number; e: number; voice?: number[]; mood?: string; event?: string }
+  const runs: Run[] = []
   chunks.forEach((c, i) => {
     const text = c.text.trim()
     if (!text) return
     const s = c.timestamp[0]
     const e = c.timestamp[1] ?? chunks[i + 1]?.timestamp[0] ?? Math.min(total, s + 3)
-    const max = wide(text) ? 16 : 40
-    const parts: string[] = []
-    if (text.length <= max) parts.push(text)
-    else if (wide(text)) {
-      // (at punctuation where there is some, else evenly)
-      const bits = text.split(/(?<=[，。！？、,.!?])/)
-      let cur = ''
-      for (const b of bits) {
-        if ((cur + b).length > max && cur) {
-          parts.push(cur)
-          cur = ''
-        }
-        cur += b
-        while (cur.length > max) {
-          parts.push(cur.slice(0, max))
-          cur = cur.slice(max)
-        }
-      }
-      if (cur) parts.push(cur)
-    } else {
-      let cur = ''
-      for (const w of text.split(/\s+/)) {
-        if ((cur + ' ' + w).trim().length > max && cur) {
-          parts.push(cur)
-          cur = w
-        } else cur = (cur + ' ' + w).trim()
-      }
-      if (cur) parts.push(cur)
-    }
+    const last = runs[runs.length - 1]
+    const max = wide(text) ? 18 : 42
+    const joined = last && (wide(text) ? last.text.replace(/[，、,]$/, ' ') + text : `${last.text} ${text}`)
+    if (
+      last &&
+      !/[。！？!?.…]$/.test(last.text) &&
+      s - last.e < 0.35 &&
+      joined!.replace(/[，。！？、,.!?\s]/g, '').length <= max &&
+      !(last.voice && c.voice && cosine(last.voice, c.voice) < 0.5)
+    ) {
+      // (the longer piece's print stands for both)
+      const voice = !last.voice || (c.voice && e - s > last.e - last.s) ? c.voice ?? last.voice : last.voice
+      Object.assign(last, { text: joined, e, voice, mood: last.mood ?? c.mood, event: last.event ?? c.event })
+    } else runs.push({ text, s, e, ...(c.voice ? { voice: c.voice } : {}), ...(c.mood ? { mood: c.mood } : {}), ...(c.event ? { event: c.event } : {}) })
+  })
+  const out: CaptionLine[] = []
+  for (const r of runs) {
+    // (commas inside a line: a space, as captions write them; none at the end)
+    const text = (wide(r.text) ? r.text.replace(/[，、,]\s*/g, ' ') : r.text).replace(/[，。、,.\s]+$/, '').trim()
+    if (!text) continue
+    const parts = splitAtWords(text, wide(text) ? 18 : 42)
     const len = parts.reduce((a, p) => a + p.length, 0)
-    let t = s
+    let t = r.s
     for (const p of parts) {
-      const d = ((e - s) * p.length) / len
-      out.push({ text: p.replace(/[，。、,.]$/, ''), start: offset + t, end: offset + Math.max(t + 0.3, t + d), ...(c.voice ? { voice: c.voice } : {}) })
+      const d = ((r.e - r.s) * p.length) / len
+      out.push({ text: p, start: offset + t, end: offset + Math.max(t + 0.3, t + d), ...(r.voice ? { voice: r.voice } : {}), ...(r.mood ? { mood: r.mood } : {}), ...(r.event ? { event: r.event } : {}) })
       t += d
     }
-  })
+  }
   return out
 }
 
-/** A caption line as the short bursts short-video captions pop up in: up
- *  to 7 characters of Chinese / Japanese / Korean (else 3 words) at a
- *  time, broken at punctuation where it can be, each with its share of the
- *  line's time. */
+/** A caption line as the short bursts short-video captions pop up in:
+ *  each phrase (between commas / spaces) whole where it's up to 10
+ *  characters of Chinese / Japanese / Korean (else 4 words), longer ones
+ *  cut between words into even parts; each with its share of the line's
+ *  time. */
 export function popPhrases(l: CaptionLine): CaptionLine[] {
   const text = l.text.trim()
   const parts: string[] = []
   if (wide(text)) {
-    for (const bit of text.split(/[，。！？、,.!?\s]+/).filter(Boolean)) {
-      // (evenly, so no burst is a lone character)
-      const n = Math.ceil(bit.length / 7)
-      const each = Math.ceil(bit.length / n)
-      for (let i = 0; i < bit.length; i += each) parts.push(bit.slice(i, i + each))
-    }
+    for (const bit of text.split(/[，。！？、,.!?\s]+/).filter(Boolean)) parts.push(...splitAtWords(bit, 10))
   } else {
     const words = text.split(/\s+/).filter(Boolean)
-    for (let i = 0; i < words.length; i += 3) parts.push(words.slice(i, i + 3).join(' ').replace(/[,.]$/, ''))
+    const n = Math.ceil(words.length / 4)
+    const each = Math.ceil(words.length / n)
+    for (let i = 0; i < words.length; i += each) parts.push(words.slice(i, i + each).join(' ').replace(/[,.]$/, ''))
   }
   if (parts.length < 2) return [{ ...l, text: parts[0] ?? text }]
   const len = parts.reduce((a, p) => a + p.length, 0)
   let t = l.start
   return parts.map((p) => {
     const d = ((l.end - l.start) * p.length) / len
-    const out = { text: p, start: t, end: t + d }
+    const out = { ...l, text: p, start: t, end: t + d }
     t += d
     return out
   })
