@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { IconCheck } from '../icons'
 import { HOST_LABEL, type Host } from '../../lib/show/avatars'
 
@@ -19,9 +20,9 @@ export interface StepAction {
   disabled?: boolean
 }
 
-export function StepGuide({ zh, step, done, onStep, hint, action, skip }: { zh: boolean; step: number; done: boolean[]; onStep: (i: number) => void; hint: string; action?: StepAction; skip?: () => void }) {
+export function StepGuide({ zh, step, done, onStep, hint, action, skip, children }: { zh: boolean; step: number; done: boolean[]; onStep: (i: number) => void; hint: string; action?: StepAction; skip?: () => void; children?: ReactNode }) {
   return (
-    <div className="mx-3 rounded-2xl bg-black/55 backdrop-blur-md border border-white/10 px-2 pt-2 pb-2.5">
+    <div className="mx-3 sm:mx-auto sm:max-w-lg rounded-2xl bg-black/55 backdrop-blur-md border border-white/10 px-2 pt-2 pb-2.5">
       <nav aria-label={zh ? '剪辑步骤' : 'Editing steps'}>
         <ol className="flex items-start">
           {STEPS.map((s, i) => (
@@ -61,6 +62,7 @@ export function StepGuide({ zh, step, done, onStep, hint, action, skip }: { zh: 
           </button>
         )}
       </div>
+      {children}
     </div>
   )
 }
@@ -131,5 +133,89 @@ export function SetupPanel({ zh, fixedCam, onMode, people, hosts, onHosts, onHea
         </>
       )}
     </div>
+  )
+}
+
+/** What the AI edit is doing, item by item (the Gemini item only when it
+ *  listens), and how far along it is. */
+export interface AutoRun {
+  /** The item it's on (index into AUTO_ITEMS). */
+  at: number
+  /** What each finished item found. */
+  notes: Record<number, string>
+  gemini: boolean
+  /** How far into the captions (0–1), while it's on them. */
+  captions: number
+}
+
+const AUTO_ITEMS = [
+  { en: 'Listen and write captions', zh: '听整集、写字幕', w: 0.45 },
+  { en: 'Find the moments', zh: '找笑点和反应', w: 0.05 },
+  { en: 'Gemini reads the whole episode', zh: 'Gemini 通读整集', w: 0.25 },
+  { en: 'Pick the best, cut pauses', zh: '挑最好的、剪掉停顿', w: 0.05 },
+  { en: 'Add reactions, sounds, transitions', zh: '配反应、音效和转场', w: 0.2 },
+]
+
+export function autoPercent(r: AutoRun): number {
+  const items = AUTO_ITEMS.map((x, i) => (i === 2 && !r.gemini ? 0 : x.w))
+  const all = items.reduce((a, b) => a + b, 0)
+  const before = items.slice(0, r.at).reduce((a, b) => a + b, 0)
+  return Math.round((100 * (before + (r.at === 0 ? items[0] * r.captions : 0))) / all)
+}
+
+export function AutoProgress({ zh, run }: { zh: boolean; run: AutoRun }) {
+  const pct = autoPercent(run)
+  return (
+    <div className="mt-2 px-1">
+      <ul className="flex flex-col gap-1.5">
+        {AUTO_ITEMS.map((x, i) =>
+          i === 2 && !run.gemini ? null : (
+            <li key={x.en} className="flex items-center gap-2 text-[11.5px]">
+              {i < run.at ? (
+                <span className="w-4 h-4 rounded-full bg-primary text-black flex items-center justify-center flex-shrink-0">
+                  <IconCheck className="w-2.5 h-2.5" />
+                </span>
+              ) : i === run.at ? (
+                <span className="w-4 h-4 rounded-full border-2 border-primary border-r-transparent animate-spin flex-shrink-0 motion-reduce:animate-none" />
+              ) : (
+                <span className="w-4 h-4 rounded-full border border-white/25 flex-shrink-0" />
+              )}
+              <span className={`flex-1 ${i === run.at ? 'text-white font-semibold' : i < run.at ? 'text-white/75' : 'text-white/45'}`}>{zh ? x.zh : x.en}</span>
+              {run.notes[i] && <span className="text-white/55 tabular-nums">{run.notes[i]}</span>}
+            </li>
+          ),
+        )}
+      </ul>
+      <div role="progressbar" aria-label={zh ? 'AI 剪辑进度' : 'AI edit progress'} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-1.5 rounded-full bg-white/10 overflow-hidden">
+        <div className="h-full bg-primary transition-[width] duration-300" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="mt-1 text-[10.5px] text-white/50 tabular-nums">{pct}% · {zh ? '做完会自动进入精修，请保持页面打开' : "Keep this page open; it moves on to Polish when it's done"}</p>
+    </div>
+  )
+}
+
+/** A first-time tip under the step bar (one per step, once). */
+export function Tip({ zh, text, onDone }: { zh: boolean; text: string; onDone: () => void }) {
+  return (
+    <div role="note" className="relative mx-5 sm:mx-auto sm:max-w-md mt-2 rounded-xl bg-[#ffd166] text-[#2a1d00] px-3 py-2.5 text-[12px] leading-snug shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
+      <span aria-hidden className="absolute -top-1.5 right-10 w-3 h-3 rotate-45 bg-[#ffd166]" />
+      <span className="block">{text}</span>
+      <span className="flex justify-end mt-1">
+        <button data-keep-panel onClick={onDone} className="min-h-8 px-2 font-semibold">
+          {zh ? '知道了' : 'Got it'}
+        </button>
+      </span>
+    </div>
+  )
+}
+
+/** The guide folded away: the step you're on, to open it again. */
+export function StepPill({ zh, step, onOpen }: { zh: boolean; step: number; onOpen: () => void }) {
+  return (
+    <button data-keep-panel onClick={onOpen} className="mx-auto flex items-center gap-1.5 h-8 px-3 rounded-full bg-black/55 backdrop-blur-md border border-white/10 text-[11.5px] text-white/85">
+      <span className="w-4 h-4 rounded-full ring-2 ring-primary text-[9.5px] font-semibold flex items-center justify-center">{step + 1}</span>
+      {zh ? `第 ${step + 1}/5 步 · ${STEPS[step].zh}` : `Step ${step + 1}/5 · ${STEPS[step].en}`}
+      <span className="text-primary font-semibold">{zh ? '展开' : 'Show'}</span>
+    </button>
   )
 }
