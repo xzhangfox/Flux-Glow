@@ -65,7 +65,15 @@ ${IDS.map((id) => `  - ${id}: ${EMOTIONS[id]}`).join('\n')}
 - host: whose reaction it is. ${cast.length === 1 ? 'There is one host: always ' + cast[0] + '.' : `Often a listener reacting to another's line (${NAME[cast[cast.length - 1]]} announces news, ${NAME[cast[0]]} is shocked), sometimes the speaker (laughing at their own joke, fake crying).`}
 - say: the bubble, at most 8 Chinese characters (or 3 short English words), in the show's playful roast tone. Reuse the line's own words when they are short and punchy.
 
-Pick at most one beat per 3 seconds, and only moments that land; leave flat lines out. A real laugh after a line is the strongest sign a line landed. Answer in the language of the captions.`
+Pick at most one beat per 3 seconds, and only moments that land; leave flat lines out. A real laugh after a line is the strongest sign a line landed. Answer in the language of the captions.
+
+Also mark refs: the moments where a host mentions something the audience would want to see — a photo or a place they describe (kind "photo"), a scene from a film or a TV show (kind "film"), a song (kind "mv": a few seconds of its music video). Only concrete things one could actually show, and only where a picture adds to the joke or story; not every passing mention. At most 8, at least 20 s apart, never on a punchline or the reaction to it. For each:
+- moment: the line that mentions it;
+- kind: photo, film or mv;
+- subject: what the picture should show, at most 12 Chinese characters (or 6 words), concrete ("泰坦尼克号船头张开双臂", "海边紫色日落");
+- title: the film's, show's or song's title as it is known (with the singer for a song, "晴天 - 周杰伦"), or "" when none;
+- query: 2–5 English words to search a free stock-photo library for it ("" for a film or a song);
+- seconds: how long to show it, 2–6.`
 
 const seats = (cast: Host[]) =>
   cast.length === 1 ? `${NAME[cast[0]]} sits alone` : cast.length === 2 ? `${NAME[cast[0]]} sits left, ${NAME[cast[1]]} sits right` : `${NAME[cast[0]]} sits left, ${NAME[cast[1]]} in the middle, ${NAME[cast[2]]} right`
@@ -98,8 +106,24 @@ const SCHEMA = {
         additionalProperties: false,
       },
     },
+    refs: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          moment: { type: 'integer' },
+          kind: { type: 'string', enum: ['photo', 'film', 'mv'] },
+          subject: { type: 'string' },
+          title: { type: 'string' },
+          query: { type: 'string' },
+          seconds: { type: 'number' },
+        },
+        required: ['moment', 'kind', 'subject', 'title', 'query', 'seconds'],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ['picks'],
+  required: ['picks', 'refs'],
   additionalProperties: false,
 }
 
@@ -114,8 +138,9 @@ const LISTEN_SCHEMA = {
     topics: { type: 'array', items: { type: 'object', properties: { from: { type: 'integer' }, title: { type: 'string' } }, required: ['from', 'title'], additionalProperties: false } },
     hook: titled,
     shorts: { type: 'array', items: titled },
+    refs: SCHEMA.properties.refs,
   },
-  required: ['picks', 'dull', 'topics', 'hook', 'shorts'],
+  required: ['picks', 'refs', 'dull', 'topics', 'hook', 'shorts'],
 }
 type Span = { from: number; to: number }
 type Titled = Span & { title: string }
@@ -212,7 +237,7 @@ export async function POST(req: Request): Promise<Response> {
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
       },
     })
-    let parsed: { picks?: { moment: number; emotion: string; host: string; say: string; setup?: number }[]; dull?: Span[]; topics?: { from: number; title: string }[]; hook?: Titled; shorts?: Titled[] }
+    let parsed: { picks?: { moment: number; emotion: string; host: string; say: string; setup?: number }[]; dull?: Span[]; topics?: { from: number; title: string }[]; hook?: Titled; shorts?: Titled[]; refs?: { moment: number; kind: string; subject: string; title: string; query: string; seconds: number }[] }
     try {
       parsed = JSON.parse(res.text ?? '')
     } catch {
@@ -233,8 +258,14 @@ export async function POST(req: Request): Promise<Response> {
           shorts: (parsed.shorts ?? []).filter(ok).slice(0, 5).map((x) => ({ from: x.from, to: x.to, title: title(x.title) })),
         }
       : undefined
+    // (the mentions worth a picture: concrete, apart, few)
+    const refs = (parsed.refs ?? [])
+      .filter((r) => isIdx(r?.moment, n) && ['photo', 'film', 'mv'].includes(r.kind))
+      .sort((a, b) => a.moment - b.moment)
+      .slice(0, 8)
+      .map((r) => ({ moment: r.moment, kind: r.kind, subject: title(r.subject), title: title(r.title), query: title(r.query).replace(/[^\w\s'-]/g, ''), seconds: Math.max(2, Math.min(6, Number(r.seconds) || 4)) }))
     const tokens = await spendTokens(session.uid, audio ? LISTEN_COST : COST, 'auto-edit')
-    return Response.json({ picks, plan, tokens })
+    return Response.json({ picks, plan, refs, tokens })
   } catch (err) {
     const status = err instanceof AuthError ? err.status : 502
     if (status >= 500) console.error('[glow] beats', err)

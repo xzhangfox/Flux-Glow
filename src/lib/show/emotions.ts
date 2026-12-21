@@ -420,8 +420,12 @@ export interface Plan {
   shorts: Short[]
 }
 
+/** A mention worth a picture, as Gemini marked it (moment numbers). */
+export type RefMark = { moment: number; kind: 'photo' | 'film' | 'mv'; subject: string; title: string; query: string; seconds: number }
+
 type Answer = {
   picks: ({ moment: number; setup?: number } & Pick)[]
+  refs?: RefMark[]
   plan?: { dull: Idx[]; topics: { from: number; title: string }[]; hook: (Idx & { title: string }) | null; shorts: (Idx & { title: string })[] }
 }
 type Idx = { from: number; to: number }
@@ -439,7 +443,7 @@ export async function askGemini(
   frames: { moment: number; jpeg: string }[],
   listen?: { audio: Blob; t0: number },
   cast: Host[] = DUO,
-): Promise<{ picks: Map<number, Pick>; plan: Plan | null }> {
+): Promise<{ picks: Map<number, Pick>; plan: Plan | null; refs: RefMark[] }> {
   const duo = cast.join() === DUO.join()
   const meta = JSON.stringify({
     moments: moments.map((m) => ({ text: m.text, start: +m.start.toFixed(2), end: +m.end.toFixed(2), who: m.who, cues: m.cues })),
@@ -468,7 +472,7 @@ export async function askGemini(
     const res = await fetch('/api/beats', init)
     const data = (await res.json().catch(() => ({}))) as Partial<Answer> & { tokens?: number; error?: string }
     if (!res.ok || !data.picks) throw new Error(data.error ?? `Gemini couldn't be reached (${res.status})`)
-    got = { picks: data.picks, plan: data.plan }
+    got = { picks: data.picks, plan: data.plan, refs: data.refs ?? [] }
     if (typeof data.tokens === 'number') setTokens(data.tokens)
     try {
       localStorage.setItem(key, JSON.stringify(got))
@@ -477,7 +481,7 @@ export async function askGemini(
     }
   }
   const picks = new Map(got.picks.filter((p) => EMOTIONS.some((e) => e.id === p.emotion) && moments[p.moment] && cast.includes(p.host)).map((p) => [p.moment, { emotion: p.emotion, host: p.host, say: p.say }]))
-  return { picks, plan: got.plan ? planOf(moments, got.picks, got.plan) : null }
+  return { picks, plan: got.plan ? planOf(moments, got.picks, got.plan) : null, refs: (got.refs ?? []).filter((r) => moments[r.moment]) }
 }
 
 /** Gemini's plan (in moment numbers) as times in the clip. */
