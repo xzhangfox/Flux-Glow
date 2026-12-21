@@ -5,6 +5,7 @@ import type { Danmaku } from './danmaku'
 import type { Music, SoundClip } from './sounds'
 import type { SceneClip } from './scene'
 import type { Freeze, Speed } from './timemap'
+import type { RefSlot } from './refs'
 
 // The video being edited, kept on this device as it's edited: the clip
 // itself (so it can be opened again from the welcome screen) and every
@@ -31,6 +32,8 @@ export interface DraftEdits {
   intro?: [number, number] | null
   /** the whole video's pace (1.2: 20% faster) */
   pace?: number
+  /** Photos, film clips and music videos laid over the talk */
+  refs?: RefSlot[]
 }
 
 export interface Draft {

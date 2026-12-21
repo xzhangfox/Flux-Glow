@@ -15,6 +15,8 @@ import { TimeMap, type Freeze, type Seg, type Speed } from './timemap'
 import { drawDanmaku, type Placed } from './danmaku'
 import { audioProcessor, introAudio, loudnessGain, plainAudio, type AudioEdit } from './mix'
 import { drawVertical, type Vertical } from './vertical'
+import { drawRefs, filled, type RefPicture, type RefSlot } from './refs'
+import { RefFrames, refCard } from './refMedia'
 
 // Renders the edited video: every frame decoded, the people in it found
 // again (FaceScout: exact for that frame, steadied with the frames either
@@ -73,6 +75,8 @@ export interface ExportEdit {
    *  title drawn on the short itself, everything else on the landscape
    *  frame before it's cropped). */
   vertical?: Vertical
+  /** Photos, film clips and music videos laid over the talk (refs.ts). */
+  refs?: RefSlot[]
 }
 
 export interface ExportResult {
@@ -223,6 +227,7 @@ export async function exportVideo(
   const input = new Input({ source: new BlobSource(src), formats: ALL_FORMATS })
   const sink = await outputSink(plan.bytes)
   let scout: FaceScout | RemoteScout | null = null
+  const refFrames = new RefFrames()
   try {
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: sink.onDisk ? false : 'in-memory' }), target: sink.target })
     // Faces are found at up to 1280 px — sharper than the analysis's
@@ -286,6 +291,22 @@ export async function exportVideo(
       ? overlays.filter(onShort).map((o) => ({ ...o, intro: false, w: Math.min(0.92, (o.w * W) / OW), ...(o.caption ? { y: 0.5 } : {}) }))
       : []
     const landOverlays = vert ? overlays.filter((o) => !onShort(o)) : overlays
+    // Reference inserts: stills and title cards ready ahead, a clip's frames read as it plays.
+    const refs = (edit.refs ?? []).filter(filled)
+    const stills = new Map<number, RefPicture>()
+    for (const r of refs) {
+      try {
+        if (r.media?.type === 'image') {
+          const b = await createImageBitmap(r.media.blob)
+          stills.set(r.id, { img: b, w: b.width, h: b.height })
+        } else if (!r.media && r.card) {
+          const c = await refCard(r)
+          stills.set(r.id, { img: c, w: c.width, h: c.height })
+        }
+      } catch {
+        // (one that can't be read is left out)
+      }
+    }
     // One frame, finished: faces, scene effects, comments, text and stickers
     // at its time in the clip, `st` (faces found by `finder`).
     const render = async (draw: (c: CanvasRenderingContext2D) => void, st: number, finder: FaceScout | RemoteScout | null, inIntro = false) => {
@@ -302,11 +323,17 @@ export async function exportVideo(
       const ov = landOverlays.some((o) => (inIntro || !o.intro) && poseAt(o, st))
       const dm = danmaku.some((p) => st >= p.d.start && st < p.d.start + p.life)
       const sc = sceneAt(scenes, st)
-      if (ov || dm || sc) {
+      const rf = refs.filter((r) => st >= r.start && st < r.end)
+      if (ov || dm || sc || rf.length) {
         compose ??= Object.assign(document.createElement('canvas'), { width: W, height: H })
         const cc = compose.getContext('2d')!
         cc.imageSmoothingQuality = 'high'
         cc.drawImage(out, 0, 0, W, H)
+        if (rf.length) {
+          const pics = new Map<number, RefPicture>()
+          for (const r of rf) pics.set(r.id, r.media?.type === 'video' ? await refFrames.at(r, st, Math.min(1280, W)) : (stills.get(r.id) ?? null))
+          drawRefs(cc, rf, st, W, H, (r) => pics.get(r.id) ?? null)
+        }
         if (sc) drawScenes(cc, scenes, st, W, H, edit.hosts)
         if (dm) drawDanmaku(cc, danmaku, st, W, H, analysis.boxesAt(st).map((b) => b.box))
         if (ov) drawOverlays(cc, landOverlays, st, W, H, null, edit.faceAt, inIntro)
@@ -475,6 +502,7 @@ export async function exportVideo(
     throw e
   } finally {
     scout?.dispose()
+    refFrames.dispose()
     input.dispose()
   }
 }

@@ -3,6 +3,7 @@ import type { Range } from './cuts'
 import { duckAt, type SoundClip } from './sounds'
 import { Stretch } from './stretch'
 import type { TimeMap } from './timemap'
+import { dipAt } from './refs'
 
 // The finished video's sound: the clip's own at its chosen volume (silent
 // where it's sped up, slowed, reversed or held still), with the sound
@@ -20,10 +21,13 @@ export interface AudioEdit {
   /** The whole video played this much faster (1.2: 20% faster), voices at
    *  their own pitch; 1 if unset. */
   pace?: number
+  /** Where the clip's own sound dips (source seconds): under a reference
+   *  clip's sound (refs.ts). */
+  dips?: { start: number; end: number; level: number }[]
 }
 
 /** Nothing to do: the sound can be carried over as it is. */
-export const plainAudio = (e: AudioEdit, map: TimeMap) => (e.pace ?? 1) === 1 && Math.abs(e.volume - 1) < 1e-3 && Math.abs((e.gain ?? 1) - 1) < 1e-3 && !e.sounds.length && !e.cuts.length && map.simple
+export const plainAudio = (e: AudioEdit, map: TimeMap) => (e.pace ?? 1) === 1 && Math.abs(e.volume - 1) < 1e-3 && Math.abs((e.gain ?? 1) - 1) < 1e-3 && !e.sounds.length && !e.cuts.length && !e.dips?.length && map.simple
 
 /** The cold open's own sound (source `s0..s1`), decoded ahead: it goes
  *  out first, before the converter's first piece. */
@@ -177,8 +181,9 @@ function mixer(e: AudioEdit, startTs: number, map: TimeMap, intro: IntroSound | 
       if (plain && e.volume > 0) {
         const s = own()
         const from = Math.max(0, Math.round((sp.s0 - t0) * sr))
+        const dips = e.dips?.filter((d) => d.start < sp.s1 + 0.2 && d.end > sp.s0 - 0.2) ?? []
         for (let c = 0; c < nc; c++)
-          for (let i = 0; i < m && from + i < n; i++) out[c * m + i] = s[c * n + from + i] * e.volume
+          for (let i = 0; i < m && from + i < n; i++) out[c * m + i] = s[c * n + from + i] * e.volume * (dips.length ? dipAt(dips, sp.s0 + i / sr) : 1)
       }
       // (a part played backwards is silent: laid down in order, as the
       // output's sound has to be)

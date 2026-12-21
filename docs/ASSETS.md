@@ -141,3 +141,11 @@ Lab, **Apache-2.0**), the ONNX export published by
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
 (Apache-2.0). Runs in the captions worker: a voice print per caption, to tell
 who's talking.
+
+## Reference inserts (photos, film clips, music videos: `src/lib/video/refs.ts`, `api/refs.ts`)
+
+Nothing is bundled. When a slot on the "insert" track is filled:
+
+- **Photos found by the AI** come from [Pexels](https://www.pexels.com/license/) (free for any use, credit not required; needs `PEXELS_API_KEY` on the server — without it only Commons is searched) and [Wikimedia Commons](https://commons.wikimedia.org/) — only public domain, CC0 and CC BY files. CC BY-SA and NC files are left out (share-alike would reach the whole video; NC rules out monetised channels). The credit ("Photo: author / Pexels", "Photo: author, CC BY 4.0 / Wikimedia Commons") is drawn on the picture in the export.
+- **Films and music videos are never fetched.** No source licenses them for this. The user imports a clip; Glow only finds the part (a music video's chorus from its sound, on the device; a film's scene by Gemini from small frames, 1 Flux Token) and keeps that part plus 2 s either side. The panel and the export sheet say the rights are the user's to check, and that platforms may flag copyrighted clips.
+- **Title cards** (the show's insert card naming the film or song) need no picture of anyone else's.
