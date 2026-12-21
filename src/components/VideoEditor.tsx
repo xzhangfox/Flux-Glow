@@ -93,7 +93,8 @@ import {
   IconMood,
   IconMic,
 } from './icons'
-import { moodSample } from './MoodChips'
+import { moodSample, useZh } from './MoodChips'
+import { SetupPanel, StepGuide, type StepAction } from './video/StepGuide'
 import AccountSheet from './AccountSheet'
 import { currentUser, subscribeAccount } from '../lib/account'
 
@@ -117,7 +118,7 @@ const colorOf = (id: number) => PERSON_COLORS[(id - 1) % PERSON_COLORS.length]
 const STRIP_FRAMES = 24
 
 type Phase = 'preparing' | 'analyzing' | 'ready' | 'error'
-type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed' | 'captions' | 'moods' | 'show' | 'ref'
+type Panel = 'looks' | 'beauty' | 'shape' | 'effects' | 'filter' | 'text' | 'stickers' | 'overlay' | 'comments' | 'sounds' | 'sound' | 'audio' | 'cut' | 'scenes' | 'scene' | 'music' | 'speed' | 'captions' | 'moods' | 'show' | 'setup' | 'ref'
 /** Panels about the clip's timeline, not the people in it. */
 const CLIP_PANELS = new Set<Panel>(['text', 'stickers', 'overlay', 'comments', 'sounds', 'sound', 'audio', 'cut', 'scenes', 'scene', 'music', 'speed', 'captions', 'moods', 'show', 'ref'])
 type Target = 'all' | number
@@ -1913,6 +1914,95 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   }
   const renderSoon = () => setTimeout(() => videoRef.current?.paused && renderNow(), 30)
 
+  // ---- The step guide (import → captions → AI edit → polish → export) ----
+  const zh = useZh()
+  const [guideOn, setGuideOn] = useState(() => localStorage.getItem('glow_step_guide') !== '0')
+  const toggleGuide = () => {
+    localStorage.setItem('glow_step_guide', guideOn ? '0' : '1')
+    setGuideOn(!guideOn)
+  }
+  const [stepPick, setStepPick] = useState<number | null>(null)
+  const [skipped, setSkipped] = useState<boolean[]>([])
+  const [polished, setPolished] = useState(false)
+  const autoMade = overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0 || autoIntro.current
+  const needHead = fixedCam ? people.filter((p) => !off[p.id] && !hostOfEffect(paramsFor(p.id)?.effectId)) : []
+  const stepDone = [
+    phase === 'ready' && (!fixedCam || (cast.length > 0 && needHead.length === 0)),
+    !!skipped[1] || overlays.some((o) => o.caption),
+    !!skipped[2] || autoMade,
+    polished,
+    !!exported,
+  ]
+  // (a step finished: on to the first one still open)
+  const doneKey = stepDone.join()
+  useEffect(() => setStepPick(null), [doneKey])
+  const step = stepPick ?? Math.max(0, stepDone.indexOf(false) === -1 ? 4 : stepDone.indexOf(false))
+  const skipStep = (i: number) => setSkipped((l) => Object.assign([...l], { [i]: true }))
+  /** Step 1: the hosts are whoever is on screen most; the rest left as is. */
+  const chooseHosts = (n: number) => {
+    const time = (q: PersonInfo) => q.spans.reduce((t, [a, b]) => t + b - a, 0)
+    const keep = new Set([...people].sort((a, b) => time(b) - time(a)).slice(0, n).map((q) => q.id))
+    dirty.current = true
+    setOff(Object.fromEntries(people.map((q) => [q.id, !keep.has(q.id)])))
+  }
+  const guide: { hint: string; action?: StepAction; skip?: () => void } = (() => {
+    const t = (en: string, cn: string) => (zh ? cn : en)
+    switch (step) {
+      case 0:
+        return {
+          hint: !fixedCam
+            ? t('Regular video: animal heads are optional.', '普通视频：兽头可戴可不戴。')
+            : needHead.length
+              ? t(`${needHead.length === 1 ? '1 host still needs' : `${needHead.length} hosts still need`} an animal head.`, `还有 ${needHead.length} 位主持人没戴兽头。`)
+              : cast.length
+                ? t('Every host has a head.', '主持人都戴好兽头了。')
+                : t('A fixed-camera show: every host wears an animal head.', '固定机位节目：每位主持人都要戴兽头。'),
+          action: { label: t('Set up', '设置'), onClick: () => setPanel('setup') },
+        }
+      case 1:
+        if (!isDesktop) return { hint: t('Captions are made on a computer.', '字幕要在电脑上做。'), skip: () => skipStep(1) }
+        return {
+          hint:
+            capStatus.kind === 'listening' || capStatus.kind === 'loading' || capStatus.kind === 'audio'
+              ? t('Listening and writing captions…', '正在听整集、写字幕…')
+              : t('Captions in whatever language is spoken, word by word.', '说什么语言就出什么字幕，逐词弹出。'),
+          action: { label: t('Captions', '做字幕'), onClick: () => setPanel('captions') },
+          skip: () => skipStep(1),
+        }
+      case 2: {
+        const why = autoBlocked()
+        return {
+          hint: autoBusy ?? why ?? t('Reads the whole episode, finds the laughs, adds reactions, cuts and transitions.', '通读整集、找笑点，自动加反应、剪辑和转场。'),
+          action: {
+            label: t('Run AI edit', '开始 AI 剪辑'),
+            disabled: !!why || !!autoBusy,
+            onClick: () => {
+              setPanel('show')
+              void runAutoEdit()
+            },
+          },
+          skip: () => skipStep(2),
+        }
+      }
+      case 3:
+        return {
+          hint: t('Watch it through. Tap a block on the timeline to change or delete it.', '看一遍，不满意就点时间线上的块，换掉或删掉。'),
+          action: {
+            label: t('Looks good', '满意了'),
+            onClick: () => {
+              setPanel(null)
+              setPolished(true)
+            },
+          },
+        }
+      default:
+        return {
+          hint: exported ? t('Exported. Change anything and export again.', '导出好了，改完可以再导一次。') : t('Pick the size; the sound is set to short-video loudness.', '选好尺寸就行，音量会自动调到短视频标准。'),
+          action: { label: t('Export', '导出'), onClick: () => openExportSheet(), disabled: !!exporting },
+        }
+    }
+  })()
+
   // ---- Export ----
   // The last export stays on disk (a long one is gigabytes) until the next
   // one starts, or the editor closes.
@@ -2191,6 +2281,14 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         <span className="text-white text-[13px] font-semibold">Edit video</span>
         <div className="flex items-center gap-2">
           <button
+            aria-label={zh ? '分步引导' : 'Step guide'}
+            aria-pressed={guideOn}
+            onClick={toggleGuide}
+            className={`h-10 w-10 rounded-full backdrop-blur-md flex items-center justify-center text-[15px] font-semibold ${guideOn ? 'bg-primary/25 text-primary' : 'bg-black/40 text-white'}`}
+          >
+            ?
+          </button>
+          <button
             aria-label="Hold to compare with the original"
             disabled={!ready}
             onPointerDown={() => setShowBefore(true)}
@@ -2208,6 +2306,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           </button>
         </div>
       </div>
+      {ready && guideOn && !exporting && !panel && (
+        <div className="absolute inset-x-0 z-10" style={{ top: `calc(${topInset} + 3.25rem)` }}>
+          <StepGuide zh={zh} step={step} done={stepDone} onStep={setStepPick} hint={guide.hint} action={guide.action} skip={guide.skip} />
+        </div>
+      )}
       {showBefore && (
         <div className="absolute left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-semibold text-white" style={{ top: `calc(${topInset} + 3.25rem)` }}>
           Original
@@ -2308,7 +2411,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 cast={castHosts}
                 onHost={(id) => void addOverlay({ type: 'art', id })}
                 onEmotion={(id, host) => void addBeat(id, host)}
-                auto={{ blocked: autoBlocked(), busy: autoBusy, made: overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0 || autoIntro.current, brain: autoBrain, cutPauses: autoCutPauses, signedIn: !!signedInUser, hook: autoHook, intro: timeMap.intro }}
+                auto={{ blocked: autoBlocked(), busy: autoBusy, made: autoMade, brain: autoBrain, cutPauses: autoCutPauses, signedIn: !!signedInUser, hook: autoHook, intro: timeMap.intro }}
                 onHook={chooseHook}
                 onClearIntro={() => {
                   dirty.current = true
@@ -2328,6 +2431,20 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 onDoneEditing={() => {
                   setEditCard(null)
                   setPanel(null)
+                }}
+              />
+            )}
+            {panel === 'setup' && (
+              <SetupPanel
+                zh={zh}
+                fixedCam={fixedCam}
+                onMode={() => setAskReanalyze(true)}
+                people={people.map((q) => ({ id: q.id, thumb: q.thumb, color: colorOf(q.id), host: hostOfEffect(paramsFor(q.id)?.effectId), off: !!off[q.id] }))}
+                hosts={people.filter((q) => !off[q.id]).length}
+                onHosts={chooseHosts}
+                onHead={(id) => {
+                  pickPerson(id)
+                  setPanel('effects')
                 }}
               />
             )}
