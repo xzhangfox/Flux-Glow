@@ -91,10 +91,9 @@ import {
   IconVolumeOff,
   IconWand,
   IconMood,
-  IconMic,
 } from './icons'
 import { moodSample, useZh } from './MoodChips'
-import { SetupPanel, StepGuide, type StepAction } from './video/StepGuide'
+import { AutoProgress, SetupPanel, StepGuide, StepPill, Tip, type AutoRun, type StepAction } from './video/StepGuide'
 import AccountSheet from './AccountSheet'
 import { currentUser, subscribeAccount } from '../lib/account'
 
@@ -241,6 +240,19 @@ function TrayButton({ icon: Icon, label, onClick, active, dot }: { icon: Compone
         {dot && !active && <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-primary ring-2 ring-black/60" />}
       </span>
       <span className="text-[10px] font-medium leading-none">{label}</span>
+    </button>
+  )
+}
+
+/** One of the four main tools: bigger, labelled, first in the tray. */
+function MainTool({ icon: Icon, label, onClick, active, alert, lead }: { icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; onClick: () => void; active?: boolean; alert?: boolean; lead?: boolean }) {
+  return (
+    <button onClick={onClick} aria-pressed={active} data-panel-toggle="" className={`flex flex-col items-center gap-1 w-16 flex-shrink-0 text-[11px] leading-none ${active || lead ? 'text-primary font-semibold' : 'text-white/85 font-medium'}`}>
+      <span className={`relative w-12 h-12 rounded-2xl flex items-center justify-center transition ${active ? 'bg-primary text-black' : lead ? 'bg-primary/20' : 'bg-white/[0.08]'}`}>
+        <Icon className="w-[22px] h-[22px]" />
+        {alert && !active && <span aria-hidden className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-danger text-white text-[10px] font-bold flex items-center justify-center">!</span>}
+      </span>
+      {label}
     </button>
   )
 }
@@ -905,9 +917,16 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     }
   }
 
-  // Space plays and pauses on a keyboard.
+  // Space plays and pauses on a keyboard; ← → go back or ahead 5 s (shift: 1 s).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const arrow = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
+      if (arrow && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target as Element).closest?.('input, textarea, select, [role="slider"]')) {
+        e.preventDefault()
+        const v = videoRef.current
+        if (v) seek(Math.max(trim.start, Math.min(end - 0.05, v.currentTime + arrow * (e.shiftKey ? 1 : 5))))
+        return
+      }
       if (e.code !== 'Space' || (e.target as Element).closest?.('input, textarea, button')) return
       e.preventDefault()
       togglePlay()
@@ -1518,6 +1537,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   }
   // ---- Auto edit (the show: fixed camera, the two hosts in their heads) ----
   const [autoBusy, setAutoBusy] = useState<string | null>(null)
+  // (what the auto edit is on, item by item, for the step guide)
+  const [autoRun, setAutoRun] = useState<Omit<AutoRun, 'captions'> | null>(null)
+  const autoAt = (at: number, note?: [number, string]) => setAutoRun((r) => r && { ...r, at, notes: note ? { ...r.notes, [note[0]]: note[1] } : r.notes })
   // the episode's best stretches, as 9:16 shorts to export (found by the auto edit)
   const [shorts, setShorts] = useState<Short[]>([])
   const [accountOpen, setAccountOpen] = useState(false)
@@ -1572,6 +1594,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     if (autoBrain === 'gemini' && !currentUser()) return setAccountOpen(true)
     videoRef.current?.pause()
     setAutoBusy('Listening and writing captions…')
+    setAutoRun({ at: 0, notes: {}, gemini: autoBrain === 'gemini' })
     clearAuto()
     let sound: Sound | null = null
     let pcm: Float32Array | null = null
@@ -1585,15 +1608,18 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     )
     if (!lines) {
       setAutoBusy(null)
+      setAutoRun(null)
       return showToast("Couldn't caption the clip — see Captions")
     }
     setAutoBusy('Finding the moments…')
+    autoAt(1, [0, zh ? `${lines.length} 句` : `${lines.length} lines`])
     const ids = Object.fromEntries(cast.map((c) => [c.host, c.id])) as Record<Host, number>
     const face: HostFaceAt = (h, t) => (h in ids ? an.faceAt(ids[h], t) : null)
     const moments = findMoments(lines, face, sound, { start: trim.start, end }, castHosts)
     let picks: Map<number, Pick> | null = null
     let plan: Plan | null = null
     let marks: Awaited<ReturnType<typeof askGemini>>['refs'] = []
+    autoAt(autoBrain === 'gemini' && moments.length && source ? 2 : 3, [1, zh ? `${moments.length} 处` : `${moments.length} found`])
     if (autoBrain === 'gemini' && moments.length && source) {
       // the whole episode's sound, small, so Gemini listens to all of it (a few frames then: the request has a size limit)
       const heard = pcm ? await speechFile(pcm).catch(() => null) : null
@@ -1610,6 +1636,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       }
     }
     const beats = beatsFrom(moments, picks)
+    autoAt(3, picks ? [2, zh ? '已听完' : 'done'] : undefined)
     // (each joke from its setup to just after its punchline: never cut into)
     const kept: Range[] = plan ? [...plan.setups].map(([i, a]) => [a, moments[i].at + 2] as Range) : []
     // pauses nobody talks in, cut (keeping a breath each side)
@@ -1633,6 +1660,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       autoCuts.current = gaps
       setCuts((c) => tidy([...c, ...gaps], trim.start, end))
     }
+    autoAt(4, [3, zh ? `选了 ${beats.length} 个 · 剪 ${gaps.length} 处` : `${beats.length} picked · ${gaps.length} cuts`])
     const ov: Overlay[] = []
     const snd: SoundClip[] = []
     const sc: SceneClip[] = []
@@ -1725,6 +1753,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setRefs((l) => [...l, ...marked])
     setShorts(plan?.shorts.length ? plan.shorts : shortsOf(moments, beats, lines))
     setAutoBusy(null)
+    setAutoRun(null)
     showToast(`Auto edit: ${lines.length} captions, ${beats.length} moments${gaps.length ? `, ${gaps.length - dull.length} pauses cut` : ''}${dull.length ? `, ${dull.length} dull stretches cut` : ''}${hook ? ', a cold open' : ''}${marked.length ? `, ${marked.length} place${marked.length === 1 ? '' : 's'} to insert a photo or clip (purple track)` : ''} — all on the tracks to change`)
     renderSoon()
   }
@@ -1920,8 +1949,30 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const toggleGuide = () => {
     localStorage.setItem('glow_step_guide', guideOn ? '0' : '1')
     setGuideOn(!guideOn)
+    // (turned back on: the tips again too)
+    if (!guideOn) seeTips([])
   }
+  // first-time tips, one per step, until "Got it"
+  const [tipsSeen, setTipsSeen] = useState<number[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('glow_tips_seen') ?? '[]')
+    } catch {
+      return []
+    }
+  })
+  const seeTips = (l: number[]) => {
+    setTipsSeen(l)
+    localStorage.setItem('glow_tips_seen', JSON.stringify(l))
+  }
+  const TIPS: [string, string][] = [
+    ['Tap Set up: say what kind of video it is, how many hosts, and pick a head for each.', '点「设置」：选拍摄方式和几位主持人，再给每人选兽头。'],
+    ['Captions come out in the language spoken, word by word. Skip it and the AI edit makes them anyway.', '字幕会按说的语言逐词弹出。跳过也行，AI 剪辑会顺便做。'],
+    ['The AI edit reads the whole episode first, then cuts. You can change everything it adds afterwards.', 'AI 会先通读整集再动剪刀，加的东西之后都能改。'],
+    ['Tap any block on the timeline to change or delete it. Undo is right above the timeline.', '点时间线上任意一块就能换掉或删掉，时间线上方有撤销。'],
+    ['Export the whole video here. The 9:16 shorts the AI picked are in AI edit.', '在这里导出完整版。AI 挑的 9:16 竖屏短片在 AI 剪辑面板里。'],
+  ]
   const [stepPick, setStepPick] = useState<number | null>(null)
+  const [moreTools, setMoreTools] = useState(false)
   const [skipped, setSkipped] = useState<boolean[]>([])
   const [polished, setPolished] = useState(false)
   const autoMade = overlays.some((o) => o.auto) || sounds.some((c) => c.auto) || scenes.some((c) => c.auto) || autoCuts.current.length > 0 || autoIntro.current
@@ -1929,14 +1980,14 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const stepDone = [
     phase === 'ready' && (!fixedCam || (cast.length > 0 && needHead.length === 0)),
     !!skipped[1] || overlays.some((o) => o.caption),
-    !!skipped[2] || autoMade,
+    !!skipped[2] || (autoMade && !autoRun),
     polished,
     !!exported,
   ]
   // (a step finished: on to the first one still open)
   const doneKey = stepDone.join()
   useEffect(() => setStepPick(null), [doneKey])
-  const step = stepPick ?? Math.max(0, stepDone.indexOf(false) === -1 ? 4 : stepDone.indexOf(false))
+  const step = autoRun ? 2 : stepPick ?? Math.max(0, stepDone.indexOf(false) === -1 ? 4 : stepDone.indexOf(false))
   const skipStep = (i: number) => setSkipped((l) => Object.assign([...l], { [i]: true }))
   /** Step 1: the hosts are whoever is on screen most; the rest left as is. */
   const chooseHosts = (n: number) => {
@@ -1944,6 +1995,10 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const keep = new Set([...people].sort((a, b) => time(b) - time(a)).slice(0, n).map((q) => q.id))
     dirty.current = true
     setOff(Object.fromEntries(people.map((q) => [q.id, !keep.has(q.id)])))
+  }
+  const run: AutoRun | null = autoRun && {
+    ...autoRun,
+    captions: capStatus.kind === 'loading' ? (0.3 * capStatus.progress) / 100 : capStatus.kind === 'listening' ? 0.3 + (0.7 * (capStatus.progress ?? 0)) / 100 : 0,
   }
   const guide: { hint: string; action?: StepAction; skip?: () => void } = (() => {
     const t = (en: string, cn: string) => (zh ? cn : en)
@@ -1977,7 +2032,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             label: t('Run AI edit', '开始 AI 剪辑'),
             disabled: !!why || !!autoBusy,
             onClick: () => {
-              setPanel('show')
+              setPanel(null)
               void runAutoEdit()
             },
           },
@@ -2306,9 +2361,20 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           </button>
         </div>
       </div>
-      {ready && guideOn && !exporting && !panel && (
-        <div className="absolute inset-x-0 z-10" style={{ top: `calc(${topInset} + 3.25rem)` }}>
-          <StepGuide zh={zh} step={step} done={stepDone} onStep={setStepPick} hint={guide.hint} action={guide.action} skip={guide.skip} />
+      {(ready || phase === 'analyzing') && !exporting && !panel && (
+        <div className={`absolute inset-x-0 ${ready ? 'z-10' : 'z-30'}`} style={{ top: `calc(${topInset} + 3.25rem)` }}>
+          {!guideOn ? (
+            ready && <StepPill zh={zh} step={step} onOpen={toggleGuide} />
+          ) : !ready ? (
+            <StepGuide zh={zh} step={0} done={[]} onStep={() => {}} hint={zh ? '正在找画面里的人，找完就能选兽头。' : 'Finding the people; then you pick their heads.'} />
+          ) : (
+            <>
+              <StepGuide zh={zh} step={step} done={stepDone} onStep={setStepPick} hint={guide.hint} action={run ? undefined : guide.action} skip={run ? undefined : guide.skip}>
+                {run && <AutoProgress zh={zh} run={run} />}
+              </StepGuide>
+              {!run && !tipsSeen.includes(step) && <Tip zh={zh} text={zh ? TIPS[step][1] : TIPS[step][0]} onDone={() => seeTips([...tipsSeen, step])} />}
+            </>
+          )}
         </div>
       )}
       {showBefore && (
@@ -2782,6 +2848,13 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           <div data-keep-panel className="-mx-3">
             <Timeline
               ref={timelineRef}
+              labels={
+                isDesktop
+                  ? zh
+                    ? { clip: '画面', overlays: '文字贴纸', refs: '插入', scenes: '特效', comments: '弹幕', sounds: '音效', speed: '变速', freeze: '定格', music: '音乐' }
+                    : { clip: 'Video', overlays: 'Text', refs: 'Insert', scenes: 'Effects', comments: 'Comments', sounds: 'Sounds', speed: 'Speed', freeze: 'Freeze', music: 'Music' }
+                  : undefined
+              }
               duration={duration}
               time={time}
               frames={frames}
@@ -2967,12 +3040,22 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             </div>
           </div>
 
-          {/* Tools */}
-          <div className="flex items-center justify-between gap-0.5 mt-2 overflow-x-auto no-scrollbar -mx-1 px-1">
-            <TrayButton icon={IconMic} label="Show" active={panel === 'show'} onClick={() => setPanel((v) => (v === 'show' ? null : 'show'))} />
+          {/* Tools: the four main ones, the rest under More */}
+          <div className="flex items-end justify-between mt-2 px-1 sm:max-w-md sm:mx-auto">
+            <MainTool icon={IconSparkle} label={zh ? 'AI 剪辑' : 'AI edit'} lead active={panel === 'show'} onClick={() => setPanel((v) => (v === 'show' ? null : 'show'))} />
+            <MainTool icon={IconMood} label={zh ? '情绪素材' : 'Moods'} active={panel === 'moods'} onClick={() => setPanel((v) => (v === 'moods' ? null : 'moods'))} />
+            <MainTool icon={IconText} label={zh ? '字幕文字' : 'Text'} active={panel === 'text'} onClick={() => setPanel((v) => (v === 'text' ? null : 'text'))} />
+            <MainTool icon={IconEars} label={zh ? '兽头' : 'Heads'} alert={needHead.length > 0} active={panel === 'effects'} onClick={() => setPanel((v) => (v === 'effects' ? null : 'effects'))} />
+            <button onClick={() => setMoreTools((x) => !x)} aria-expanded={moreTools} className={`flex flex-col items-center gap-1 w-14 flex-shrink-0 text-[11px] leading-none font-medium ${moreTools ? 'text-primary' : 'text-white/60'}`}>
+              <span className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${moreTools ? 'border-primary' : 'border-white/15'}`}>
+                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+              </span>
+              {zh ? '更多' : 'More'}
+            </button>
+          </div>
+          {moreTools && (
+          <div className="flex items-center justify-between gap-0.5 mt-2.5 pt-2 border-t border-white/10 overflow-x-auto no-scrollbar -mx-1 px-1">
             <TrayButton icon={IconImage} label="Insert" active={panel === 'ref'} dot={refs.length > 0} onClick={() => (panel === 'ref' ? (setSelRef(null), setPanel(null)) : addRef())} />
-            <TrayButton icon={IconMood} label="Mood" active={panel === 'moods'} onClick={() => setPanel((v) => (v === 'moods' ? null : 'moods'))} />
-            <TrayButton icon={IconText} label="Text" active={panel === 'text'} dot={overlays.some((o) => o.src.type === 'text')} onClick={() => setPanel((v) => (v === 'text' ? null : 'text'))} />
             <TrayButton icon={IconSticker} label="Stickers" active={panel === 'stickers'} dot={overlays.some((o) => o.src.type !== 'text')} onClick={() => setPanel((v) => (v === 'stickers' ? null : 'stickers'))} />
             <TrayButton icon={IconFx} label="Scene" active={panel === 'scenes' || panel === 'scene'} dot={scenes.length > 0} onClick={() => setPanel((v) => (v === 'scenes' ? null : 'scenes'))} />
             <TrayButton icon={IconComment} label="Comments" active={panel === 'comments'} dot={danmaku.length > 0} onClick={() => setPanel((v) => (v === 'comments' ? null : 'comments'))} />
@@ -2984,9 +3067,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             <TrayButton icon={IconWand} label="Looks" active={panel === 'looks'} dot={!!look.id} onClick={() => setPanel((v) => (v === 'looks' ? null : 'looks'))} />
             <TrayButton icon={IconSparkle} label="Beauty" active={panel === 'beauty'} dot={changedFrom(current, BEAUTY_KEYS)} onClick={() => setPanel((v) => (v === 'beauty' ? null : 'beauty'))} />
             <TrayButton icon={IconFaceOutline} label="Shape" active={panel === 'shape'} dot={changedFrom(current, SHAPE_KEYS)} onClick={() => setPanel((v) => (v === 'shape' ? null : 'shape'))} />
-            <TrayButton icon={IconEars} label="Effects" active={panel === 'effects'} dot={current.effectId !== 'none'} onClick={() => setPanel((v) => (v === 'effects' ? null : 'effects'))} />
             <TrayButton icon={IconPalette} label="Filter" active={panel === 'filter'} dot={all.filterId !== 'none'} onClick={() => setPanel((v) => (v === 'filter' ? null : 'filter'))} />
           </div>
+          )}
         </div>
       </div>
 

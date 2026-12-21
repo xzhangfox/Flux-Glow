@@ -64,6 +64,9 @@ export interface TimelineProps {
   onCut?: (i: number, a: number, b: number) => void
   /** The music's beats (source seconds): marked, and snapped to. */
   beats?: number[]
+  /** On a computer: each track named at the left (by row key; 'clip' and
+   *  'overlays' for the two built in), and the clip dragged with a mouse. */
+  labels?: Record<string, string>
 }
 
 const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, ref) {
@@ -77,6 +80,8 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
   const drag = useRef<Drag | null>(null)
   /** a drag just ended: the click that follows it isn't a tap */
   const dragged = useRef(false)
+  /** a mouse dragging the clip along */
+  const pan = useRef<{ x0: number; left0: number; moved: boolean } | null>(null)
   const { duration } = p
   const ok = duration > 0 && Number.isFinite(duration)
 
@@ -259,11 +264,32 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
           if ((e.target as Element).closest('[data-tl-grab]')) return
           scrubbing.current = true
           p.onScrubStart()
+          // (a mouse drags the clip along, as a finger does)
+          if (e.pointerType === 'mouse' && e.button === 0) pan.current = { x0: e.clientX, left0: e.currentTarget.scrollLeft, moved: false }
         }}
-        onPointerUp={() => (scrubbing.current = false)}
-        onPointerCancel={() => (scrubbing.current = false)}
+        onPointerMove={(e) => {
+          const g = pan.current
+          if (!g) return
+          if (!g.moved && Math.abs(e.clientX - g.x0) < 4) return
+          if (!g.moved) e.currentTarget.setPointerCapture(e.pointerId)
+          g.moved = true
+          e.currentTarget.scrollLeft = g.left0 - (e.clientX - g.x0)
+        }}
+        onPointerUp={() => {
+          scrubbing.current = false
+          if (pan.current?.moved) {
+            // (the click that ends a drag picks nothing)
+            dragged.current = true
+            setTimeout(() => (dragged.current = false), 0)
+          }
+          pan.current = null
+        }}
+        onPointerCancel={() => {
+          scrubbing.current = false
+          pan.current = null
+        }}
         onTouchEnd={() => setTimeout(() => (scrubbing.current = false), 400)}
-        className="overflow-x-auto overflow-y-hidden no-scrollbar"
+        className={`overflow-x-auto overflow-y-hidden no-scrollbar ${p.labels ? 'cursor-grab active:cursor-grabbing' : ''}`}
         style={{ touchAction: 'pan-x', overscrollBehaviorX: 'contain' }}
       >
         <div className="relative" style={{ width, height: rowsTop + rows.length * LANE_H + 4 }}>
@@ -357,6 +383,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                 return (
                   <div
                     key={o.id}
+                    title={p.labels ? `${overlayLabel(o)} · ${clock(o.start)}–${clock(o.end)}` : undefined}
                     data-tl-grab={sel ? '' : undefined}
                     onClick={(e) => {
                       e.stopPropagation()
@@ -366,7 +393,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                     onPointerMove={sel ? onMove : undefined}
                     onPointerUp={sel ? onUp : undefined}
                     onPointerCancel={sel ? onUp : undefined}
-                    className={`absolute rounded-md flex items-center overflow-hidden text-[10.5px] font-semibold whitespace-nowrap ${isText ? 'bg-[#7c5cff]/80 text-white' : 'bg-[#ff8a3d]/80 text-black'} ${sel ? 'ring-2 ring-white z-10' : ''}`}
+                    className={`absolute rounded-md flex items-center overflow-hidden text-[10.5px] font-semibold whitespace-nowrap ${isText ? 'bg-[#7c5cff]/80 text-white' : 'bg-[#ff8a3d]/80 text-black'} ${sel ? 'ring-2 ring-white z-10' : 'cursor-pointer hover:brightness-125 hover:ring-1 hover:ring-white/60'}`}
                     style={{ top: lane * LANE_H + 2, height: LANE_H - 4, left: x(o.start), width: Math.max(6, (o.end - o.start) * pps), touchAction: sel ? 'none' : 'pan-x' }}
                   >
                     {sel && (
@@ -413,12 +440,13 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
           </div>
           {/* Sounds, comments */}
           {rows.map((r, ri) => (
-            <div key={r.key} className="absolute inset-x-0" style={{ top: rowsTop + ri * LANE_H, height: LANE_H }}>
+            <div key={r.key} className={`absolute inset-x-0 ${p.labels ? 'hover:bg-white/[0.04]' : ''}`} style={{ top: rowsTop + ri * LANE_H, height: LANE_H }}>
               {r.items.map((it) => {
                 const on = it.id === r.selected
                 return (
                   <div
                     key={it.id}
+                    title={p.labels ? `${it.label} · ${clock(it.start)}–${clock(it.end)}` : undefined}
                     data-tl-grab={on ? '' : undefined}
                     onClick={(e) => {
                       e.stopPropagation()
@@ -428,7 +456,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                     onPointerMove={on ? onMove : undefined}
                     onPointerUp={on ? onUp : undefined}
                     onPointerCancel={on ? onUp : undefined}
-                    className={`absolute rounded-md flex items-center overflow-hidden text-[10.5px] font-semibold whitespace-nowrap ${on && r.onResize ? '' : 'px-1.5'} ${it.className} ${on ? 'ring-2 ring-white z-10' : ''}`}
+                    className={`absolute rounded-md flex items-center overflow-hidden text-[10.5px] font-semibold whitespace-nowrap ${on && r.onResize ? '' : 'px-1.5'} ${it.className} ${on ? 'ring-2 ring-white z-10' : 'cursor-pointer hover:brightness-125 hover:ring-1 hover:ring-white/60'}`}
                     style={{ top: 2, height: LANE_H - 4, left: x(it.start), width: Math.max(8, (it.end - it.start) * pps), touchAction: on ? 'none' : 'pan-x' }}
                   >
                     {on && r.onResize && (
@@ -467,10 +495,29 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
           ))}
         </div>
       </div>
+      {/* What each track is (on a computer) */}
+      {p.labels && (
+        <div aria-hidden className="absolute left-0 top-0 pointer-events-none">
+          {[
+            { key: 'clip', top: 0, h: STRIP_H },
+            ...(lanesH ? [{ key: 'overlays', top: STRIP_H + 6 + peopleShown.length * 4, h: Math.min(lanesH, LANE_H) }] : []),
+            ...rows.map((r, ri) => ({ key: r.key, top: rowsTop + ri * LANE_H, h: LANE_H })),
+          ].map((l) =>
+            p.labels![l.key] ? (
+              <span key={l.key} className="absolute left-0 flex items-center pl-1.5 pr-3 text-[10px] font-semibold text-white/85 whitespace-nowrap bg-gradient-to-r from-black/85 via-black/70 to-transparent rounded-l-md" style={{ top: l.top, height: l.h }}>
+                {p.labels![l.key]}
+              </span>
+            ) : null,
+          )}
+        </div>
+      )}
       {/* The playhead */}
       <div className="absolute top-[-4px] bottom-0 left-1/2 -translate-x-1/2 w-[2px] rounded-full bg-white shadow-[0_0_4px_rgba(0,0,0,0.6)] pointer-events-none" />
     </div>
   )
 })
+
+/** m:ss.s */
+const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 
 export default Timeline
