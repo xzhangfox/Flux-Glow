@@ -22,6 +22,7 @@ import Slider from './Slider'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
 import { LOOKS, applyLook, findLook } from '../lib/looks'
+import CharacterLine from './CharacterLine'
 import { ANIMAL_HEADS, SHOWN_EFFECTS, EFFECT_THUMBS, effectLabel, findEffect, isEffectReady, onEffectReady, prepareEffect, setCustomImage } from '../lib/effects'
 import CropDialog from './CropDialog'
 import VideoReview from './VideoReview'
@@ -1699,6 +1700,7 @@ export default function Editor({
                     }
                   />
                 )}
+                {!noFace && <CharacterLine id={params.effectId} />}
                 {accFor && <AccessoryRing effectId={accFor.id} label={effectLabel(findEffect(accFor.id))} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
                 {!noFace && <AccessoryHint />}
                 {params.effectId === 'custom' && !noFace && <p className="text-[11px] text-white/55 mt-2.5">Tap Custom again to use a different picture.</p>}

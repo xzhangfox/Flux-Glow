@@ -44,6 +44,7 @@ import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
+import CharacterLine from './CharacterLine'
 import { ANIMAL_HEADS, SHOWN_EFFECTS, EFFECT_THUMBS, effectLabel, effectsChanged, findEffect, onEffectReady, prepareEffect } from '../lib/effects'
 import { effectsBlink, setEffectsBlink } from '../lib/effectPrefs'
 import { LOOKS, applyLook, findLook } from '../lib/looks'
@@ -2795,6 +2796,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                     fallback={(id) => (id === 'none' ? <IconClose className="w-6 h-6 text-white/60" /> : null)}
                   />
                 )}
+                {anyFaces && <CharacterLine id={current.effectId} />}
                 {accFor && <AccessoryRing effectId={accFor.id} label={effectLabel(findEffect(accFor.id))} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
                 {anyFaces && <AccessoryHint />}
                 {findEffect(current.effectId).boost && <p className="text-[11px] text-white/55 mt-2.5">Comes with a baby-face touch-up on top of Beauty and Shape.</p>}
