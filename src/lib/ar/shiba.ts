@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import type { Model, Rig } from './scene'
 import { effectsBlink } from '../effectPrefs'
 import { surfaceNets } from './sdfMesh'
-import { addAlienDetails, coveredByDirectorCap } from './animalDetails'
+import { addAlienDetails } from './animalDetails'
+import { earPiercing } from './clapperHoop'
 import { earRootRuffSdf } from './clapperHoop'
 import { SynchronizedBlink } from './blink'
 import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
@@ -360,7 +361,6 @@ function surfaceNormal(p: V3) {
 }
 
 function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb = 0.012) {
-  if (D.id === 'alien' && coveredByDirectorCap(a.x, a.y, a.z)) return
   // Rooted a little below the surface, so the cone's full base shows.
   const a0 = a.clone().addScaledVector(out, -0.05)
   const b = a.clone().addScaledVector(out, len)
@@ -627,17 +627,6 @@ function onBareFront(x: number, y: number) {
     q.z -= Math.max(0.001, d * 0.8)
   }
   return q
-}
-
-/** Bare skull height for a fitted hat band; ignore projecting fur tufts. */
-function topOfHead(x: number, z: number) {
-  let y = 1.8
-  for (let i = 0; i < 120; i++) {
-    const d = headBody(x, y, z)
-    if (d < 0.0005) return y
-    y -= Math.max(0.001, Math.min(0.16, d * 0.8))
-  }
-  return y
 }
 
 function canvasTexture(W: number, H: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -1097,6 +1086,8 @@ export function computeHead(id: HeadId): HeadData {
       eyeSize: D.eye.size,
       ears: EARS.map((e) => ({ base: e.base.clone(), up: e.u.clone(), h: e.h })),
       furLen: D.fur.len,
+      // (Xeo's ears aren't part of the sculpt: they say where an earring goes)
+      pierce: id === 'alien' ? earPiercing() : undefined,
     }),
   }
   headCache.set(id, data)
@@ -1285,7 +1276,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   nose.rotation.x = -0.25
   sculpt.add(nose)
   if (id === 'alien') {
-    addAlienDetails(sculpt, onBareFront, topOfHead, (x)=>onFront(x,(lipSegment(Math.abs(x))?.y??-0.62)+0.005))
+    addAlienDetails(sculpt, onBareFront, (x)=>onFront(x,(lipSegment(Math.abs(x))?.y??-0.62)+0.005))
     for (const side of [-1, 1]) {
       const nostril = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: '#030508', roughness: 0.7 }))
       nostril.scale.set(0.045, 0.029, 0.012)

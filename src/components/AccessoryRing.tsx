@@ -7,8 +7,8 @@ import { effectsChanged } from '../lib/effects'
 
 // What an animal head can wear: hold a head in the Effects strip and it
 // lifts up with its accessories in a ring of bubbles around it; tap one to
-// put it on, again to take it off (any mix, but one hat and one pair of
-// glasses at a time; remembered per head).
+// put it on, again to take it off (any mix, but one hat, one pair of
+// glasses and one earring at a time; remembered per head).
 
 const LABELS: Record<AccessoryId, { en: string; zh: string }> = {
   guapi: { en: 'Silk cap', zh: '瓜皮帽' },
@@ -17,6 +17,8 @@ const LABELS: Record<AccessoryId, { en: string; zh: string }> = {
   hat: { en: 'Santa hat', zh: '圣诞帽' },
   glasses: { en: 'Candy cane', zh: '拐杖糖眼镜' },
   lights: { en: 'Lights', zh: '圣诞彩灯' },
+  beret: { en: 'Beret', zh: '导演贝雷帽' },
+  hoop: { en: 'Clapper hoop', zh: '场记板耳环' },
 }
 
 function Art({ id }: { id: AccessoryId }) {
@@ -63,6 +65,28 @@ function Art({ id }: { id: AccessoryId }) {
           </g>
         ))}
         <path d="M21 41 L27 41 L28.5 47 L19.5 47 Z" fill="#e0202b" />
+      </svg>
+    )
+  if (id === 'beret')
+    return (
+      <svg viewBox="0 0 48 48" className="w-9 h-9">
+        <path d="M24 9 L24 14" stroke="#5a443b" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M6 27 C4 17 14 12 24 12 C34 12 44 17 42 27 C41 31 36 32 24 32 C12 32 7 31 6 27 Z" fill="#5a443b" />
+        <path d="M11 21 C14 17 19 15.5 23 15.5" stroke="#8a6d5f" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+        <path d="M10 30 Q24 34 38 30 L38 33 Q24 37 10 33 Z" fill="#1d1714" />
+        <path d="M11 33 Q24 37 37 33 Q34 41 24 41 Q14 41 11 33 Z" fill="#48362f" />
+        <rect x="19.5" y="22.5" width="9" height="6.5" rx="1" fill="#e8b84a" />
+        <rect x="21" y="25.2" width="6" height="2.6" fill="#1d1714" />
+      </svg>
+    )
+  if (id === 'hoop')
+    return (
+      <svg viewBox="0 0 48 48" className="w-9 h-9">
+        <circle cx="24" cy="25" r="14" fill="none" stroke="#f4f2ec" strokeWidth="6.5" />
+        <circle cx="24" cy="25" r="14" fill="none" stroke="#17191c" strokeWidth="6.5" strokeDasharray="5.5 5.5" />
+        <circle cx="24" cy="25" r="17.4" fill="none" stroke="#c9ccd1" strokeWidth="0.9" />
+        <circle cx="24" cy="25" r="10.6" fill="none" stroke="#c9ccd1" strokeWidth="0.9" />
+        <circle cx="24" cy="9" r="2.6" fill="#e8b84a" />
       </svg>
     )
   if (id === 'hat')
@@ -152,7 +176,7 @@ export default function AccessoryRing({ effectId, label, thumb, from, onClose }:
     const next = new Set(on)
     if (next.has(id)) next.delete(id)
     else {
-      // (one hat, one pair of glasses: the other comes off)
+      // (one hat, one pair of glasses, one earring: the other comes off)
       for (const x of next) if (SLOT[x] && SLOT[x] === SLOT[id]) next.delete(x)
       next.add(id)
     }
@@ -213,7 +237,7 @@ export default function AccessoryRing({ effectId, label, thumb, from, onClose }:
         )
       })}
       <p className="absolute -translate-x-1/2 text-center text-[12px] font-medium text-white/85 whitespace-nowrap fg-ring-bubble" style={{ left: cx, top: cy - above - 26, animationDelay: '200ms' }}>
-        {zh ? '点气泡戴上，再点一下摘下 · 帽子、眼镜各戴一件' : 'Tap to wear, again to take off · one hat, one pair of glasses'}
+        {zh ? '点气泡戴上，再点一下摘下 · 帽子、眼镜、耳饰各戴一件' : 'Tap to wear, again to take off · one hat, glasses, earring'}
       </p>
     </div>,
     document.body,
@@ -223,7 +247,7 @@ export default function AccessoryRing({ effectId, label, thumb, from, onClose }:
 /** The hint under the strip: holding a head opens its accessories. */
 export function AccessoryHint() {
   const zh = useSyncExternalStore(subscribe, getPreferences, getServerPreferences).language === 'zh'
-  return <p className="text-[11px] text-white/55 mt-2.5">{zh ? '长按兽头，换节日配件。' : 'Hold a head to dress it up.'}</p>
+  return <p className="text-[11px] text-white/55 mt-2.5">{zh ? '长按兽头，换配件。' : 'Hold a head to dress it up.'}</p>
 }
 
 /** The corner mark on a head that has accessories to try. */

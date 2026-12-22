@@ -1,5 +1,6 @@
 // The show's hosts as flat 2D heads, one for each of Glow's 3D animal heads
-// (Husky, Fox, Shiba, Alien, Bear), drawn from the front of the 3D head in
+// (Depay the husky, Phos the fox, Mugi the shiba, Xeo the alien, Kuma the
+// bear), drawn from the front of the 3D head in
 // the show's colours. Drawn with plain canvas paths (no image files), so a
 // reaction can move: the eyes look around and the lids drop, frame by frame.
 // Everything one head looks like is in its LOOKS entry; the reactions are
@@ -14,7 +15,9 @@ export const HOSTS: Host[] = ['husky', 'fox', 'shiba', 'alien', 'bear']
 export const HOST_EFFECT: Record<Host, string> = { husky: 'huskyhead', fox: 'foxhead', shiba: 'shibahead', alien: 'alienhead', bear: 'bearhead' }
 export const hostOfEffect = (effectId: string | undefined): Host | null => HOSTS.find((h) => HOST_EFFECT[h] === effectId) ?? null
 
-export const HOST_LABEL: Record<Host, string> = { husky: 'Husky', fox: 'Fox', shiba: 'Shiba', alien: 'Alien', bear: 'Bear' }
+/** The Flux characters' names (the same five in Flux Nutrition). */
+export const HOST_LABEL: Record<Host, string> = { husky: 'Depay', fox: 'Phos', shiba: 'Mugi', alien: 'Xeo', bear: 'Kuma' }
+export const HOST_LABEL_ZH: Record<Host, string> = { husky: '迪比', fox: '法斯', shiba: '小麦', alien: 'Xeo', bear: '库玛' }
 
 /** Each host's colour for transitions and the like: bold, light. */
 export const HOST_COLOR: Record<Host, [string, string]> = {
@@ -52,7 +55,6 @@ export const DISCO = {
   alien: '#6fe3b8',
   alienDark: '#2f9f86',
   alienPale: '#eafff5',
-  beret: '#5a3fb0',
   bear: '#ff9ccb',
   bearDark: '#d9609a',
   bearPale: '#fff0f6',
@@ -150,7 +152,7 @@ const SHIBA_EAR_IN = 'M228 384 C 222 300 226 230 236 182 C 270 212 304 254 332 3
 const SHIBA_EYE = 'M303 592 C 303 546 333 522 365 522 C 400 522 428 548 428 592 C 428 636 400 662 365 662 C 330 662 303 636 303 592Z'
 const SHIBA_NOSE = 'M446 698 Q 500 680 554 698 Q 548 730 500 750 Q 452 730 446 698Z'
 
-// ---- Alien (traced from the Alien Head effect: big ears, beret, antennae, earring) ----
+// ---- Alien (traced from the Alien Head effect: big ears, antennae; bare: what it wears is an accessory) ----
 
 const ALIEN_HALF =
   'M500 352 Q 420 350 362 372 C 322 300 246 214 176 162 Q 146 142 144 182 C 150 292 196 400 250 462 L 226 492 L 246 522 L 214 562 L 242 592 ' +
@@ -316,7 +318,7 @@ const LOOKS: Record<Host, Look> = {
     tears: [384, 644],
     joy: [306, 588],
     face: (ctx) => {
-      // two antennae poking up out of the beret, curling outwards
+      // two antennae on the crown, curling outwards
       both(ctx, () => {
         ctx.strokeStyle = DISCO.ink
         ctx.lineWidth = 30
@@ -329,40 +331,13 @@ const LOOKS: Record<Host, Look> = {
         ctx.stroke()
         fillStroke(ctx, P('M374 206 A 28 28 0 1 1 430 206 A 28 28 0 1 1 374 206Z'), DISCO.amber, DISCO.ink, 12)
       })
-      // the beret, with its little stalk and a gold clapperboard pin
-      const beret = P('M346 408 Q 350 284 500 274 Q 650 284 654 408 Q 500 434 346 408Z')
-      fillStroke(ctx, beret, DISCO.beret, DISCO.ink, 18)
-      fillStroke(ctx, P('M390 330 Q 430 296 490 292 Q 440 310 410 346Z'), '#7d68d6', null)
-      ctx.strokeStyle = DISCO.ink
-      ctx.lineWidth = 16
-      ctx.beginPath()
-      ctx.moveTo(500, 276)
-      ctx.lineTo(500, 244)
-      ctx.stroke()
-      fillStroke(ctx, P('M468 336 L532 336 L532 372 L468 372Z'), DISCO.amber, DISCO.ink, 8)
-      fillStroke(ctx, P('M468 336 L532 336 L526 320 L474 320Z'), DISCO.ink, null)
     },
     front: (ctx, pose) => {
       // two little fangs at the corners of a closed mouth
       if (pose.mouth === 'smile' || pose.mouth === 'flat' || pose.mouth === 'smirk')
         both(ctx, () => fillStroke(ctx, P('M428 786 L456 790 L440 824Z'), '#ffffff', DISCO.ink, 8))
-      // the striped earring, on the right ear only
-      const ring = P('M806 410 Q 836 410 836 440 L836 500 Q 836 530 806 530 Q 776 530 776 500 L776 440 Q 776 410 806 410Z')
-      ctx.save()
-      fillStroke(ctx, ring, '#ffffff', null)
-      ctx.clip(ring)
-      ctx.strokeStyle = DISCO.ink
-      ctx.lineWidth = 12
-      for (let y = 396; y < 550; y += 28) {
-        ctx.beginPath()
-        ctx.moveTo(770, y)
-        ctx.lineTo(842, y + 20)
-        ctx.stroke()
-      }
-      ctx.restore()
-      fillStroke(ctx, ring, null, DISCO.ink, 10)
     },
-    colours: [DISCO.alien, DISCO.alienDark, DISCO.alienPale, '#c4f5e2', DISCO.beret, '#7d68d6'],
+    colours: [DISCO.alien, DISCO.alienDark, DISCO.alienPale, '#c4f5e2'],
   },
   bear: {
     main: DISCO.bear,

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 // The hoop sits at the outer lower rim of the upright ear, so it can hang
 // below its piercing without passing back through the middle of the pinna.
-const HOLE_T = 0.33, HOLE_U = -0.75, HOLE_RT = 0.032, HOLE_RU = 0.11
+const HOLE_T = 0.33, HOLE_U = -0.75
 export function createEarCurve(side: number) {
   return new THREE.CatmullRomCurve3([
     V(side * 0.59, 0.35, -0.4), V(side * 0.72, 0.64, -0.48),
@@ -83,62 +83,13 @@ export function earRootRuffSdf(x: number, y: number, z: number) {
     ellipsoid(0.78, 0.53, -0.34, 0.14, 0.18, 0.14)), ellipsoid(0.84, 0.44, -0.43, 0.16, 0.18, 0.15))
 }
 
-/** A real front-to-back hole with a continuous inner wall, not a dark decal. */
-export function piercedEarGeometry(curve: THREE.CatmullRomCurve3, outer: THREE.Color, inner: THREE.Color) {
-  // Concentric loops connect the round piercing to the ear's boundary.
-  // Every face stays local to the curved surface, with no long fan diagonals.
-  const angles = Array.from({ length: 192 }, (_, i) => i / 192 * Math.PI * 2)
-  for (const u of [-1, 1]) for (const t of [0, 1]) {
-    angles.push((Math.atan2((t - HOLE_T) / HOLE_RT, (u - HOLE_U) / HOLE_RU) + Math.PI * 2) % (Math.PI * 2))
-  }
-  angles.sort((a, b) => a - b)
-  const positions: number[] = [], colors: number[] = [], indices: number[] = []
-  const vertices = new Map<string, number>(), sides: number[][][] = []
-  const rows = 40, count = angles.length
-  const vertex = (u: number, t: number, side: number) => {
-    const key = `${u.toFixed(8)},${t.toFixed(8)},${Math.abs(u) > 0.999999 ? 0 : side}`
-    const previous = vertices.get(key)
-    if (previous !== undefined) return previous
-    const { position, lining, rim } = earSurface(curve, u, t, side)
-    const color = outer.clone().lerp(inner, lining).lerp(new THREE.Color('#ecdbc3'), rim * 0.85)
-    const index = positions.length / 3
-    positions.push(position.x, position.y, position.z); colors.push(color.r, color.g, color.b)
-    vertices.set(key, index)
-    return index
-  }
-  for (const side of [-1, 1]) {
-    const grid: number[][] = []
-    for (let row = 0; row <= rows; row++) {
-      const ring: number[] = []
-      for (const angle of angles) {
-        const du = Math.cos(angle) * HOLE_RU, dt = Math.sin(angle) * HOLE_RT
-        const edgeU = Math.abs(du) < 1e-12 ? Infinity : ((du > 0 ? 1 : -1) - HOLE_U) / du
-        const edgeT = Math.abs(dt) < 1e-12 ? Infinity : ((dt > 0 ? 1 : 0) - HOLE_T) / dt
-        const radius = 1 + (Math.min(edgeU, edgeT) - 1) * row / rows
-        ring.push(vertex(THREE.MathUtils.clamp(HOLE_U + du * radius, -1, 1), THREE.MathUtils.clamp(HOLE_T + dt * radius, 0, 1), side))
-      }
-      grid.push(ring)
-    }
-    for (let row = 0; row < rows; row++) for (let i = 0; i < count; i++) {
-      const next = (i + 1) % count
-      const a = grid[row][i], b = grid[row + 1][i], c = grid[row][next], d = grid[row + 1][next]
-      if (side > 0) indices.push(a, c, b, c, d, b)
-      else indices.push(a, b, c, c, b, d)
-    }
-    sides.push(grid)
-  }
-  // Stitch the inner tunnel and the root/tip edges into one closed shell.
-  for (const row of [0, rows]) for (let i = 0; i < count; i++) {
-    const next = (i + 1) % count, a = sides[0][row][i], b = sides[0][row][next]
-    const c = sides[1][row][i], d = sides[1][row][next]
-    if (row === 0) indices.push(a, c, b, b, c, d)
-    else indices.push(a, b, c, b, d, c)
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices); geometry.computeVertexNormals()
-  return geometry
+/** Where an earring goes through this ear (its right one): the middle of the
+ *  ear's thickness there, the way the hoop hangs, and the hoop's axis. */
+export function earPiercing() {
+  const curve = createEarCurve(1)
+  const front = earSurface(curve, HOLE_U, HOLE_T, 1), back = earSurface(curve, HOLE_U, HOLE_T, -1)
+  const through = front.face, up = V(0, 1, 0).addScaledVector(through, -through.y).normalize()
+  return { hole: front.position.clone().lerp(back.position, 0.5), dir: up.clone().negate(), axis: through.clone().cross(up).normalize() }
 }
 
 function clapperTexture() {
@@ -159,8 +110,9 @@ function clapperTexture() {
   return texture
 }
 
-/** A bevelled rectangular strip bent into a ring, upright through the lobe. */
-export function addClapperHoop(sculpt: THREE.Group, curve: THREE.CatmullRomCurve3) {
+/** The clapperboard hoop: a bevelled striped strip bent into a ring, hanging
+ *  from `hole` along `dir`, round `axis`. */
+export function clapperHoop({ hole, dir, axis }: { hole: THREE.Vector3; dir: THREE.Vector3; axis: THREE.Vector3 }) {
   const radius = 0.215, radial = 0.018, width = 0.041, bevel = 0.004
   const section = [
     [-radial + bevel, -width], [radial - bevel, -width], [radial, -width + bevel],
@@ -186,12 +138,9 @@ export function addClapperHoop(sculpt: THREE.Group, curve: THREE.CatmullRomCurve
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices); geometry.computeVertexNormals()
   const hoop = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: clapperTexture(), metalness: 0.55, roughness: 0.3 }))
-  const front = earSurface(curve, HOLE_U, HOLE_T, 1), back = earSurface(curve, HOLE_U, HOLE_T, -1)
-  const seat = front.position.clone().lerp(back.position, 0.5)
-  const through = front.face, up = V(0, 1, 0).addScaledVector(through, -through.y).normalize()
-  const axis = through.clone().cross(up).normalize()
-  hoop.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(through, up, axis))
-  hoop.position.copy(seat).addScaledVector(up, -radius)
-  hoop.name = 'alien-ear-hoop'
-  sculpt.add(hoop)
+  const up = dir.clone().negate()
+  hoop.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(up.clone().cross(axis), up, axis))
+  hoop.position.copy(hole).addScaledVector(dir, radius)
+  hoop.name = 'clapper-hoop'
+  return hoop
 }

@@ -50,7 +50,7 @@ const CUE = /^(laugh|gasp|smile|brows)(:(husky|fox|shiba|alien|bear))?$|^loud$/
 // (same ids as Host in src/lib/show/avatars.ts: the animal head each host wears)
 const HOSTS = ['husky', 'fox', 'shiba', 'alien', 'bear'] as const
 type Host = (typeof HOSTS)[number]
-const NAME: Record<Host, string> = { husky: 'Husky', fox: 'Fox', shiba: 'Shiba', alien: 'Alien', bear: 'Bear' }
+const NAME: Record<Host, string> = { husky: 'Depay (husky)', fox: 'Phos (fox)', shiba: 'Mugi (shiba)', alien: 'Xeo (alien)', bear: 'Kuma (bear)' }
 const DUO: Host[] = ['husky', 'fox']
 const isHost = (x: unknown): x is Host => HOSTS.includes(x as Host)
 
