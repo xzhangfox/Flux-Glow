@@ -1,4 +1,5 @@
 import { FaceLandmarker } from '@mediapipe/tasks-vision'
+import { getPreferences } from '../../flux-ui/ambient'
 import { connectorsToLoop } from './landmarks'
 import { drawGlam, glamReady, loadGlam } from './glam'
 import { drawLavenderMakeup } from './makeup'
@@ -37,6 +38,10 @@ export interface Pt {
 export interface EffectDef {
   id: string
   label: string
+  /** Its Chinese name, if it has one of its own. */
+  zh?: string
+  /** Who they are, in a few words (the same in every Flux app: Nutrition's utils/persona.ts). */
+  trait?: { en: string; zh: string }
   /** Shape/Beauty nudges layered on top of the user's own sliders while the
    *  effect is on (e.g. the cute animal ears come with a baby-face boost). */
   boost?: Partial<Record<keyof EditParams, number>>
@@ -50,11 +55,11 @@ export const EFFECTS: EffectDef[] = [
   { id: 'bear', label: 'Bear' },
   { id: 'glam', label: 'ArtPop' },
   { id: 'lavender', label: 'ArtPapi' },
-  { id: 'foxhead', label: 'Fox Head' },
-  { id: 'huskyhead', label: 'Husky Head' },
-  { id: 'shibahead', label: 'Shiba Head' },
-  { id: 'alienhead', label: 'Alien Head' },
-  { id: 'bearhead', label: 'Bear Head' },
+  { id: 'foxhead', label: 'Phos', zh: '法斯', trait: { en: 'Gentle, quiet, few words', zh: '温柔安静，话很少' } },
+  { id: 'huskyhead', label: 'Depay', zh: '迪比', trait: { en: 'Warm, lively, always has your back', zh: '热心仗义，活力满满' } },
+  { id: 'shibahead', label: 'Mugi', zh: '小麦', trait: { en: 'Sunny, outgoing, loves a cuddle', zh: '阳光外向，爱撒娇' } },
+  { id: 'alienhead', label: 'Xeo', trait: { en: 'Off the rails, impossible to predict', zh: '脱线抽象，猜不透' } },
+  { id: 'bearhead', label: 'Kuma', zh: '库玛', trait: { en: 'Shy, simple-hearted, kind', zh: '害羞内向，单纯善良' } },
   { id: 'spider', label: 'Spider' },
   { id: 'bat', label: 'Bat' },
   { id: 'sport', label: 'Sport' },
@@ -77,6 +82,9 @@ export const ANIMAL_HEADS = new Set(['foxhead', 'huskyhead', 'shibahead', 'alien
 export const SHOWN_EFFECTS = EFFECTS.filter((e) => e.id === 'none' || ANIMAL_HEADS.has(e.id))
 
 export const findEffect = (id: string) => EFFECTS.find((e) => e.id === id) ?? EFFECTS[0]
+
+/** An effect's name as shown (the Flux characters have Chinese names too). */
+export const effectLabel = (e: EffectDef) => (getPreferences().language === 'zh' && e.zh) || e.label
 
 /** Each effect's preview tile: pre-rendered (public/effects), so opening
  *  the strip never builds every model on the spot — doing that froze the

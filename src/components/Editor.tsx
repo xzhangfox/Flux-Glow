@@ -22,7 +22,8 @@ import Slider from './Slider'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
 import { LOOKS, applyLook, findLook } from '../lib/looks'
-import { ANIMAL_HEADS, SHOWN_EFFECTS, EFFECT_THUMBS, findEffect, isEffectReady, onEffectReady, prepareEffect, setCustomImage } from '../lib/effects'
+import CharacterLine from './CharacterLine'
+import { ANIMAL_HEADS, SHOWN_EFFECTS, EFFECT_THUMBS, effectLabel, findEffect, isEffectReady, onEffectReady, prepareEffect, setCustomImage } from '../lib/effects'
 import CropDialog from './CropDialog'
 import VideoReview from './VideoReview'
 import type { RecordView } from '../lib/video/render'
@@ -1554,7 +1555,7 @@ export default function Editor({
       {effectLoading && !showBefore && !processing && recordingSince === null && (
         <div className="absolute left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-semibold text-white" style={{ top: `calc(${topInset} + 3.25rem)` }}>
           <IconSpinner className="w-3 h-3 animate-spin text-primary" />
-          Loading {findEffect(params.effectId).label}…
+          Loading {effectLabel(findEffect(params.effectId))}…
         </div>
       )}
       {captured && liveClip && (
@@ -1682,7 +1683,7 @@ export default function Editor({
                       setAccFor({ id, from: el.getBoundingClientRect() })
                       return true
                     }}
-                    items={SHOWN_EFFECTS.map((e) => ({ id: e.id, label: e.label, badge: ANIMAL_HEADS.has(e.id) ? <AccessoryMark /> : undefined }))}
+                    items={SHOWN_EFFECTS.map((e) => ({ id: e.id, label: effectLabel(e), badge: ANIMAL_HEADS.has(e.id) ? <AccessoryMark /> : undefined }))}
                     thumbs={EFFECT_THUMBS}
                     selected={params.effectId}
                     onSelect={(id) => {
@@ -1699,7 +1700,8 @@ export default function Editor({
                     }
                   />
                 )}
-                {accFor && <AccessoryRing effectId={accFor.id} label={findEffect(accFor.id).label} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
+                {!noFace && <CharacterLine id={params.effectId} />}
+                {accFor && <AccessoryRing effectId={accFor.id} label={effectLabel(findEffect(accFor.id))} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
                 {!noFace && <AccessoryHint />}
                 {params.effectId === 'custom' && !noFace && <p className="text-[11px] text-white/55 mt-2.5">Tap Custom again to use a different picture.</p>}
                 {findEffect(params.effectId).boost && !noFace && <p className="text-[11px] text-white/55 mt-2.5">Comes with a baby-face touch-up on top of your own Beauty and Shape settings.</p>}

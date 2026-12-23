@@ -44,7 +44,8 @@ import { cardLen, type CardSpec } from '../lib/show/card'
 import type { Mood } from '../lib/moods'
 import StickerPanel, { type StickerRequest } from './StickerPanel'
 import StickerLayer from './StickerLayer'
-import { ANIMAL_HEADS, SHOWN_EFFECTS, EFFECT_THUMBS, effectsChanged, findEffect, onEffectReady, prepareEffect } from '../lib/effects'
+import CharacterLine from './CharacterLine'
+import { ANIMAL_HEADS, SHOWN_EFFECTS, EFFECT_THUMBS, effectLabel, effectsChanged, findEffect, onEffectReady, prepareEffect } from '../lib/effects'
 import { effectsBlink, setEffectsBlink } from '../lib/effectPrefs'
 import { LOOKS, applyLook, findLook } from '../lib/looks'
 import { renderFaceThumbs } from '../lib/thumbs'
@@ -2788,14 +2789,15 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                       setAccFor({ id, from: el.getBoundingClientRect() })
                       return true
                     }}
-                    items={SHOWN_EFFECTS.map((e) => ({ id: e.id, label: e.label, badge: ANIMAL_HEADS.has(e.id) ? <AccessoryMark /> : undefined }))}
+                    items={SHOWN_EFFECTS.map((e) => ({ id: e.id, label: effectLabel(e), badge: ANIMAL_HEADS.has(e.id) ? <AccessoryMark /> : undefined }))}
                     thumbs={EFFECT_THUMBS}
                     selected={current.effectId}
                     onSelect={(id) => editTarget((p) => ({ ...p, effectId: id }))}
                     fallback={(id) => (id === 'none' ? <IconClose className="w-6 h-6 text-white/60" /> : null)}
                   />
                 )}
-                {accFor && <AccessoryRing effectId={accFor.id} label={findEffect(accFor.id).label} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
+                {anyFaces && <CharacterLine id={current.effectId} />}
+                {accFor && <AccessoryRing effectId={accFor.id} label={effectLabel(findEffect(accFor.id))} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
                 {anyFaces && <AccessoryHint />}
                 {findEffect(current.effectId).boost && <p className="text-[11px] text-white/55 mt-2.5">Comes with a baby-face touch-up on top of Beauty and Shape.</p>}
               </div>

@@ -1,7 +1,9 @@
 import * as THREE from 'three'
+import { clapperHoop } from './clapperHoop'
 
-// Holiday accessories for the animal heads, fitted to each head's own
-// sculpt: for Chinese New Year a black silk skullcap (瓜皮帽), "2027" party
+// Accessories for the animal heads, any of them on any head, fitted to each
+// head's own sculpt: for the show a director's beret and a clapperboard hoop
+// earring; for Chinese New Year a black silk skullcap (瓜皮帽), "2027" party
 // glasses and firecracker earrings; for Christmas a Santa hat, candy-cane
 // glasses and a string of lights.
 //
@@ -13,10 +15,10 @@ import * as THREE from 'three'
 // own units (1 = between the eye centres, origin between them, +y up, +z
 // out of the face), so it scales and follows with the head.
 
-export type AccessoryId = 'guapi' | 'glasses2027' | 'firecrackers' | 'hat' | 'glasses' | 'lights'
-export const ACCESSORIES: AccessoryId[] = ['guapi', 'glasses2027', 'firecrackers', 'hat', 'glasses', 'lights']
-/** Where each one is worn: one hat and one pair of glasses at a time. */
-export const SLOT: Partial<Record<AccessoryId, 'head' | 'eyes'>> = { guapi: 'head', hat: 'head', glasses2027: 'eyes', glasses: 'eyes' }
+export type AccessoryId = 'guapi' | 'glasses2027' | 'firecrackers' | 'hat' | 'glasses' | 'lights' | 'beret' | 'hoop'
+export const ACCESSORIES: AccessoryId[] = ['guapi', 'glasses2027', 'firecrackers', 'hat', 'glasses', 'lights', 'beret', 'hoop']
+/** Where each one is worn: one hat, one pair of glasses and one earring at a time. */
+export const SLOT: Partial<Record<AccessoryId, 'head' | 'eyes' | 'ear'>> = { guapi: 'head', hat: 'head', beret: 'head', glasses2027: 'eyes', glasses: 'eyes', firecrackers: 'ear', hoop: 'ear' }
 
 type F = (x: number, y: number, z: number) => number
 type V3 = THREE.Vector3
@@ -43,6 +45,9 @@ export interface AccessoryFit {
   /** The skullcap's band round the head, and its axis. */
   capRing: N3[]
   capAxis: N3
+  /** The beret's band: smaller and further back (clear of antennae). */
+  beretRing: N3[]
+  beretAxis: N3
   /** The earring (one, on the right ear): the hole it goes through, the
    *  way the hoop loops out from it (out and down, round the ear's edge),
    *  and the hoop's axis. */
@@ -66,6 +71,8 @@ export interface HeadShape {
   ears: { base: V3; up: V3; h: number }[]
   /** How far the head's crown fur stands up (1 = the Shiba's). */
   furLen: number
+  /** Where an earring goes, when it isn't one of `ears`. */
+  pierce?: { hole: V3; dir: V3; axis: V3 }
 }
 
 /** From `from`, along `dir`, to where `f` drops below zero. */
@@ -223,6 +230,10 @@ export function fitAccessories(s: HeadShape): AccessoryFit {
   const capAxis = V(0, 1, 0.12).normalize()
   const capRing = loopOnHead(s, capAxis, 0.8, 48, -0.012, 5)
 
+  // ---- Beret: a smaller ring, tipped back on the crown.
+  const beretAxis = V(0, 1, 0).normalize()
+  const beretRing = loopOnHead(s, beretAxis, 0.66, 48, 0, 5)
+
   // ---- Earring: one, pierced through the right ear near its outer edge
   // (the side of the head where there's no ear), the hoop looping out and
   // down round the edge so the crackers hang free.
@@ -231,7 +242,7 @@ export function fitAccessories(s: HeadShape): AccessoryFit {
   const edge = march(s.all, V(3, at.y, at.z), V(-1, 0, 0), 3.5) ?? at
   const dir = V(1, -0.8, 0).normalize()
   const face = ear ? V(0, 0, 1) : gradient(s.body, edge)
-  const pierce = {
+  const pierce = s.pierce ? { hole: arr(s.pierce.hole), dir: arr(s.pierce.dir), axis: arr(s.pierce.axis) } : {
     hole: arr(edge.clone().addScaledVector(dir, -0.06)),
     dir: arr(dir),
     axis: arr(new THREE.Vector3().crossVectors(face, dir).normalize()),
@@ -240,6 +251,8 @@ export function fitAccessories(s: HeadShape): AccessoryFit {
   return {
     capRing: capRing.map(arr),
     capAxis: arr(capAxis),
+    beretRing: beretRing.map(arr),
+    beretAxis: arr(beretAxis),
     pierce,
     hatRing: hatRing.map(arr),
     hatAxis: arr(hatAxis),
@@ -606,6 +619,93 @@ function guapi(fit: AccessoryFit) {
   return { group }
 }
 
+/** A director's beret: a soft puffed crown on the skullcap's ring, a short
+ *  curved bill in front and a gold clapperboard pin. */
+function beret(fit: AccessoryFit) {
+  const group = new THREE.Group()
+  const ring = fit.beretRing.map(vec)
+  const axis = vec(fit.beretAxis)
+  const centre = ring.reduce((a, p) => a.add(p), V(0, 0, 0)).multiplyScalar(1 / ring.length)
+  const radius = ring.reduce((a, p) => a + p.distanceTo(centre), 0) / ring.length
+  const front = V(0, 0, 1).addScaledVector(axis, -axis.z).normalize()
+  const right = new THREE.Vector3().crossVectors(axis, front).normalize()
+  // The ring by angle (0 = right, a quarter turn = front), whichever way it was wound.
+  const spokes = ring
+    .map((p) => p.clone().sub(centre))
+    // (slimmer at the sides, so it sits between the ears, not through them)
+    .map((d) => d.addScaledVector(right, -0.18 * d.dot(right)))
+    .map((d) => ({ d, a: Math.atan2(d.dot(front), d.dot(right)) }))
+    .sort((p, q) => p.a - q.a)
+  const at = (angle: number) => {
+    const a = Math.atan2(Math.sin(angle), Math.cos(angle))
+    const j = spokes.findIndex((s) => s.a > a)
+    const q = j < 0 ? { d: spokes[0].d, a: spokes[0].a + Math.PI * 2 } : spokes[j]
+    const p = j > 0 ? spokes[j - 1] : j < 0 ? spokes[spokes.length - 1] : { d: spokes[spokes.length - 1].d, a: spokes[spokes.length - 1].a - Math.PI * 2 }
+    return p.d.clone().lerp(q.d, (a - p.a) / (q.a - p.a))
+  }
+  const H = radius * 0.76
+  const point = (angle: number, rise: number) => {
+    const phi = (rise * Math.PI) / 2
+    return at(angle).multiplyScalar(Math.cos(phi) * (1 + 0.16 * Math.sin(2 * phi))).add(centre).addScaledVector(axis, H * Math.sin(phi))
+  }
+  const cloth = new THREE.MeshPhysicalMaterial({ color: '#3b2c27', roughness: 0.9, sheen: 0.5, sheenColor: new THREE.Color('#a78b75'), side: THREE.DoubleSide })
+  const dark = new THREE.MeshStandardMaterial({ color: '#1d1714', roughness: 0.85 })
+  const grid = (rows: number, cols: number, f: (r: number, c: number) => V3) => {
+    const pos: number[] = []
+    const idx: number[] = []
+    for (let r = 0; r <= rows; r++)
+      for (let c = 0; c <= cols; c++) {
+        const p = f(r / rows, c / cols)
+        pos.push(p.x, p.y, p.z)
+        if (r < rows && c < cols) {
+          const a = r * (cols + 1) + c
+          idx.push(a, a + cols + 1, a + 1, a + 1, a + cols + 1, a + cols + 2)
+        }
+      }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    return g
+  }
+  group.add(new THREE.Mesh(grid(24, 72, (r, c) => point(c * Math.PI * 2, r)), cloth))
+  const { g: band } = taperedTube(Array.from({ length: 64 }, (_, i) => point((i / 64) * Math.PI * 2, 0)), () => radius * 0.045, 96, 10, true)
+  group.add(new THREE.Mesh(band, dark))
+  // The bill: out from the front of the band and curving down, widest in the middle.
+  const bill = (a: number, reach: number) => {
+    const f = Math.sin(a) ** 0.7
+    return point(a, 0).addScaledVector(front, radius * 0.46 * f * reach).addScaledVector(axis, radius * (0.05 - 0.09 * f * reach * reach))
+  }
+  const brim = Array.from({ length: 33 }, (_, i) => bill((0.08 + 0.84 * (i / 32)) * Math.PI, 1))
+  group.add(new THREE.Mesh(grid(8, 48, (r, c) => bill((0.08 + 0.84 * c) * Math.PI, r)), cloth))
+  group.add(new THREE.Mesh(taperedTube(brim, () => radius * 0.03, 64, 10).g, cloth))
+  // The little stalk, and seams down the crown.
+  const stalk = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.025, radius * 0.04, radius * 0.16, 14), cloth)
+  stalk.position.copy(point(0, 1)).addScaledVector(axis, radius * 0.05)
+  stalk.quaternion.setFromUnitVectors(V(0, 1, 0), axis)
+  group.add(stalk)
+  for (const k of [0, 1, 2]) group.add(new THREE.Mesh(taperedTube(Array.from({ length: 16 }, (_, i) => point(Math.PI / 2 + (k * Math.PI * 2) / 3, (i / 15) * 0.98)), () => radius * 0.006, 32, 5).g, dark))
+  // The pin: a tiny gold clapperboard at the front.
+  const badge = new THREE.Group()
+  badge.add(new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.106, 0.02), GOLD()))
+  const slate = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.06, 0.023), dark)
+  slate.position.set(0, -0.015, 0.011)
+  badge.add(slate)
+  for (let i = 0; i < 3; i++) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.032, 0.024), dark)
+    stripe.position.set(-0.048 + i * 0.045, 0.035, 0.012)
+    stripe.rotation.z = -0.4
+    badge.add(stripe)
+  }
+  const a = point(Math.PI / 2, 0.3)
+  const out = new THREE.Vector3().crossVectors(point(Math.PI / 2 - 0.05, 0.3).sub(a), point(Math.PI / 2, 0.34).sub(a)).normalize()
+  if (out.z < 0) out.negate()
+  badge.position.copy(a).addScaledVector(out, 0.012)
+  badge.lookAt(badge.position.clone().add(out))
+  group.add(badge)
+  return group
+}
+
 // Bold digits for the 2027 glasses, drawn from bars and arcs (0.6 wide, 1
 // tall, strokes 0.2), as shapes to extrude. FOOT: where each one stands
 // (x, at its bottom), for its post.
@@ -798,7 +898,12 @@ export function buildAccessories(fit: AccessoryFit) {
   const g = glasses(fit)
   const l = lights(fit)
   const f = firecrackers(fit)
-  const groups: Record<AccessoryId, THREE.Group> = { guapi: guapi(fit).group, glasses2027: glasses2027(fit).group, firecrackers: f.group, hat: h.group, glasses: g.group, lights: l.group }
+  // (a big solid ring: it hangs straighter down than the little firecracker one)
+  const through = vec(fit.pierce.dir).cross(vec(fit.pierce.axis))
+  const down = V(fit.pierce.dir[0] * 0.45, fit.pierce.dir[1], fit.pierce.dir[2]).normalize()
+  const hoop = new THREE.Group()
+  hoop.add(clapperHoop({ hole: vec(fit.pierce.hole), dir: down, axis: through.cross(down).normalize() }))
+  const groups: Record<AccessoryId, THREE.Group> = { beret: beret(fit), hoop, guapi: guapi(fit).group, glasses2027: glasses2027(fit).group, firecrackers: f.group, hat: h.group, glasses: g.group, lights: l.group }
   const root = new THREE.Group()
   Object.values(groups).forEach((o) => root.add(o))
   return {

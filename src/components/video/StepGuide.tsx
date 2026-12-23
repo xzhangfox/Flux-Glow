@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { IconCheck } from '../icons'
-import { HOST_LABEL, type Host } from '../../lib/show/avatars'
+import { HOST_LABEL, HOST_LABEL_ZH, type Host } from '../../lib/show/avatars'
 
 // The way from a raw clip to the finished video, as five steps along the
 // top: what's done gets a tick, the step you're on says in one line what it
@@ -124,7 +124,7 @@ export function SetupPanel({ zh, fixedCam, onMode, people, hosts, onHosts, onHea
                 <img src={p.thumb} alt="" className="w-9 h-9 rounded-full object-cover flex-shrink-0" style={{ boxShadow: `0 0 0 1.5px ${p.color}` }} draggable={false} />
                 <span className="flex-1 text-white/85 text-[12.5px]">{zh ? `${p.id} 号` : `Person ${p.id}`}</span>
                 <button onClick={() => onHead(p.id)} className={`h-10 px-3 rounded-xl text-[12.5px] font-semibold ${p.host ? 'ring-1 ring-primary text-primary' : fixedCam ? 'bg-primary text-black' : 'ring-1 ring-white/20 text-white/80'}`}>
-                  {p.host ? `${HOST_LABEL[p.host]} ›` : zh ? '选兽头' : 'Pick a head'}
+                  {p.host ? `${(zh ? HOST_LABEL_ZH : HOST_LABEL)[p.host]} ›` : zh ? '选兽头' : 'Pick a head'}
                 </button>
               </div>
             ))}
