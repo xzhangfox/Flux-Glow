@@ -22,7 +22,7 @@ import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
 import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
 import { SPEAKER_EMOJI, moodOf, speakersOf } from '../lib/show/speakers'
-import { captionLines, isFiller, popPhrases, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
+import { captionLines, handedCaptions, isFiller, popPhrases, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
 import { drawDanmaku, layoutDanmaku, newDanmakuId, reserveDanmakuIds, spreadTimes, type Danmaku, type Placed } from '../lib/video/danmaku'
 import { duckRanges, newSoundId, reserveSoundIds, soundBuffer, soundLabel, type Music, type SoundClip, type SoundSource } from '../lib/video/sounds'
@@ -66,6 +66,7 @@ import {
   IconCompare,
   IconEars,
   IconError,
+  IconEye,
   IconEyeOff,
   IconFx,
   IconFaceOutline,
@@ -138,6 +139,22 @@ function musicClip(m: Music, map: TimeMap, ovs: Overlay[] = [], snd: SoundClip[]
 }
 
 /** Its beats, as times in the clip (source seconds). */
+/** The tracks that go out (`s.hidden`: those left out of the export and the
+ *  preview; still there to edit, and to put back). */
+function keptTracks<S extends { hidden: ReadonlySet<string>; overlays: Overlay[]; placed: unknown[]; sounds: SoundClip[]; music: Music | null; refs: unknown[]; scenes: unknown[] }>(s: S): S {
+  const h = s.hidden
+  if (!h.size) return s
+  return {
+    ...s,
+    overlays: s.overlays.filter((o) => !h.has(o.caption ? 'captions' : 'overlays')),
+    placed: h.has('comments') ? [] : s.placed,
+    sounds: h.has('sounds') ? [] : s.sounds,
+    music: h.has('music') ? null : s.music,
+    refs: h.has('refs') ? [] : s.refs,
+    scenes: h.has('scenes') ? [] : s.scenes,
+  }
+}
+
 function beatTimes(m: Music, map: TimeMap) {
   const c = musicClip(m, map)
   const off = m.offset ?? 0
@@ -335,6 +352,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [freezes, setFreezes] = useState<Freeze[]>([])
   // (the whole finished video played this much faster: 1.2 = 20%)
   const [pace, setPace] = useState(1)
+  // Tracks left out of the export (and the preview): 'captions', 'overlays' (text and stickers), 'refs', 'scenes', 'comments', 'sounds', 'music'
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   // the cold open: a part (source seconds) played first as a hook
   const [intro, setIntro] = useState<Range | null>(null)
   // (the part picked: a speed, or a still)
@@ -377,8 +396,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const placed = useMemo<Placed[]>(() => layoutDanmaku(danmaku, aspect), [danmaku, aspect])
   // (the show's hosts, left to right, for the preview's transitions: see castNow)
   const hostsRef = useRef<Host[]>([])
-  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace, refs })
-  state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace, refs }
+  const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace, refs, hidden })
+  state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace, refs, hidden }
   // Where a person's face is at a time (text and stickers that follow one).
   const faceAt: FaceAt = useCallback((id, t) => analysisRef.current?.boxesAt(t).find((b) => b.id === id)?.box ?? null, [])
 
@@ -509,6 +528,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           setFreezes(d.freezes ?? [])
           setIntro(d.intro ?? null)
           setPace(d.pace ?? 1)
+          setHidden(new Set(d.hidden ?? []))
           reserveTimeIds([...(d.speeds ?? []), ...(d.freezes ?? [])].map((x) => x.id))
           const ov = await loadOverlays(d.overlays)
           if (ac.signal.aborted) return
@@ -696,11 +716,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       }
       const oc = out.getContext('2d')!
       oc.drawImage(result, 0, 0)
-      if (!s.showBefore && s.refs.length) drawRefs(oc, s.refs, time, w, h, (r) => refPicture(r, time, !v.paused), v.paused)
+      const kept = keptTracks(s)
+      if (!s.showBefore && kept.refs.length) drawRefs(oc, kept.refs, time, w, h, (r) => refPicture(r, time, !v.paused), v.paused)
       else if (s.refs.length || refVideos.current.size) syncRefSound(null, time)
-      if (!s.showBefore && s.scenes.length) drawScenes(oc, s.scenes, time, w, h, hostsRef.current)
-      if (!s.showBefore && s.placed.length) drawDanmaku(oc, s.placed, time, w, h, analysisRef.current?.boxesAt(time).map((b) => b.box) ?? [])
-      if (!s.showBefore && s.overlays.length) drawOverlays(oc, s.overlays, time, w, h, v.paused ? s.selOv : null, faceAt, introNow.current && !v.paused)
+      if (!s.showBefore && kept.scenes.length) drawScenes(oc, kept.scenes, time, w, h, hostsRef.current)
+      if (!s.showBefore && kept.placed.length) drawDanmaku(oc, kept.placed, time, w, h, analysisRef.current?.boxesAt(time).map((b) => b.box) ?? [])
+      if (!s.showBefore && kept.overlays.length) drawOverlays(oc, kept.overlays, time, w, h, v.paused ? s.selOv : null, faceAt, introNow.current && !v.paused)
       if (v.paused) updateTags(time)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -751,8 +772,9 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const v = videoRef.current
     if (!v) return
     audioRef.current ??= new PreviewAudio(v)
-    const { music: m, timeMap: map } = state.current
-    const list = m ? [...state.current.sounds, musicClip(m, map, state.current.overlays, state.current.sounds)] : state.current.sounds
+    const { music: m, sounds, overlays: ovs } = keptTracks(state.current)
+    const map = state.current.timeMap
+    const list = m ? [...sounds, musicClip(m, map, ovs, sounds)] : sounds
     void audioRef.current.start(list, t, (x) => map.out(x), state.current.pace)
   }
   useEffect(() => () => audioRef.current?.dispose(), [])
@@ -1026,7 +1048,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const customised = (id: number) => !!per[id] && !sameParams(per[id], all)
 
   // ---- Undo, and the draft kept on this device ----
-  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace, refs }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace, refs])
+  const histValue = useMemo(() => ({ all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace, refs, hidden }), [all, per, off, overlays, trim, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace, refs, hidden])
   const applyHist = useCallback((v: typeof histValue) => {
     dirty.current = true
     setAll(v.all)
@@ -1045,6 +1067,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     setIntro(v.intro)
     setPace(v.pace)
     setRefs(v.refs)
+    setHidden(v.hidden)
     setSelRef((id) => (id !== null && v.refs.some((r) => r.id === id) ? id : null))
     setSelTime(null)
     audioRef.current?.setVolume(v.volume)
@@ -1089,7 +1112,20 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [histValue, phase, source, fixedCam])
-  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace, refs })
+  const draftEdits = (): DraftEdits => ({ all, per, off, overlays: overlays.map(saveOverlay), trim, fixedCam, cuts, danmaku, sounds, volume, scenes, music, speeds, freezes, intro, pace, refs, hidden: [...hidden] })
+
+  /** Leaves `keys` out of the export (and the preview), or puts them back
+   *  when they're all out already. */
+  const toggleTracks = (keys: string[]) => {
+    dirty.current = true
+    setHidden((h) => {
+      const n = new Set(h)
+      if (keys.every((k) => h.has(k))) keys.forEach((k) => n.delete(k))
+      else keys.forEach((k) => n.add(k))
+      return n
+    })
+  }
+  useEffect(() => renderNowRef.current(), [hidden])
 
   // ---- Scrubbing and the cut ----
   const end = trim.end ?? duration
@@ -1226,12 +1262,17 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     if (!source) return null
     setCapStatus({ kind: 'audio' })
     try {
-      const audio = await speechAudio(source, trim.start, end)
-      if (!audio) throw new Error('this clip has no sound')
-      heard?.(audio)
+      // (checked in the caption studio: taken as they are, nothing to listen
+      // to, unless the auto edit wants the sound)
+      const studio = handedCaptions(file)
+      const audio = studio && !heard ? null : await speechAudio(source, trim.start, end)
+      if (!audio && !studio) throw new Error('this clip has no sound')
+      if (audio) heard?.(audio)
       // (a mock for trying the panel without the model: ?captions=mock; ?captions=show for a two-host talk)
       const mock = new URLSearchParams(location.search).get('captions')
-      const chunks = mock === 'mock'
+      const chunks = studio
+        ? studio.flatMap((c) => (c.timestamp[1]! > trim.start && c.timestamp[0] < end ? [{ ...c, timestamp: [Math.max(0, c.timestamp[0] - trim.start), c.timestamp[1]! - trim.start] as [number, number] }] : []))
+        : mock === 'mock'
         ? [{ text: '大家好，欢迎来到我的频道，今天我们一起去海边看日落', timestamp: [0.2, 3.4] as [number, number] }, { text: 'Hello everyone and welcome back', timestamp: [3.6, 5.5] as [number, number] }]
         : mock === 'show'
           ? [
@@ -1241,7 +1282,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               { text: '哈哈哈哈笑死我了', timestamp: [3.6, 4.6] as [number, number], voice: [0, 1, 0.1] },
               { text: '行吧随便你', timestamp: [4.8, 5.8] as [number, number], voice: [1, 0.1, 0] },
             ]
-          : await transcribe(audio, capLang, (m) => {
+          : await transcribe(audio!, capLang, (m) => {
               if (m.type === 'loading') setCapStatus({ kind: 'loading', progress: m.progress })
               else if (m.type === 'listening') setCapStatus({ kind: 'listening', progress: m.progress })
             }, laughed, capWho)
@@ -1287,6 +1328,14 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     showToast(lines.length ? `${lines.length} captions added — tap one to fix a word` : 'No speech found')
     renderSoon()
   }
+  // (from the caption studio: its captions go on once the video is ready)
+  const studioIn = useRef(false)
+  useEffect(() => {
+    if (phase !== 'ready' || studioIn.current || !handedCaptions(file)) return
+    studioIn.current = true
+    void makeCaptions()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase])
   const setOverlayText = async (id: number, text: string, style: string) => {
     const o = overlays.find((x) => x.id === id)
     if (!o) return
@@ -2089,7 +2138,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
     const ac = new AbortController()
     exportAbort.current = ac
     setExporting({ progress: 0, started: performance.now() })
-    const snapshot = { ...state.current }
+    // (the tracks left out stay out)
+    const snapshot = keptTracks({ ...state.current })
     // The sounds, ready to mix in.
     const soundBufs: { clip: SoundClip; buf: AudioBuffer }[] = []
     for (const clip of snapshot.sounds) {
@@ -2852,11 +2902,13 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           <div data-keep-panel className="-mx-3">
             <Timeline
               ref={timelineRef}
+              hidden={new Set([...hidden].filter((k) => k !== 'captions' && (k !== 'overlays' || hidden.has('captions'))))}
+              onHide={(key) => toggleTracks(key === 'overlays' ? ['captions', 'overlays'] : [key])}
               labels={
                 isDesktop
                   ? zh
-                    ? { clip: '画面', overlays: '文字贴纸', refs: '插入', scenes: '特效', comments: '弹幕', sounds: '音效', speed: '变速', freeze: '定格', music: '音乐' }
-                    : { clip: 'Video', overlays: 'Text', refs: 'Insert', scenes: 'Effects', comments: 'Comments', sounds: 'Sounds', speed: 'Speed', freeze: 'Freeze', music: 'Music' }
+                    ? { clip: '画面', overlays: '字幕贴纸', refs: '插入', scenes: '特效', comments: '弹幕', sounds: '音效', speed: '变速', freeze: '定格', music: '音乐' }
+                    : { clip: 'Video', overlays: 'Text & captions', refs: 'Insert', scenes: 'Effects', comments: 'Comments', sounds: 'Sounds', speed: 'Speed', freeze: 'Freeze', music: 'Music' }
                   : undefined
               }
               duration={duration}
@@ -3126,6 +3178,36 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               {(cutInfo?.duration ?? srcInfo.duration) > 15 * 60 && <p>A long video takes a long time — keep this page open and the screen on until it's done.</p>}
             </div>
           )}
+          {(() => {
+            // what goes into the video: tap one to leave it out (or put it back)
+            const t = (en: string, cn: string) => (zh ? cn : en)
+            const tracks = [
+              { key: 'captions', label: t('Captions', '字幕'), has: overlays.some((o) => o.caption) },
+              { key: 'overlays', label: t('Text & stickers', '文字贴纸'), has: overlays.some((o) => !o.caption) },
+              { key: 'refs', label: t('Inserts', '插入'), has: refs.length > 0 },
+              { key: 'scenes', label: t('Effects', '特效'), has: scenes.length > 0 },
+              { key: 'comments', label: t('Comments', '弹幕'), has: danmaku.length > 0 },
+              { key: 'sounds', label: t('Sound effects', '音效'), has: sounds.length > 0 },
+              { key: 'music', label: t('Music', '音乐'), has: !!music },
+            ].filter((x) => x.has)
+            if (!tracks.length) return null
+            const out = tracks.filter((x) => hidden.has(x.key))
+            return (
+              <div className="mb-3">
+                <p className="text-white/70 text-[12px] mb-1.5">{t('Goes into the video (tap to leave one out):', '会包含（点一下就不导出）：')}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="h-8 px-3 rounded-full bg-primary/15 text-white text-[12.5px] flex items-center">{t('Picture', '画面')}</span>
+                  {tracks.map((x) => (
+                    <button key={x.key} aria-pressed={!hidden.has(x.key)} onClick={() => toggleTracks([x.key])} className={`h-8 px-3 rounded-full text-[12.5px] flex items-center gap-1 ${hidden.has(x.key) ? 'bg-white/5 text-white/45 line-through' : 'bg-primary/15 text-white'}`}>
+                      {hidden.has(x.key) ? <IconEyeOff className="w-3.5 h-3.5" /> : <IconEye className="w-3.5 h-3.5" />}
+                      {x.label}
+                    </button>
+                  ))}
+                </div>
+                {out.length > 0 && <p className="text-white/50 text-[11.5px] mt-1.5">{t(`Left out: ${out.map((x) => x.label).join(', ')}. They stay in the edit.`, `已隐藏：${out.map((x) => x.label).join('、')}。剪辑里还在，随时能放回来。`)}</p>}
+              </div>
+            )
+          })()}
           <button onClick={() => void startExport()} className="w-full h-11 mt-2 rounded-full bg-primary text-black text-sm font-semibold">
             Export
           </button>

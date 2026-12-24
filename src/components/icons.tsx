@@ -365,6 +365,15 @@ export function IconMerge(props: IconProps) {
   )
 }
 
+export function IconEye(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6z" />
+      <circle cx="12" cy="12" r="2.6" />
+    </svg>
+  )
+}
+
 export function IconEyeOff(props: IconProps) {
   return (
     <svg {...base} {...props}>

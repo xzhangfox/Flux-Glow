@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type 
 import InfiniteMenu, { type InfiniteMenuItem } from './InfiniteMenu'
 import SettingsSheet from './SettingsSheet'
 import type { EditorStart } from './Editor'
-import { IconCamera, IconImage, IconSettings } from './icons'
+import { IconCamera, IconCaptions, IconImage, IconSettings } from './icons'
+import { useZh } from './MoodChips'
 
 // The opening screen: a slowly turning sphere of travel photographs over a
 // glow that takes on the colours of the one in front, a line about Glow,
@@ -95,16 +96,22 @@ function Slides({ onShow }: { onShow: (i: number) => void }) {
 export default function Welcome({
   onCamera,
   onEdit,
+  onStudio,
   onSample,
   resume,
 }: {
   onCamera: (start?: EditorStart) => void
   onEdit: (file: File, start?: EditorStart) => void
+  /** The caption studio (captions only, SRT out). */
+  onStudio: () => void
   onSample: () => void
   /** The video edited last (kept on this device), to carry on with. */
   resume?: { thumb: string | null; open: () => void } | null
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // (Edit opens its choices: a photo or video to retouch, or captions only)
+  const [editMenu, setEditMenu] = useState(false)
+  const zh = useZh()
   const [webgl] = useState(hasWebGL2)
   const [front, setFront] = useState(0)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -194,7 +201,38 @@ export default function Welcome({
         </p>
         <div className="mt-4 grid grid-cols-2 gap-2.5 lg:mt-8 lg:grid-cols-1 lg:gap-3.5">
           <ModeButton primary icon={IconCamera} title="Camera" hint="Live retouch" hintLong="Shoot with live retouch" delay={260} onClick={() => onCamera()} />
-          <ModeButton icon={IconImage} title="Edit" hint="Photo or video" hintLong="Retouch a photo or video" delay={360} onClick={pick} />
+          <div className="relative">
+            <ModeButton icon={IconImage} title="Edit" hint="Photo, video, captions" hintLong="Retouch a photo or video, or make captions" delay={360} onClick={() => setEditMenu((v) => !v)} />
+            {editMenu && (
+              <>
+                <button aria-label={zh ? '关闭' : 'Close'} className="fixed inset-0 z-20 cursor-default" onClick={() => setEditMenu(false)} />
+                <div role="menu" className="absolute bottom-full right-0 z-30 mb-2 w-[min(17rem,calc(100vw-2.5rem))] overflow-hidden rounded-2xl border border-white/15 bg-[#111821]/95 p-1.5 shadow-[0_20px_50px_-10px_rgba(0,0,0,0.8)] backdrop-blur-md lg:bottom-auto lg:left-0 lg:right-auto lg:top-full lg:mb-0 lg:mt-2">
+                  {[
+                    { icon: IconImage, title: zh ? '照片或视频' : 'Photo or video', hint: zh ? '修图、剪辑、AI 剪辑' : 'Retouch, cut, AI edit', go: pick },
+                    { icon: IconCaptions, title: zh ? '字幕' : 'Captions', hint: zh ? '只做字幕，分说话人，导出 SRT' : 'Captions only, by speaker, SRT out', go: onStudio },
+                  ].map(({ icon: Icon, title, hint, go }) => (
+                    <button
+                      key={title}
+                      role="menuitem"
+                      onClick={() => {
+                        setEditMenu(false)
+                        go()
+                      }}
+                      className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-white transition hover:bg-white/10 active:bg-white/10"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-primary">
+                        <Icon className="h-5 w-5" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[14.5px] font-bold leading-tight">{title}</span>
+                        <span className="block truncate text-[11.5px] text-white/55">{hint}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
         </div>
         {resume && (
           <button onClick={resume.open} className="fg-rise mt-2.5 flex w-full items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.06] px-2.5 py-2 text-left transition active:scale-[0.99] lg:mt-3.5" style={{ animationDelay: '420ms' }}>

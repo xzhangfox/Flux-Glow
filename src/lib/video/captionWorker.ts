@@ -61,7 +61,7 @@ async function laughScores(audio: Float32Array): Promise<Float32Array | undefine
 
 /** A piece said, with when; `voice`: what the speaker's voice is like
  *  (a 192-number print, for telling who's talking), where asked for. */
-export type Chunk = { text: string; timestamp: [number, number | null]; voice?: number[]; mood?: string; event?: string }
+export type Chunk = { text: string; timestamp: [number, number | null]; voice?: number[]; mood?: string; event?: string; conf?: number; weak?: string }
 
 /** `url`'s bytes, from the browser's cache when it's been fetched before
  *  (the model is big: read into one buffer as it streams, the cache filled
@@ -127,7 +127,7 @@ async function transcribe(sp: Speech, audio: Float32Array, language: number, at:
   // (the mood and sound event the model heard, for every piece of the stretch)
   const mood = heard.emotion && heard.emotion !== 'NEUTRAL' && heard.emotion !== 'EMO_UNKNOWN' ? { mood: heard.emotion } : {}
   const event = heard.event && heard.event !== 'Speech' ? { event: heard.event } : {}
-  return heard.pieces.map((p) => ({ text: p.text, timestamp: [at + p.start, at + p.end], ...mood, ...event }))
+  return heard.pieces.map((p) => ({ text: p.text, timestamp: [at + p.start, at + p.end], conf: p.conf, ...(p.weak ? { weak: p.weak } : {}), ...mood, ...event }))
 }
 
 /** Where someone is talking in `audio` (16 kHz): [start, end] samples,

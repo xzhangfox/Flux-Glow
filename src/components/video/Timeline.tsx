@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MIN_LEN, lanesOf, overlayLabel, type Overlay } from '../../lib/video/overlays'
 import type { Range } from '../../lib/video/cuts'
+import { IconEye, IconEyeOff } from '../icons'
 
 // The video editor's timeline, laid out as phone video editors do: the clip
 // as a strip of pictures that scrolls under a fixed playhead in the middle
@@ -67,6 +68,10 @@ export interface TimelineProps {
   /** On a computer: each track named at the left (by row key; 'clip' and
    *  'overlays' for the two built in), and the clip dragged with a mouse. */
   labels?: Record<string, string>
+  /** Tracks left out of the export (and the preview), by key: shown
+   *  hatched, with an eye by the label to bring them back (`onHide`). */
+  hidden?: ReadonlySet<string>
+  onHide?: (key: string) => void
 }
 
 const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, ref) {
@@ -497,18 +502,36 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
       </div>
       {/* What each track is (on a computer) */}
       {p.labels && (
-        <div aria-hidden className="absolute left-0 top-0 pointer-events-none">
+        <div className="absolute inset-x-0 top-0 pointer-events-none">
           {[
             { key: 'clip', top: 0, h: STRIP_H },
-            ...(lanesH ? [{ key: 'overlays', top: STRIP_H + 6 + peopleShown.length * 4, h: Math.min(lanesH, LANE_H) }] : []),
+            ...(lanesH ? [{ key: 'overlays', top: STRIP_H + 6 + peopleShown.length * 4, h: lanesH }] : []),
             ...rows.map((r, ri) => ({ key: r.key, top: rowsTop + ri * LANE_H, h: LANE_H })),
-          ].map((l) =>
-            p.labels![l.key] ? (
-              <span key={l.key} className="absolute left-0 flex items-center pl-1.5 pr-3 text-[10px] font-semibold text-white/85 whitespace-nowrap bg-gradient-to-r from-black/85 via-black/70 to-transparent rounded-l-md" style={{ top: l.top, height: l.h }}>
-                {p.labels![l.key]}
-              </span>
-            ) : null,
-          )}
+          ].map((l) => {
+            if (!p.labels![l.key]) return null
+            const off = p.hidden?.has(l.key)
+            // (the picture itself can't be left out; the time edits aren't tracks of things)
+            const can = p.onHide && !['clip', 'speed', 'freeze'].includes(l.key)
+            return (
+              <div key={l.key}>
+                {off && <div aria-hidden className="absolute inset-x-0 bg-[repeating-linear-gradient(135deg,rgba(13,18,25,0.75)_0_6px,rgba(13,18,25,0.45)_6px_12px)]" style={{ top: l.top, height: l.h }} />}
+                <span className={`absolute left-0 flex items-center gap-1 pl-1 pr-3 text-[10px] font-semibold whitespace-nowrap bg-gradient-to-r from-black/85 via-black/70 to-transparent rounded-l-md ${off ? 'text-white/50' : 'text-white/85'}`} style={{ top: l.top, height: Math.min(l.h, LANE_H) }}>
+                  {can && (
+                    <button
+                      onClick={() => p.onHide!(l.key)}
+                      aria-pressed={off}
+                      aria-label={`${off ? 'Show' : 'Hide'} ${p.labels![l.key]}`}
+                      title={off ? 'Left out of the export: click to put back' : 'Leave out of the export'}
+                      className="pointer-events-auto -my-1 flex h-6 w-6 items-center justify-center rounded hover:bg-white/15"
+                    >
+                      {off ? <IconEyeOff className="h-3.5 w-3.5" /> : <IconEye className="h-3.5 w-3.5" />}
+                    </button>
+                  )}
+                  <span aria-hidden>{p.labels![l.key]}</span>
+                </span>
+              </div>
+            )
+          })}
         </div>
       )}
       {/* The playhead */}
