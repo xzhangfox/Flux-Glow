@@ -4,10 +4,12 @@ import Welcome from './components/Welcome'
 import type { EditParams } from './lib/pipeline'
 import { isVideoFile } from './lib/save'
 import { loadDraft } from './lib/video/draft'
+import { handCaptions } from './lib/video/captions'
 
 // The video editor (and the video toolkit under it) loads only when a
 // video is opened.
 const VideoEditor = lazy(() => import('./components/VideoEditor'))
+const CaptionStudio = lazy(() => import('./components/CaptionStudio'))
 
 // `backHome`: ✕ on this photo goes back to the welcome screen (it was opened
 // from there), not to the camera. `key`: a fresh editor each time one is
@@ -26,7 +28,9 @@ export default function App() {
   // The video edited last, kept on this device: offered on the welcome
   // screen to carry on with.
   const [resume, setResume] = useState<{ file: File; thumb: string | null } | null>(null)
-  const onWelcome = !video && !editing
+  // The caption studio (captions only), from Edit on the welcome screen.
+  const [studio, setStudio] = useState(false)
+  const onWelcome = !video && !editing && !studio
   useEffect(() => {
     if (!onWelcome) return
     let gone = false
@@ -42,6 +46,7 @@ export default function App() {
     const onPop = () => {
       setVideo(null)
       setEditing(null)
+      setStudio(false)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -55,6 +60,7 @@ export default function App() {
     else {
       setVideo(null)
       setEditing(null)
+      setStudio(false)
     }
   }
 
@@ -86,11 +92,30 @@ export default function App() {
         />
       </Suspense>
     )
+  if (studio)
+    return (
+      <Suspense fallback={<div className="fixed inset-0 bg-[#0d1219]" />}>
+        <CaptionStudio
+          file={null}
+          onClose={home}
+          onEdit={(file, chunks) => {
+            // (the checked captions go with the video into the editor)
+            handCaptions(file, chunks)
+            setStudio(false)
+            setVideo({ file, backHome: true, key: Date.now() })
+          }}
+        />
+      </Suspense>
+    )
   if (!editing)
     return (
       <Welcome
         onCamera={openCamera}
         onEdit={openFile}
+        onStudio={() => {
+          leaveHome()
+          setStudio(true)
+        }}
         onSample={() => void sampleFile().then((f) => openFile(f))}
         resume={resume ? { thumb: resume.thumb, open: () => openFile(resume.file) } : null}
       />

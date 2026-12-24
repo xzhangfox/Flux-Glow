@@ -34,6 +34,8 @@ export interface DraftEdits {
   pace?: number
   /** Photos, film clips and music videos laid over the talk */
   refs?: RefSlot[]
+  /** Tracks left out of the export (Timeline keys, and 'captions') */
+  hidden?: string[]
 }
 
 export interface Draft {

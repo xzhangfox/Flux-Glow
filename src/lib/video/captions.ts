@@ -46,6 +46,9 @@ export interface CaptionLine {
   /** the mood the speech model heard in the voice (e.g. HAPPY), and a sound event (e.g. Laughter) */
   mood?: string
   event?: string
+  /** how sure the speech model was of the line's least sure word (0–1), and that word */
+  conf?: number
+  weak?: string
 }
 
 const wide = (s: string) => /[　-鿿가-힯＀-￯]/.test(s)
@@ -120,7 +123,9 @@ const cosine = (a: number[], b: number[]) => {
  *  even parts, each with its share of the time. `offset`: where the audio
  *  started in the clip. */
 export function captionLines(chunks: Chunk[], offset: number, total: number): CaptionLine[] {
-  type Run = { text: string; s: number; e: number; voice?: number[]; mood?: string; event?: string }
+  type Run = { text: string; s: number; e: number; voice?: number[]; mood?: string; event?: string; conf?: number; weak?: string }
+  // (the less sure of two: a joined line is as doubtful as its weakest word)
+  const sureness = (c: { conf?: number; weak?: string }) => (c.conf !== undefined ? { conf: c.conf, ...(c.weak ? { weak: c.weak } : {}) } : {})
   const runs: Run[] = []
   chunks.forEach((c, i) => {
     const text = c.text.trim()
@@ -139,8 +144,9 @@ export function captionLines(chunks: Chunk[], offset: number, total: number): Ca
     ) {
       // (the longer piece's print stands for both)
       const voice = !last.voice || (c.voice && e - s > last.e - last.s) ? c.voice ?? last.voice : last.voice
-      Object.assign(last, { text: joined, e, voice, mood: last.mood ?? c.mood, event: last.event ?? c.event })
-    } else runs.push({ text, s, e, ...(c.voice ? { voice: c.voice } : {}), ...(c.mood ? { mood: c.mood } : {}), ...(c.event ? { event: c.event } : {}) })
+      const weaker = c.conf !== undefined && (last.conf === undefined || c.conf < last.conf) ? sureness(c) : {}
+      Object.assign(last, { text: joined, e, voice, mood: last.mood ?? c.mood, event: last.event ?? c.event, ...weaker })
+    } else runs.push({ text, s, e, ...(c.voice ? { voice: c.voice } : {}), ...(c.mood ? { mood: c.mood } : {}), ...(c.event ? { event: c.event } : {}), ...sureness(c) })
   })
   const out: CaptionLine[] = []
   for (const r of runs) {
@@ -152,7 +158,9 @@ export function captionLines(chunks: Chunk[], offset: number, total: number): Ca
     let t = r.s
     for (const p of parts) {
       const d = ((r.e - r.s) * p.length) / len
-      out.push({ text: p, start: offset + t, end: offset + Math.max(t + 0.3, t + d), ...(r.voice ? { voice: r.voice } : {}), ...(r.mood ? { mood: r.mood } : {}), ...(r.event ? { event: r.event } : {}) })
+      // (the weak word goes with the part it's in; the other parts are taken as sure)
+      const weak = r.conf !== undefined && (!r.weak || p.includes(r.weak) || parts.length === 1) ? sureness(r) : r.conf !== undefined ? { conf: 1 } : {}
+      out.push({ text: p, start: offset + t, end: offset + Math.max(t + 0.3, t + d), ...(r.voice ? { voice: r.voice } : {}), ...(r.mood ? { mood: r.mood } : {}), ...(r.event ? { event: r.event } : {}), ...weak })
       t += d
     }
   }
@@ -191,6 +199,15 @@ export const isFiller = (text: string) => {
   const t = text.toLowerCase().replace(/[\s，。！？、,.!?…~～-]/g, '')
   return !!t && /^(嗯|呃|额|啊|哦|唔|噢|诶|欸|那个|就是|um+|uh+|er+|ah+|hmm+|mm+)+$/.test(t)
 }
+
+/** Captions checked in the caption studio, handed to the video editor
+ *  with the clip they're for: the editor takes them as they are (in the
+ *  clip's seconds; `voice` marks the speaker: one number per speaker),
+ *  in place of listening again, for as long as it has that clip open. */
+let handed: { file: Blob; chunks: Chunk[] } | null = null
+export const handCaptions = (file: Blob, chunks: Chunk[]) => void (handed = { file, chunks })
+/** The captions handed over for `file`, if any. */
+export const handedCaptions = (file: Blob): Chunk[] | null => (handed?.file === file ? handed.chunks : null)
 
 /** The speech model in its worker (made once, kept: the model stays loaded). */
 let worker: Worker | null = null

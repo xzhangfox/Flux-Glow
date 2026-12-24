@@ -158,8 +158,10 @@ export interface Heard {
   lang: string
   emotion: string
   event: string
-  /** pieces of text with their start/end (s, from the audio's start) */
-  pieces: { text: string; start: number; end: number }[]
+  /** pieces of text with their start/end (s, from the audio's start);
+   *  `conf`: how sure the model was of its least sure word in the piece
+   *  (0–1, that word's probability), and that word (`weak`) */
+  pieces: { text: string; start: number; end: number; conf: number; weak: string }[]
 }
 
 const tag = (s: string) => s.replace(/^<\|(.*)\|>$/, '$1')
@@ -170,10 +172,16 @@ const tag = (s: string) => s.replace(/^<\|(.*)\|>$/, '$1')
 export function decode(logits: Float32Array, steps: number, tokens: string[]): Heard {
   const V = tokens.length
   const ids: number[] = []
+  // (each step's winner's probability: softmax over the vocabulary)
+  const prob: number[] = []
   for (let t = 0; t < steps; t++) {
     let best = 0
     for (let v = 1; v < V; v++) if (logits[t * V + v] > logits[t * V + best]) best = v
     ids.push(best)
+    const top = logits[t * V + best]
+    let sum = 0
+    for (let v = 0; v < V; v++) sum += Math.exp(logits[t * V + v] - top)
+    prob.push(1 / sum)
   }
   const head = ids.slice(0, 4).map((i) => tag(tokens[i] ?? ''))
   const pieces: Heard['pieces'] = []
@@ -190,16 +198,24 @@ export function decode(logits: Float32Array, steps: number, tokens: string[]): H
     if (!tok || /^<\|.*\|>$/.test(tok)) continue
     const time = (t - 4) * STEP
     const text = tok.replace(/▁/g, ' ')
-    cur ??= { text: '', start: time, end: time }
+    cur ??= { text: '', start: time, end: time, conf: 1, weak: '' }
     cur.text += text
     cur.end = time + STEP
+    // (punctuation's own sureness says nothing about the words)
+    if (prob[t] < cur.conf && !/^[，。！？、,.!?\s]+$/.test(text)) {
+      cur.conf = prob[t]
+      cur.weak = text.trim()
+    }
     if (/[，。！？、,.!?]$/.test(text)) {
       pieces.push(cur)
       cur = null
     }
   }
   if (cur) pieces.push(cur)
-  for (const p of pieces) p.text = p.text.trim()
+  for (const p of pieces) {
+    p.text = p.text.trim()
+    p.conf = Math.round(p.conf * 1000) / 1000
+  }
   return { lang: head[0] ?? '', emotion: head[1] ?? '', event: head[2] ?? '', pieces: pieces.filter((p) => p.text.replace(/[，。！？、,.!?\s]/g, '')) }
 }
 
