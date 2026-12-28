@@ -1,5 +1,6 @@
 import type { Freeze, Speed } from '../../lib/video/timemap'
 import { REVERSE_MAX } from '../../lib/video/timemap'
+import { tr } from '../../lib/i18n'
 
 // Speed: a part of the clip faster or slower (its own sound goes quiet
 // there), played backwards (on a computer: up to 3 s), or a frame held
@@ -59,10 +60,10 @@ export default function SpeedPanel({
       {(speed || freeze) && (
         <div className="flex items-center gap-1.5">
           <button onClick={onDelete} className="h-7 px-2.5 rounded-full bg-danger/20 text-[11px] font-semibold text-danger">
-            Delete
+            {tr('Delete')}
           </button>
           <button onClick={onDone} className="h-7 px-3 rounded-full bg-white text-black text-[11px] font-semibold">
-            Done
+            {tr('Done')}
           </button>
         </div>
       )}
@@ -83,8 +84,8 @@ export default function SpeedPanel({
       <div>
         {head('Freeze frame')}
         <label className="flex items-center gap-3">
-          <span className="text-[11.5px] text-white/70 w-16 flex-shrink-0">Hold for</span>
-          <input type="range" min={0.3} max={5} step={0.1} value={freeze.hold} onChange={(e) => onFreeze({ hold: Number(e.target.value) })} className="flex-1 accent-primary" aria-label="How long it holds" />
+          <span className="text-[11.5px] text-white/70 w-16 flex-shrink-0">{tr('Hold for')}</span>
+          <input type="range" min={0.3} max={5} step={0.1} value={freeze.hold} onChange={(e) => onFreeze({ hold: Number(e.target.value) })} className="flex-1 accent-primary" aria-label={tr('How long it holds')} />
           <span className="text-[11px] text-white/70 tabular-nums w-10 text-right">{freeze.hold.toFixed(1)} s</span>
         </label>
       </div>
@@ -93,13 +94,13 @@ export default function SpeedPanel({
     <div>
       {head('Speed')}
       <div className="flex items-baseline justify-between mb-1.5">
-        <span className="text-[11.5px] text-white/70">Whole video</span>
+        <span className="text-[11.5px] text-white/70">{tr('Whole video')}</span>
         <span className="text-[10.5px] text-white/45 tabular-nums">{clock(length / pace)}{pace !== 1 ? ` (was ${clock(length)})` : ''}</span>
       </div>
       <Chips items={PACES.map((r) => ({ v: r, l: rateLabel(r) }))} value={pace} onPick={onPace} label={(r) => `Whole video at ${r} times`} />
-      <p className="text-[10.5px] text-white/45 mt-1.5 mb-3">Everything together: picture, captions, effects, sounds and music. Voices keep their pitch.</p>
-      <div className="text-[11.5px] text-white/70 mb-1.5">A part: slow motion / fast</div>
-      <p className="text-[10.5px] text-white/45 mb-2">Added at the playhead; drag it on the timeline after.</p>
+      <p className="text-[10.5px] text-white/45 mt-1.5 mb-3">{tr('Everything together: picture, captions, effects, sounds and music. Voices keep their pitch.')}</p>
+      <div className="text-[11.5px] text-white/70 mb-1.5">{tr('A part: slow motion / fast')}</div>
+      <p className="text-[10.5px] text-white/45 mb-2">{tr('Added at the playhead; drag it on the timeline after.')}</p>
       <Chips items={RATES.map((r) => ({ v: r, l: rateLabel(r) }))} value={null} onPick={onAddSpeed} label={(r) => `Add ${r} times speed`} />
       <div className="flex gap-1.5 mt-2.5">
         <button onClick={onAddFreeze} className="h-8 px-3 rounded-full text-[12px] font-semibold bg-white/[0.07] text-white/85">
@@ -110,7 +111,7 @@ export default function SpeedPanel({
             ◀ Play backwards
           </button>
         ) : (
-          <span className="h-8 px-1 flex items-center text-[10.5px] text-white/40">Playing backwards is on the computer version</span>
+          <span className="h-8 px-1 flex items-center text-[10.5px] text-white/40">{tr('Playing backwards is on the computer version')}</span>
         )}
       </div>
     </div>

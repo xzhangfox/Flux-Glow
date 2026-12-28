@@ -98,6 +98,7 @@ import { moodSample, useZh } from './MoodChips'
 import { AutoProgress, SetupPanel, StepGuide, StepPill, Tip, type AutoRun, type StepAction } from './video/StepGuide'
 import AccountSheet from './AccountSheet'
 import { currentUser, subscribeAccount } from '../lib/account'
+import { tr } from '../lib/i18n'
 
 // The video editor: every person found in the clip gets their own Beauty,
 // Shape, Look and Effect — or one setting for everyone — over a frame-wide
@@ -178,9 +179,9 @@ function fmt(s: number) {
 
 /** "About 3 min", "about 1 h 20 min". */
 function fmtLeft(s: number) {
-  if (s < 60) return 'under a minute'
+  if (s < 60) return tr('under a minute')
   const m = Math.round(s / 60)
-  return m < 60 ? `about ${m} min` : `about ${Math.floor(m / 60)} h ${m % 60} min`
+  return m < 60 ? tr('about {0} min', [m]) : tr('about {0} h {1} min', [Math.floor(m / 60), m % 60])
 }
 
 const FIXED_KEY = 'glow_fixed_camera'
@@ -231,13 +232,13 @@ function fitContain(box: { width: number; height: number }, aspect: number) {
 function Choice<T>({ label, options, value, onChange }: { label: string; options: { value: T; label: string; detail?: string }[]; value: T; onChange: (v: T) => void }) {
   return (
     <div className="mb-3">
-      <p className="text-white/55 text-[11px] font-medium mb-1.5">{label}</p>
+      <p className="text-white/55 text-[11px] font-medium mb-1.5">{tr(label)}</p>
       <div className="flex gap-1.5">
         {options.map((o) => {
           const on = o.value === value
           return (
             <button key={String(o.value)} onClick={() => onChange(o.value)} aria-pressed={on} className={`flex-1 min-w-0 rounded-xl px-2 py-2 border text-center ${on ? 'border-primary bg-primary/10' : 'border-white/10 bg-white/[0.04]'}`}>
-              <span className={`block text-[12.5px] font-semibold leading-tight ${on ? 'text-primary' : 'text-white'}`}>{o.label}</span>
+              <span className={`block text-[12.5px] font-semibold leading-tight ${on ? 'text-primary' : 'text-white'}`}>{tr(o.label)}</span>
               {o.detail && <span className="block text-white/45 text-[10px] mt-0.5 truncate">{o.detail}</span>}
             </button>
           )
@@ -257,7 +258,7 @@ function TrayButton({ icon: Icon, label, onClick, active, dot }: { icon: Compone
         <Icon className="w-[18px] h-[18px]" />
         {dot && !active && <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-primary ring-2 ring-black/60" />}
       </span>
-      <span className="text-[10px] font-medium leading-none">{label}</span>
+      <span className="text-[10px] font-medium leading-none">{tr(label)}</span>
     </button>
   )
 }
@@ -2383,10 +2384,10 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
 
       {/* Top bar */}
       <div className="absolute inset-x-0 flex items-center justify-between px-3 z-10" style={{ top: topInset }}>
-        <button aria-label="Close the video editor" onClick={leave} className="h-10 w-10 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center">
+        <button aria-label={tr('Close the video editor')} onClick={leave} className="h-10 w-10 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center">
           <IconClose className="w-5 h-5" />
         </button>
-        <span className="text-white text-[13px] font-semibold">Edit video</span>
+        <span className="text-white text-[13px] font-semibold">{tr('Edit video')}</span>
         <div className="flex items-center gap-2">
           <button
             aria-label={zh ? '分步引导' : 'Step guide'}
@@ -2397,7 +2398,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             ?
           </button>
           <button
-            aria-label="Hold to compare with the original"
+            aria-label={tr('Hold to compare with the original')}
             disabled={!ready}
             onPointerDown={() => setShowBefore(true)}
             onPointerUp={() => setShowBefore(false)}
@@ -2410,7 +2411,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             <IconCompare className="w-5 h-5" />
           </button>
           <button onClick={openExportSheet} disabled={!ready || !!exporting} className="h-10 px-4 rounded-full bg-primary text-black text-[13px] font-semibold disabled:opacity-40">
-            Export
+            {tr('Export')}
           </button>
         </div>
       </div>
@@ -2432,7 +2433,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       )}
       {showBefore && (
         <div className="absolute left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-semibold text-white" style={{ top: `calc(${topInset} + 3.25rem)` }}>
-          Original
+          {tr('Original')}
         </div>
       )}
 
@@ -2440,7 +2441,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       {toast && (
         <div key={toast.key} className="fg-toast absolute left-1/2 z-30 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 backdrop-blur-md text-xs font-medium text-white" style={{ top: '42%' }}>
           <IconCheck className="w-3.5 h-3.5 text-primary" />
-          {toast.text}
+          {tr(toast.text)}
         </div>
       )}
 
@@ -2449,24 +2450,24 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/55 backdrop-blur-[2px]">
           <div className="w-[min(320px,86vw)] rounded-2xl bg-black/70 border border-white/10 px-5 py-5 text-center">
             <IconPeople className="w-7 h-7 text-primary mx-auto mb-3" />
-            <p className="text-white text-[14px] font-semibold">{phase === 'preparing' ? 'Opening video…' : 'Finding the people in your video…'}</p>
-            <p className="text-white/55 text-[11.5px] mt-1 mb-4">Each person gets their own retouch and effects, tracked through every frame. This runs on your device.</p>
+            <p className="text-white text-[14px] font-semibold">{tr(phase === 'preparing' ? 'Opening video…' : 'Finding the people in your video…')}</p>
+            <p className="text-white/55 text-[11.5px] mt-1 mb-4">{tr('Each person gets their own retouch and effects, tracked through every frame. This runs on your device.')}</p>
             <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
               <div className="h-full bg-primary transition-[width] duration-200" style={{ width: `${Math.round(progress * 100)}%` }} />
             </div>
             <div className="flex justify-between text-[11px] text-white/60 mt-2 tabular-nums">
               <span>
-                {Math.round(progress * 100)}%{analyzeEta !== null && analyzeEta > 20_000 ? ` · ${fmtLeft(analyzeEta / 1000)} left` : ''}
+                {Math.round(progress * 100)}%{analyzeEta !== null && analyzeEta > 20_000 ? tr(' · {0} left', [fmtLeft(analyzeEta / 1000)]) : ''}
               </span>
               <span>
-                {found} {found === 1 ? 'person' : 'people'} found
+                {tr(found === 1 ? '{0} person found' : '{0} people found', [found])}
               </span>
             </div>
             <div className="mt-4 pt-3.5 border-t border-white/10 text-left">
-              <button role="switch" aria-checked={fixedCam} aria-label="Fixed camera" onClick={() => chooseFixedCam(!fixedCam)} className="w-full flex items-center justify-between gap-3 text-left">
+              <button role="switch" aria-checked={fixedCam} aria-label={tr('Fixed camera')} onClick={() => chooseFixedCam(!fixedCam)} className="w-full flex items-center justify-between gap-3 text-left">
                 <span>
-                  <span className="block text-white text-[12.5px] font-semibold">Fixed camera</span>
-                  <span className="block text-white/50 text-[11px] leading-snug mt-0.5">Interviews, talk shows: people stay in their seats — one camera, or cut between several. Fewer mix-ups between people; effects stay on, steady, through a turned head or a hand in front of the face.</span>
+                  <span className="block text-white text-[12.5px] font-semibold">{tr('Fixed camera')}</span>
+                  <span className="block text-white/50 text-[11px] leading-snug mt-0.5">{tr('Interviews, talk shows: people stay in their seats — one camera, or cut between several. Fewer mix-ups between people; effects stay on, steady, through a turned head or a hand in front of the face.')}</span>
                 </span>
                 <span className={`relative w-9 h-[22px] flex-shrink-0 rounded-full transition ${fixedCam ? 'bg-primary' : 'bg-white/20'}`}>
                   <span className={`absolute top-[3px] w-4 h-4 rounded-full bg-white shadow transition-all ${fixedCam ? 'left-[17px]' : 'left-[3px]'}`} />
@@ -2474,7 +2475,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               </button>
             </div>
             <button onClick={onClose} className="mt-4 h-9 px-4 rounded-full bg-white/10 text-white text-[12px] font-semibold">
-              Cancel
+              {tr('Cancel')}
             </button>
           </div>
         </div>
@@ -2483,10 +2484,10 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70">
           <div className="w-[min(320px,86vw)] rounded-2xl bg-black/70 border border-white/10 px-5 py-5 text-center">
             <IconError className="w-7 h-7 text-danger mx-auto mb-3" />
-            <p className="text-white text-[14px] font-semibold mb-1">Can't edit this video</p>
+            <p className="text-white text-[14px] font-semibold mb-1">{tr('Can\'t edit this video')}</p>
             <p className="text-white/60 text-[12px] mb-4">{error}</p>
             <button onClick={onClose} className="h-10 px-5 rounded-full bg-white/10 text-white text-sm font-semibold">
-              Close
+              {tr('Close')}
             </button>
           </div>
         </div>
@@ -2496,7 +2497,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       <div className="absolute inset-x-0 bottom-0 flex flex-col items-stretch">
         {panel && ready && (
           <div ref={panelRef} key={panel + lookKey} className="fg-panel max-h-[52dvh] overflow-y-auto overscroll-contain rounded-t-[22px] bg-black/55 backdrop-blur-xl border-t border-white/10 px-3.5 pt-3 pb-1">
-            {panel === 'text' && <StickerPanel key="text" title="Text" initialTab="text" count={overlays.length} onAdd={addFromPanel} onClearAll={() => {
+            {panel === 'text' && <StickerPanel key="text" title={tr('Text')} initialTab="text" count={overlays.length} onAdd={addFromPanel} onClearAll={() => {
               dirty.current = true
               setOverlays([])
             }} />}
@@ -2733,14 +2734,14 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button onClick={() => restoreCut(selCut)} className="h-7 px-3 rounded-full bg-white/[0.08] text-[11px] font-semibold text-white/85">
-                      Put back
+                      {tr('Put back')}
                     </button>
-                    <button onClick={() => setPanel(null)} aria-label="Done" className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
+                    <button onClick={() => setPanel(null)} aria-label={tr('Done')} className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
                       <IconClose className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
-                <p className="text-[11px] text-white/55 pb-1">Drag the red handles on the timeline to choose the part to leave out. The video plays on without it.</p>
+                <p className="text-[11px] text-white/55 pb-1">{tr('Drag the red handles on the timeline to choose the part to leave out. The video plays on without it.')}</p>
               </div>
             )}
             {panel === 'overlay' && sel && (
@@ -2779,41 +2780,41 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             {panel === 'looks' && (
               <div>
                 <div className="flex items-center justify-between h-7 mb-2">
-                  <span className="text-[13px] font-semibold text-white">Looks</span>
+                  <span className="text-[13px] font-semibold text-white">{tr('Looks')}</span>
                   <div className="flex items-center gap-3">
                     {bgToggle}
                     <button onClick={() => selectLook(null)} disabled={!look.id} className="flex items-center gap-1 text-[11px] font-medium text-white/70 disabled:opacity-30">
                       <IconRefresh className="w-3.5 h-3.5" />
-                      Reset
+                      {tr('Reset')}
                     </button>
                   </div>
                 </div>
                 {!anyFaces ? (
-                  <p className="text-xs text-white/60 py-4 text-center">Looks need a face in the video.</p>
+                  <p className="text-xs text-white/60 py-4 text-center">{tr('Looks need a face in the video.')}</p>
                 ) : (
                   <ThumbStrip items={LOOKS} thumbs={lookThumbs} selected={look.id} onSelect={(id) => selectLook(id)} />
                 )}
                 {findLook(look.id) && (
                   <div className="mt-3">
-                    <Slider label="Intensity" value={look.strength} defaultValue={1} onChange={(v) => selectLook(look.id, v)} />
+                    <Slider label={tr('Intensity')} value={look.strength} defaultValue={1} onChange={(v) => selectLook(look.id, v)} />
                   </div>
                 )}
               </div>
             )}
-            {panel === 'beauty' && <AdjustPanel title="Beauty" items={beauty} disabled={!anyFaces} />}
-            {panel === 'shape' && <AdjustPanel title="Shape" items={shape} disabled={!anyFaces} tabs extra={bgToggle} />}
+            {panel === 'beauty' && <AdjustPanel title={tr('Beauty')} items={beauty} disabled={!anyFaces} />}
+            {panel === 'shape' && <AdjustPanel title={tr('Shape')} items={shape} disabled={!anyFaces} tabs extra={bgToggle} />}
             {panel === 'effects' && (
               <div>
                 <div className="flex items-center justify-between h-7 mb-2">
-                  <span className="text-[13px] font-semibold text-white">Effects</span>
+                  <span className="text-[13px] font-semibold text-white">{tr('Effects')}</span>
                   <div className="flex items-center gap-2.5">
                     <span className="text-[10.5px] text-white/45">On {target === 'all' ? 'every face' : `Person ${target}`}</span>
                     {/* (the same switch as in Settings) */}
                     <button
                       role="switch"
                       aria-checked={blink}
-                      aria-label="Animal heads blink"
-                      title="Both eyes blink briefly together"
+                      aria-label={tr('Animal heads blink')}
+                      title={tr('Both eyes blink briefly together')}
                       onClick={() => {
                         setBlink(!blink)
                         setEffectsBlink(!blink)
@@ -2821,7 +2822,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                       }}
                       className="flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-full bg-white/[0.07] text-[11px] font-medium text-white/80 transition active:scale-95"
                     >
-                      Blink
+                      {tr('Blink')}
                       <span className={`relative w-7 h-[18px] rounded-full transition ${blink ? 'bg-primary' : 'bg-white/20'}`}>
                         <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all ${blink ? 'left-[12px]' : 'left-[2px]'}`} />
                       </span>
@@ -2829,7 +2830,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                   </div>
                 </div>
                 {!anyFaces ? (
-                  <p className="text-xs text-white/60 py-4 text-center">Effects need a face in the video.</p>
+                  <p className="text-xs text-white/60 py-4 text-center">{tr('Effects need a face in the video.')}</p>
                 ) : (
                   <ThumbStrip
                     holdable={ANIMAL_HEADS}
@@ -2849,12 +2850,12 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 {anyFaces && <CharacterLine id={current.effectId} />}
                 {accFor && <AccessoryRing effectId={accFor.id} label={effectLabel(findEffect(accFor.id))} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
                 {anyFaces && <AccessoryHint />}
-                {findEffect(current.effectId).boost && <p className="text-[11px] text-white/55 mt-2.5">Comes with a baby-face touch-up on top of Beauty and Shape.</p>}
+                {findEffect(current.effectId).boost && <p className="text-[11px] text-white/55 mt-2.5">{tr('Comes with a baby-face touch-up on top of Beauty and Shape.')}</p>}
               </div>
             )}
             {panel === 'filter' && (
               <div>
-                <p className="text-[11px] text-white/55 mb-1">The filter applies to the whole video.</p>
+                <p className="text-[11px] text-white/55 mb-1">{tr('The filter applies to the whole video.')}</p>
                 <FilterPanel
                   thumbs={filterThumbs}
                   filterId={all.filterId}
@@ -2885,16 +2886,16 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               {playing ? <IconPause className="w-[18px] h-[18px]" /> : <IconPlay className="w-[18px] h-[18px] ml-0.5" />}
             </button>
             <div className="flex justify-end gap-1.5">
-              <button aria-label="Cut out a part" title="Cut out a part" disabled={!ready} onClick={addCut} data-panel-toggle="" className={`w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30 ${panel === 'cut' ? 'bg-primary text-black' : 'bg-white/[0.07] text-white'}`}>
+              <button aria-label={tr('Cut out a part')} title={tr('Cut out a part')} disabled={!ready} onClick={addCut} data-panel-toggle="" className={`w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30 ${panel === 'cut' ? 'bg-primary text-black' : 'bg-white/[0.07] text-white'}`}>
                 <IconScissors className="w-4 h-4" />
               </button>
-              <button aria-label="Original sound" disabled={!ready} onClick={() => setPanel((p) => (p === 'audio' ? null : 'audio'))} data-panel-toggle="" className={`w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30 ${panel === 'audio' ? 'bg-primary text-black' : 'bg-white/[0.07] text-white'}`}>
+              <button aria-label={tr('Original sound')} disabled={!ready} onClick={() => setPanel((p) => (p === 'audio' ? null : 'audio'))} data-panel-toggle="" className={`w-8 h-8 rounded-full flex items-center justify-center disabled:opacity-30 ${panel === 'audio' ? 'bg-primary text-black' : 'bg-white/[0.07] text-white'}`}>
                 {volume === 0 ? <IconVolumeOff className="w-4 h-4" /> : <IconVolume className="w-4 h-4" />}
               </button>
-              <button aria-label="Undo" disabled={!ready || !history.canUndo} onClick={history.undo} className="w-8 h-8 rounded-full bg-white/[0.07] text-white flex items-center justify-center disabled:opacity-30">
+              <button aria-label={tr('Undo')} disabled={!ready || !history.canUndo} onClick={history.undo} className="w-8 h-8 rounded-full bg-white/[0.07] text-white flex items-center justify-center disabled:opacity-30">
                 <IconUndo className="w-4 h-4" />
               </button>
-              <button aria-label="Redo" disabled={!ready || !history.canRedo} onClick={history.redo} className="w-8 h-8 rounded-full bg-white/[0.07] text-white flex items-center justify-center disabled:opacity-30">
+              <button aria-label={tr('Redo')} disabled={!ready || !history.canRedo} onClick={history.redo} className="w-8 h-8 rounded-full bg-white/[0.07] text-white flex items-center justify-center disabled:opacity-30">
                 <IconRedo className="w-4 h-4" />
               </button>
             </div>
@@ -3025,7 +3026,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                   Tap who <span className="font-semibold" style={{ color: colorOf(mergeFrom) }}>Person {mergeFrom}</span> really is
                 </span>
                 <button data-keep-panel onClick={() => setMergeFrom(null)} className="text-white/60 font-semibold">
-                  Cancel
+                  {tr('Cancel')}
                 </button>
               </div>
             ) : (
@@ -3063,7 +3064,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                     {people.length > 1 && (
                       <button data-keep-panel onClick={() => setMergeFrom(target)} className="h-6 px-2 rounded-full bg-white/10 text-white/80 text-[10.5px] font-semibold flex items-center gap-1">
                         <IconMerge className="w-3 h-3" />
-                        Same as…
+                        {tr('Same as…')}
                       </button>
                     )}
                   </div>
@@ -3075,7 +3076,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 <span className={`w-11 h-11 rounded-full flex items-center justify-center bg-white/[0.07] ${target === 'all' ? 'ring-2 ring-primary text-primary' : 'ring-1 ring-white/15 text-white/80'}`}>
                   <IconPeople className="w-5 h-5" />
                 </span>
-                <span className={`text-[10px] font-medium leading-none ${target === 'all' ? 'text-primary' : 'text-white/70'}`}>Everyone</span>
+                <span className={`text-[10px] font-medium leading-none ${target === 'all' ? 'text-primary' : 'text-white/70'}`}>{tr('Everyone')}</span>
               </button>
               {people.map((p) => {
                 const sel = target === p.id
@@ -3111,19 +3112,19 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           </div>
           {moreTools && (
           <div className="flex items-center justify-between gap-0.5 mt-2.5 pt-2 border-t border-white/10 overflow-x-auto no-scrollbar -mx-1 px-1">
-            <TrayButton icon={IconImage} label="Insert" active={panel === 'ref'} dot={refs.length > 0} onClick={() => (panel === 'ref' ? (setSelRef(null), setPanel(null)) : addRef())} />
-            <TrayButton icon={IconSticker} label="Stickers" active={panel === 'stickers'} dot={overlays.some((o) => o.src.type !== 'text')} onClick={() => setPanel((v) => (v === 'stickers' ? null : 'stickers'))} />
-            <TrayButton icon={IconFx} label="Scene" active={panel === 'scenes' || panel === 'scene'} dot={scenes.length > 0} onClick={() => setPanel((v) => (v === 'scenes' ? null : 'scenes'))} />
-            <TrayButton icon={IconComment} label="Comments" active={panel === 'comments'} dot={danmaku.length > 0} onClick={() => setPanel((v) => (v === 'comments' ? null : 'comments'))} />
-            <TrayButton icon={IconMusic} label="Sounds" active={panel === 'sounds' || panel === 'sound'} dot={sounds.length > 0} onClick={() => setPanel((v) => (v === 'sounds' ? null : 'sounds'))} />
-            {isDesktop && <TrayButton icon={IconCaptions} label="Captions" active={panel === 'captions'} dot={overlays.some((o) => o.caption)} onClick={() => setPanel((v) => (v === 'captions' ? null : 'captions'))} />}
-            {onReplace && <TrayButton icon={IconMerge} label="Join" onClick={() => setJoining(true)} />}
-            <TrayButton icon={IconTimer} label="Speed" active={panel === 'speed'} dot={speeds.length + freezes.length > 0} onClick={() => setPanel((v) => (v === 'speed' ? null : 'speed'))} />
-            <TrayButton icon={IconDisc} label="Music" active={panel === 'music'} dot={!!music} onClick={() => setPanel((v) => (v === 'music' ? null : 'music'))} />
-            <TrayButton icon={IconWand} label="Looks" active={panel === 'looks'} dot={!!look.id} onClick={() => setPanel((v) => (v === 'looks' ? null : 'looks'))} />
-            <TrayButton icon={IconSparkle} label="Beauty" active={panel === 'beauty'} dot={changedFrom(current, BEAUTY_KEYS)} onClick={() => setPanel((v) => (v === 'beauty' ? null : 'beauty'))} />
-            <TrayButton icon={IconFaceOutline} label="Shape" active={panel === 'shape'} dot={changedFrom(current, SHAPE_KEYS)} onClick={() => setPanel((v) => (v === 'shape' ? null : 'shape'))} />
-            <TrayButton icon={IconPalette} label="Filter" active={panel === 'filter'} dot={all.filterId !== 'none'} onClick={() => setPanel((v) => (v === 'filter' ? null : 'filter'))} />
+            <TrayButton icon={IconImage} label={tr('Insert')} active={panel === 'ref'} dot={refs.length > 0} onClick={() => (panel === 'ref' ? (setSelRef(null), setPanel(null)) : addRef())} />
+            <TrayButton icon={IconSticker} label={tr('Stickers')} active={panel === 'stickers'} dot={overlays.some((o) => o.src.type !== 'text')} onClick={() => setPanel((v) => (v === 'stickers' ? null : 'stickers'))} />
+            <TrayButton icon={IconFx} label={tr('Scene')} active={panel === 'scenes' || panel === 'scene'} dot={scenes.length > 0} onClick={() => setPanel((v) => (v === 'scenes' ? null : 'scenes'))} />
+            <TrayButton icon={IconComment} label={tr('Comments')} active={panel === 'comments'} dot={danmaku.length > 0} onClick={() => setPanel((v) => (v === 'comments' ? null : 'comments'))} />
+            <TrayButton icon={IconMusic} label={tr('Sounds')} active={panel === 'sounds' || panel === 'sound'} dot={sounds.length > 0} onClick={() => setPanel((v) => (v === 'sounds' ? null : 'sounds'))} />
+            {isDesktop && <TrayButton icon={IconCaptions} label={tr('Captions')} active={panel === 'captions'} dot={overlays.some((o) => o.caption)} onClick={() => setPanel((v) => (v === 'captions' ? null : 'captions'))} />}
+            {onReplace && <TrayButton icon={IconMerge} label={tr('Join')} onClick={() => setJoining(true)} />}
+            <TrayButton icon={IconTimer} label={tr('Speed')} active={panel === 'speed'} dot={speeds.length + freezes.length > 0} onClick={() => setPanel((v) => (v === 'speed' ? null : 'speed'))} />
+            <TrayButton icon={IconDisc} label={tr('Music')} active={panel === 'music'} dot={!!music} onClick={() => setPanel((v) => (v === 'music' ? null : 'music'))} />
+            <TrayButton icon={IconWand} label={tr('Looks')} active={panel === 'looks'} dot={!!look.id} onClick={() => setPanel((v) => (v === 'looks' ? null : 'looks'))} />
+            <TrayButton icon={IconSparkle} label={tr('Beauty')} active={panel === 'beauty'} dot={changedFrom(current, BEAUTY_KEYS)} onClick={() => setPanel((v) => (v === 'beauty' ? null : 'beauty'))} />
+            <TrayButton icon={IconFaceOutline} label={tr('Shape')} active={panel === 'shape'} dot={changedFrom(current, SHAPE_KEYS)} onClick={() => setPanel((v) => (v === 'shape' ? null : 'shape'))} />
+            <TrayButton icon={IconPalette} label={tr('Filter')} active={panel === 'filter'} dot={all.filterId !== 'none'} onClick={() => setPanel((v) => (v === 'filter' ? null : 'filter'))} />
           </div>
           )}
         </div>
@@ -3142,14 +3143,14 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       )}
       {exportSheet && (
         <Sheet onDismiss={() => setExportSheet(false)}>
-          <p className="text-white text-[15px] font-semibold mb-1">Export video</p>
-          <p className="text-white/55 text-[12px] mb-4">MP4 with the original sound, every frame retouched on your device — up to the original's own size and frame rate.</p>
+          <p className="text-white text-[15px] font-semibold mb-1">{tr('Export video')}</p>
+          <p className="text-white/55 text-[12px] mb-4">{tr('MP4 with the original sound, every frame retouched on your device — up to the original\'s own size and frame rate.')}</p>
           {srcInfo && (
             <>
-              <Choice label="Resolution" options={sizeChoices(srcInfo)} value={outSize} onChange={setOutSize} />
-              <Choice label="Frame rate" options={fpsChoices(srcInfo).map((o) => ({ ...o, detail: o.value === null ? 'original' : 'fps' }))} value={outFps} onChange={setOutFps} />
+              <Choice label={tr('Resolution')} options={sizeChoices(srcInfo)} value={outSize} onChange={setOutSize} />
+              <Choice label={tr('Frame rate')} options={fpsChoices(srcInfo).map((o) => ({ ...o, detail: o.value === null ? 'original' : 'fps' }))} value={outFps} onChange={setOutFps} />
               <Choice
-                label="Bitrate"
+                label={tr('Bitrate')}
                 options={(['lower', 'recommended', 'higher'] as const).map((b) => ({ value: b, label: b === 'lower' ? 'Lower' : b === 'recommended' ? 'Recommended' : 'Higher', detail: `${(planExport(srcInfo, { size: outSize, fps: outFps, bitrate: b }).bitrate / 1e6).toFixed(1)} Mbps` }))}
                 value={outRate}
                 onChange={setOutRate}
@@ -3157,7 +3158,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             </>
           )}
           <Choice
-            label="Retouching"
+            label={tr('Retouching')}
             options={[
               { value: 'high' as const, label: 'Best quality', detail: 'photo-grade, slower' },
               { value: 'fast' as const, label: 'Fast', detail: 'preview-grade, quicker' },
@@ -3175,7 +3176,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                 <p className="text-[#fbbf24]">Has {refs.filter((r) => r.media?.own && r.kind !== 'photo').map((r) => `${refKind(r.kind).icon} ${r.title || r.subject || refKind(r.kind).label}`).join(', ')} from your own clips: make sure you may use them — platforms may mute or claim copyrighted clips.</p>
               )}
               {refs.some((r) => !r.media && !r.card) && <p className="text-white/55">{refs.filter((r) => !r.media && !r.card).length} insert place{refs.filter((r) => !r.media && !r.card).length === 1 ? ' is' : 's are'} still empty (left out).</p>}
-              {(cutInfo?.duration ?? srcInfo.duration) > 15 * 60 && <p>A long video takes a long time — keep this page open and the screen on until it's done.</p>}
+              {(cutInfo?.duration ?? srcInfo.duration) > 15 * 60 && <p>{tr('A long video takes a long time — keep this page open and the screen on until it\'s done.')}</p>}
             </div>
           )}
           {(() => {
@@ -3200,7 +3201,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
                   {tracks.map((x) => (
                     <button key={x.key} aria-pressed={!hidden.has(x.key)} onClick={() => toggleTracks([x.key])} className={`h-8 px-3 rounded-full text-[12.5px] flex items-center gap-1 ${hidden.has(x.key) ? 'bg-white/5 text-white/45 line-through' : 'bg-primary/15 text-white'}`}>
                       {hidden.has(x.key) ? <IconEyeOff className="w-3.5 h-3.5" /> : <IconEye className="w-3.5 h-3.5" />}
-                      {x.label}
+                      {tr(x.label)}
                     </button>
                   ))}
                 </div>
@@ -3209,7 +3210,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
             )
           })()}
           <button onClick={() => void startExport()} className="w-full h-11 mt-2 rounded-full bg-primary text-black text-sm font-semibold">
-            Export
+            {tr('Export')}
           </button>
         </Sheet>
       )}
@@ -3218,8 +3219,8 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         <div className="absolute inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center">
           <div className="w-[min(320px,86vw)] rounded-2xl bg-black/70 border border-white/10 px-5 py-5 text-center">
             <IconSpinner className="w-7 h-7 text-primary animate-spin mx-auto mb-3" />
-            <p className="text-white text-[14px] font-semibold">Exporting your video…</p>
-            <p className="text-white/55 text-[11.5px] mt-1 mb-4">Keep this page open until it finishes.</p>
+            <p className="text-white text-[14px] font-semibold">{tr('Exporting your video…')}</p>
+            <p className="text-white/55 text-[11.5px] mt-1 mb-4">{tr('Keep this page open until it finishes.')}</p>
             <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
               <div className="h-full bg-primary transition-[width] duration-200" style={{ width: `${Math.round(exporting.progress * 100)}%` }} />
             </div>
@@ -3228,7 +3229,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               <span>{eta !== null && exporting.progress > 0.002 ? `${fmtLeft(eta / 1000)} left` : 'starting…'}</span>
             </div>
             <button onClick={() => exportAbort.current?.abort()} className="mt-4 h-9 px-4 rounded-full bg-white/10 text-white text-[12px] font-semibold">
-              Cancel
+              {tr('Cancel')}
             </button>
           </div>
         </div>
@@ -3252,10 +3253,10 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               ? 'For a camera that moves — pans, follows someone — or people who move around.'
               : 'For interviews and talk shows, where the cameras stay put and people stay in their seats — filmed on one camera, or cut between several: fewer mix-ups between people, and effects stay on, steady, through a turned head or a hand in front of the face.'}
           </p>
-          <p className="text-white/45 text-[11.5px] mb-4">The video is analysed again; settings for individual people start over.</p>
+          <p className="text-white/45 text-[11.5px] mb-4">{tr('The video is analysed again; settings for individual people start over.')}</p>
           <div className="flex gap-3">
             <button onClick={() => setAskReanalyze(false)} className="flex-1 h-11 rounded-full bg-white/10 text-white text-sm font-semibold">
-              Cancel
+              {tr('Cancel')}
             </button>
             <button
               onClick={() => {
@@ -3265,7 +3266,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
               }}
               className="flex-1 h-11 rounded-full bg-primary text-black text-sm font-semibold"
             >
-              Analyse again
+              {tr('Analyse again')}
             </button>
           </div>
         </Sheet>
@@ -3274,7 +3275,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
       {ready && !anyFaces && !panel && (
         <p className="absolute left-1/2 -translate-x-1/2 z-10 text-xs flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/60 backdrop-blur-md text-white/85" style={{ bottom: (bottomH.current || bottomBox.height) + 12 }}>
           <IconInfo className="w-3.5 h-3.5" />
-          No faces found in this video.
+          {tr('No faces found in this video.')}
         </p>
       )}
     </div>

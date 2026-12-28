@@ -3,6 +3,7 @@ import { TEXT_STYLES } from '../../lib/stickers'
 import { IN_ANIMS, LOOP_ANIMS, OUT_ANIMS, overlayLabel, type InAnim, type LoopAnim, type OutAnim, type Overlay } from '../../lib/video/overlays'
 import { IconClose } from '../icons'
 import { SpeakerPicker } from './CaptionPanel'
+import { tr } from '../../lib/i18n'
 
 // The picked text or sticker: its words and style (text), how it comes in,
 // moves and goes out, and copy / delete. Where it sits and how big is set
@@ -75,12 +76,12 @@ export default function OverlayPanel({
         </span>
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <button onClick={onDuplicate} className="h-7 px-2.5 rounded-full bg-white/[0.08] text-[11px] font-semibold text-white/85">
-            Copy
+            {tr('Copy')}
           </button>
           <button onClick={onDelete} className="h-7 px-2.5 rounded-full bg-danger/20 text-[11px] font-semibold text-danger">
-            Delete
+            {tr('Delete')}
           </button>
-          <button onClick={onDone} aria-label="Done" className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
+          <button onClick={onDone} aria-label={tr('Done')} className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
             <IconClose className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -88,7 +89,7 @@ export default function OverlayPanel({
       {speaker && onSpeaker && (
         <div className="mb-2.5">
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-semibold text-white/60">Who says this line</span>
+            <span className="text-[11px] font-semibold text-white/60">{tr('Who says this line')}</span>
             <button onClick={() => setMore((m) => !m)} className="ml-auto h-6 px-2 rounded-full bg-white/[0.07] text-[10.5px] font-semibold text-white/70">
               {more ? 'Fewer' : 'Other avatar…'}
             </button>
@@ -105,7 +106,7 @@ export default function OverlayPanel({
               setText(v)
               if (v.trim()) onText(v, src.style)
             }}
-            aria-label="Text"
+            aria-label={tr('Text')}
             className="w-full h-9 px-3 rounded-xl bg-white/[0.08] border border-white/15 text-sm text-white outline-none focus:border-primary/70 mb-2"
           />
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1">
@@ -116,7 +117,7 @@ export default function OverlayPanel({
                 aria-pressed={src.style === t.id}
                 className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0 ${src.style === t.id ? 'bg-white text-black' : 'bg-white/[0.07] text-white/75'}`}
               >
-                {t.label}
+                {tr(t.label)}
               </button>
             ))}
           </div>
@@ -124,7 +125,7 @@ export default function OverlayPanel({
       )}
       {onEditCard && (
         <button onClick={onEditCard} className="w-full h-9 mb-2.5 rounded-xl bg-white/[0.08] border border-white/15 text-[12.5px] font-semibold text-white/90">
-          Edit picture and words
+          {tr('Edit picture and words')}
         </button>
       )}
       {onKey && (
@@ -138,9 +139,9 @@ export default function OverlayPanel({
       )}
       {people.length > 0 && onFollow && (
         <div className="flex items-center gap-1.5 mb-2.5 overflow-x-auto no-scrollbar -mx-1 px-1">
-          <span className="text-white/55 text-[10.5px] font-medium flex-shrink-0 mr-0.5">Follow a face</span>
+          <span className="text-white/55 text-[10.5px] font-medium flex-shrink-0 mr-0.5">{tr('Follow a face')}</span>
           <button onClick={() => onFollow(null)} aria-pressed={!overlay.follow} className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0 ${!overlay.follow ? 'bg-white text-black' : 'bg-white/[0.07] text-white/75'}`}>
-            Off
+            {tr('Off')}
           </button>
           {people.map((p) => {
             const on = overlay.follow?.id === p.id
@@ -154,7 +155,7 @@ export default function OverlayPanel({
         </div>
       )}
       <div className="flex items-center gap-3 mb-1.5" role="tablist">
-        <span className="text-white/55 text-[10.5px] font-medium">Animation</span>
+        <span className="text-white/55 text-[10.5px] font-medium">{tr('Animation')}</span>
         {(
           [
             ['in', 'In', overlay.animIn !== 'none'],

@@ -4,6 +4,7 @@ import { cardImage, type Badge, type CardSpec } from '../../lib/show/card'
 import { HOSTS, HOST_LABEL, type Host } from '../../lib/show/avatars'
 import { EMOTIONS, type EmotionId, type Short } from '../../lib/show/emotions'
 import { IconImage, IconPlus } from '../icons'
+import { tr } from '../../lib/i18n'
 
 // The show kit (California Disco): the hosts' heads and reactions, talk
 // bubbles that sit by whoever is talking, a title bar, and the B-roll insert
@@ -59,10 +60,10 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
   return (
     <div>
       <div className="flex items-center justify-between h-7 mb-2">
-        <span className="text-[13px] font-semibold text-white">Show kit</span>
+        <span className="text-[13px] font-semibold text-white">{tr('Show kit')}</span>
         <div className="flex gap-1.5" role="tablist">
-          <button role="tab" aria-selected={tab === 'talk'} onClick={() => setTab('talk')} className={seg(tab === 'talk')}>Hosts & bubbles</button>
-          <button role="tab" aria-selected={tab === 'card'} onClick={() => setTab('card')} className={seg(tab === 'card')}>Insert card</button>
+          <button role="tab" aria-selected={tab === 'talk'} onClick={() => setTab('talk')} className={seg(tab === 'talk')}>{tr('Hosts & bubbles')}</button>
+          <button role="tab" aria-selected={tab === 'card'} onClick={() => setTab('card')} className={seg(tab === 'card')}>{tr('Insert card')}</button>
         </div>
       </div>
 
@@ -80,10 +81,10 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
               </button>
               {auto.made && !auto.busy && (
                 <button onClick={onClearAuto} className="h-9 px-3 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] text-white/80 flex-shrink-0">
-                  Clear it
+                  {tr('Clear it')}
                 </button>
               )}
-              <div className="ml-auto flex gap-1 flex-shrink-0" role="radiogroup" aria-label="Who picks the moments">
+              <div className="ml-auto flex gap-1 flex-shrink-0" role="radiogroup" aria-label={tr('Who picks the moments')}>
                 {(['rules', 'gemini'] as const).map((b) => (
                   <button key={b} role="radio" aria-checked={auto.brain === b} disabled={!!auto.busy} onClick={() => onBrain(b)} className={seg(auto.brain === b)}>
                     {b === 'rules' ? 'On device' : 'Gemini'}
@@ -93,18 +94,18 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
             </div>
             <label className="mt-2 flex items-center gap-2 text-[11.5px] text-white/75">
               <input type="checkbox" checked={auto.cutPauses} disabled={!!auto.busy} onChange={(e) => onCutPauses(e.target.checked)} className="accent-primary" />
-              Cut the pauses nobody talks in
+              {tr('Cut the pauses nobody talks in')}
             </label>
             <label className="mt-1 flex items-center gap-2 text-[11.5px] text-white/75">
               <input type="checkbox" checked={auto.hook} disabled={!!auto.busy} onChange={(e) => onHook(e.target.checked)} className="accent-primary" />
-              Start with a hook: the best moment plays first
+              {tr('Start with a hook: the best moment plays first')}
             </label>
             {auto.intro && (
               <div className="mt-1.5 flex items-center gap-2 text-[11.5px] text-white/80">
                 <span>
                   Cold open: {clock(auto.intro.s0)}–{clock(auto.intro.s1)} plays first
                 </span>
-                <button onClick={onClearIntro} className="h-6 px-2 rounded-full bg-white/10 text-white/80 text-[11px]">Remove</button>
+                <button onClick={onClearIntro} className="h-6 px-2 rounded-full bg-white/10 text-white/80 text-[11px]">{tr('Remove')}</button>
               </div>
             )}
             <p className="text-[11px] text-white/60 mt-1.5 leading-snug">
@@ -118,7 +119,7 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
 
           {shorts.length > 0 && (
             <div className="mb-3">
-              <p className={head}>Shorts · 9:16, both hosts stacked, captions on the seam</p>
+              <p className={head}>{tr('Shorts · 9:16, both hosts stacked, captions on the seam')}</p>
               <div className="flex flex-col gap-1.5">
                 {shorts.map((sh, i) => (
                   <div key={i} className="flex items-center gap-2 p-2 rounded-xl bg-white/[0.06] border border-white/10">
@@ -137,8 +138,8 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
             </div>
           )}
 
-          <p className={head}>Emotions · sticker, bubble, sound and effect in one</p>
-          {!cast.length && <p className="text-[10.5px] text-white/45 mb-1.5">No animal head on anyone yet: every head is here. Put heads on in Effects and only theirs show.</p>}
+          <p className={head}>{tr('Emotions · sticker, bubble, sound and effect in one')}</p>
+          {!cast.length && <p className="text-[10.5px] text-white/45 mb-1.5">{tr('No animal head on anyone yet: every head is here. Put heads on in Effects and only theirs show.')}</p>}
           <div className="flex gap-1.5 mb-1.5 overflow-x-auto no-scrollbar">
             {shown.map((h) => (
               <button
@@ -158,7 +159,7 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
             {EMOTIONS.map((e) => (
               <button key={e.id} onClick={() => onEmotion(e.id, host)} aria-label={`Add ${e.label}`} className="h-9 px-2.5 rounded-xl bg-white/[0.06] border border-white/10 text-[12px] text-white/85 flex items-center gap-1 active:scale-95 transition">
                 <span className="text-[15px] leading-none">{e.icon}</span>
-                {e.label}
+                {tr(e.label)}
               </button>
             ))}
           </div>
@@ -181,12 +182,12 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
             </div>
           ))}
 
-          <p className={head}>Talk bubble</p>
+          <p className={head}>{tr('Talk bubble')}</p>
           <div className="flex gap-2 mb-2">
-            <input value={text} onChange={(e) => setText(e.target.value.slice(0, 30))} placeholder={who === 'bar' ? 'Chapter title' : '你确定？'} aria-label="Bubble text" className={field} onKeyDown={(e) => e.key === 'Enter' && onBubble(text.trim() || '你确定？', who, tail)} />
+            <input value={text} onChange={(e) => setText(e.target.value.slice(0, 30))} placeholder={who === 'bar' ? 'Chapter title' : '你确定？'} aria-label={tr('Bubble text')} className={field} onKeyDown={(e) => e.key === 'Enter' && onBubble(text.trim() || '你确定？', who, tail)} />
             <button onClick={() => onBubble(text.trim() || (who === 'bar' ? 'Chapter 1' : '你确定？'), who, tail)} className="h-9 px-3.5 rounded-xl bg-primary text-black text-[13px] font-semibold flex items-center gap-1 flex-shrink-0 active:scale-95 transition">
               <IconPlus className="w-4 h-4" />
-              Add
+              {tr('Add')}
             </button>
           </div>
           <div className="flex gap-1.5 mb-1.5 overflow-x-auto no-scrollbar">
@@ -204,7 +205,7 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
               </button>
             ))}
             {who !== 'bar' && (
-              <button onClick={() => setTail(tail === 'l' ? 'r' : 'l')} className={seg(false)} aria-label="Flip the tail">
+              <button onClick={() => setTail(tail === 'l' ? 'r' : 'l')} className={seg(false)} aria-label={tr('Flip the tail')}>
                 Tail {tail === 'l' ? '◀' : '▶'}
               </button>
             )}
@@ -254,7 +255,7 @@ function CardEditor({ initial, onSave, onCancel }: { initial?: CardSpec; onSave:
   return (
     <div>
       <div className="flex gap-3 mb-2">
-        <button onClick={() => reveal && setAfter((v) => !v)} className="w-[46%] flex-shrink-0 aspect-video rounded-lg overflow-hidden bg-white/[0.05] border border-white/10" aria-label="Card preview">
+        <button onClick={() => reveal && setAfter((v) => !v)} className="w-[46%] flex-shrink-0 aspect-video rounded-lg overflow-hidden bg-white/[0.05] border border-white/10" aria-label={tr('Card preview')}>
           {preview && <img src={preview} alt="" className="w-full h-full object-cover" draggable={false} />}
         </button>
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
@@ -264,13 +265,13 @@ function CardEditor({ initial, onSave, onCancel }: { initial?: CardSpec; onSave:
           </button>
           {photo && (
             <button onClick={() => setPhoto(undefined)} className="text-[11px] text-white/55 text-left">
-              Remove picture
+              {tr('Remove picture')}
             </button>
           )}
-          {reveal && <p className="text-[10px] text-white/45 leading-snug">Tap the preview to see before / after the reveal.</p>}
+          {reveal && <p className="text-[10px] text-white/45 leading-snug">{tr('Tap the preview to see before / after the reveal.')}</p>}
         </div>
       </div>
-      <input value={text} onChange={(e) => setText(e.target.value.slice(0, 60))} placeholder="One line about it" aria-label="Card text" className={`${field} mb-2`} />
+      <input value={text} onChange={(e) => setText(e.target.value.slice(0, 60))} placeholder={tr('One line about it')} aria-label={tr('Card text')} className={`${field} mb-2`} />
       <div className="flex gap-1.5 mb-2 overflow-x-auto no-scrollbar">
         {(['none', 'xmas', 'newyear'] as const).map((b) => (
           <button key={b} onClick={() => setBadge(b)} className={seg(badge === b)}>
@@ -283,22 +284,22 @@ function CardEditor({ initial, onSave, onCancel }: { initial?: CardSpec; onSave:
       </div>
       {reveal && (
         <div className="flex gap-1.5 mb-2">
-          <input value={rank} onChange={(e) => setRank(e.target.value.slice(0, 4))} placeholder="#" aria-label="Rank" className={`${field} !w-14 flex-shrink-0 text-center`} />
-          <input value={title} onChange={(e) => setTitle(e.target.value.slice(0, 40))} placeholder="Song" aria-label="Song" className={field} />
-          <input value={artist} onChange={(e) => setArtist(e.target.value.slice(0, 40))} placeholder="Artist" aria-label="Artist" className={field} />
+          <input value={rank} onChange={(e) => setRank(e.target.value.slice(0, 4))} placeholder="#" aria-label={tr('Rank')} className={`${field} !w-14 flex-shrink-0 text-center`} />
+          <input value={title} onChange={(e) => setTitle(e.target.value.slice(0, 40))} placeholder={tr('Song')} aria-label={tr('Song')} className={field} />
+          <input value={artist} onChange={(e) => setArtist(e.target.value.slice(0, 40))} placeholder={tr('Artist')} aria-label={tr('Artist')} className={field} />
         </div>
       )}
       <div className="flex gap-2">
         {onCancel && (
           <button onClick={onCancel} className="h-9 px-4 rounded-xl bg-white/[0.08] text-white/85 text-[13px] font-semibold">
-            Cancel
+            {tr('Cancel')}
           </button>
         )}
         <button onClick={() => onSave(spec)} className="flex-1 h-9 rounded-xl bg-primary text-black text-[13px] font-semibold flex items-center justify-center gap-1 active:scale-[0.98] transition">
           {onCancel ? 'Save card' : (
             <>
               <IconPlus className="w-4 h-4" />
-              Add card at the playhead
+              {tr('Add card at the playhead')}
             </>
           )}
         </button>
