@@ -39,3 +39,21 @@ npm run build
 The show's auto edit can let Gemini pick the moments (`api/beats.ts`, a Vercel
 function). It needs `GEMINI_API_KEY` in the Vercel project's environment
 variables; without it the app says so and uses its on-device picks.
+
+The AI features (auto edit `api/beats.ts`, caption check `api/captions.ts`,
+scene finding `api/refs.ts`) are metered on the shared Flux AI ledger
+(`flux-billing/`, the same copy as Flux Nutrition's, with
+`flux-billing/app.ts` set to `glow`): each Gemini call reserves budget first
+and is settled at its real usage (1 Flux Token = US$0.001). It needs the
+shared account database's service-role key (`SUPABASE_SERVICE_ROLE_KEY`) or
+its JWT secret (`SUPABASE_JWT_SECRET`); without them paid AI fails closed and
+everything else keeps working. Signed-in people accept the usage policy once
+(the dialog comes from `flux-billing/policy.tsx`); Settings shows the balance
+and recent receipts.
+
+## Language
+
+English and 简体中文 (Settings → Language). The English is written in place
+and is the key; `src/lib/i18n/zh.ts` has the Chinese, looked up by `tr()`
+from `src/lib/i18n` (the same approach as Nutrition's `utils/i18n.ts`). Add
+new words there when adding UI text.

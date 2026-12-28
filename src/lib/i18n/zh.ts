@@ -3,7 +3,6 @@
 export const ZH: Record<string, string> = {
   // ---- Welcome ----
   'Beauty camera · private by design': '美颜相机 · 隐私优先',
-  'Glow,': 'Glow，',
   'wherever you go.': '随时随地都发光。',
   'A beauty camera and photo studio that does everything on your device. Shoot it glowing, or fix it after.': '美颜相机和修图工作室，全部在你的设备上完成。拍的时候就美，拍完也能再修。',
   Camera: '相机',
