@@ -1,5 +1,8 @@
 /** Synchronous clipping, plus a permanent thin pane. A new mask image
  *  must never briefly remove the entire frosted backdrop while loading. */
+/** Anything inside [data-sky-solid] (a screen or a bar an app marks) never
+ *  becomes a window: no clear porthole, no cut in the frost — except an
+ *  element marked [data-sky-open] (the calendar's Food / Training switch). */
 export const SKY_WINDOWS = 'header,nav,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,textarea,.sky-window,.sky-clear,[data-flux-window],.fx-launcher,.settings-trigger,.fg-mode,button[aria-haspopup=dialog]';
 let current: number[][] = [];
 /** The open windows' boxes right now ([x, y, w, h, radius], CSS px), so
@@ -16,7 +19,7 @@ export function createFrost(layer: HTMLElement, selector = SKY_WINDOWS) {
     const W = innerWidth, H = innerHeight, boxes: number[][] = [], nextMarked = new Set<Element>(), clear = new Set<Element>();
     const hasDialog = !!document.querySelector('dialog[open],[role=dialog][aria-modal=true]:not([hidden])');
     if (!hasDialog) for (const element of document.querySelectorAll(selector)) {
-      if (boxes.length >= 100 || element.closest('[hidden],.fx-dialog')) continue;
+      if (boxes.length >= 100 || element.closest('[hidden],.fx-dialog') || (element.closest('[data-sky-solid]') && !element.hasAttribute('data-sky-open'))) continue;
       const rect = element.getBoundingClientRect(), css = getComputedStyle(element);
       if (rect.width < 12 || rect.height < 12 || rect.width * rect.height > W * H * .45 || rect.bottom <= 0 || rect.top >= H || rect.right <= 0 || rect.left >= W || css.visibility === 'hidden') continue;
       if (element.matches('header,nav') && !['fixed','sticky'].includes(css.position)) continue;
@@ -39,7 +42,7 @@ export function createFrost(layer: HTMLElement, selector = SKY_WINDOWS) {
     const candidates = [...clearMarked, ...document.querySelectorAll('button,a[href]')];
     if (!hasDialog) for (const element of candidates) {
       if (holes >= 4 || boxes.length >= 100) break;
-      if (nextMarked.has(element) || !element.isConnected || element.closest('[hidden],.fx-dialog')) continue;
+      if (nextMarked.has(element) || !element.isConnected || element.closest('[hidden],.fx-dialog,[data-sky-solid]')) continue;
       const rect = element.getBoundingClientRect(), html = element as HTMLElement, ow = html.offsetWidth || rect.width, oh = html.offsetHeight || rect.height;
       if (ow < 28 || ow > 72 || Math.abs(ow - oh) > 4 || rect.bottom <= 0 || rect.top >= H || rect.right <= 0 || rect.left >= W) continue;
       const css = getComputedStyle(element);

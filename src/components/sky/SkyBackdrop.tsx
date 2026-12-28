@@ -38,6 +38,9 @@ function SkyLayers() {
     let painted = '';
     const s = createSky(sky.current, {
       drops: drops.current,
+      // (the camera, the photo and video editors and the caption studio cover
+      // it: it holds still there, so the camera and the export get the GPU)
+      pauseWhen: '.fg-app-viewport:not(.fg-welcome)',
       onEnv(e) {
         const milk = e.milk.map((v) => Math.round(v * 255)).join(',');
         const next = e.weather + '|' + e.phase + '|' + milk + '|' + Math.round(e.fog * 20) + '|' + Math.round(e.night * 20);

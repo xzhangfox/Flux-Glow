@@ -8,6 +8,7 @@ import { DUO, type EmotionId } from '../../lib/show/emotions'
 import { IconPlay, IconPlus } from '../icons'
 import MoodChips, { moodSample, useMood } from '../MoodChips'
 import { StylePreview } from '../StickerPanel'
+import { tr } from '../../lib/i18n'
 
 // Moods: pick one (horror, shock, romance…) to see the text styles,
 // stickers, sounds and scene effects made for it, each added at the playhead
@@ -24,17 +25,17 @@ export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply, onBea
   return (
     <div>
       <div className="flex items-center justify-between h-7 mb-2">
-        <span className="text-[13px] font-semibold text-white">Mood</span>
+        <span className="text-[13px] font-semibold text-white">{tr('Mood')}</span>
         <button onClick={() => onApply(mood)} className="h-7 px-3 rounded-full bg-primary text-black text-[11.5px] font-bold flex items-center gap-1 active:scale-95 transition">
           <IconPlus className="w-3.5 h-3.5" />
-          Add the set
+          {tr('Add the set')}
         </button>
       </div>
       <MoodChips value={mood.id} onChange={setMood} className="mb-2.5" />
 
       {hosts.length > 0 && (
         <>
-          <p className={head}>Show hosts · whole beat</p>
+          <p className={head}>{tr('Show hosts · whole beat')}</p>
           <div className={`${row} mb-2`}>
             {hosts.map(({ e, host, art }) => (
               // the show's whole beat: the reaction, its bubble, sounds and scene effect
@@ -46,14 +47,14 @@ export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply, onBea
         </>
       )}
 
-      <p className={head}>Text</p>
+      <p className={head}>{tr('Text')}</p>
       <div className={`${row} mb-2`}>
         {mood.text.map((id) => (
           <StylePreview key={id} id={id} label={TEXT_STYLES.find((t) => t.id === id)?.label ?? id} sample={sample} selected={false} onClick={() => onText(sample, id)} />
         ))}
       </div>
 
-      <p className={head}>Stickers</p>
+      <p className={head}>{tr('Stickers')}</p>
       <div className={`${row} mb-2`}>
         {mood.stickers.map((id) => {
           const a = findArt(id)
@@ -65,7 +66,7 @@ export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply, onBea
         })}
       </div>
 
-      <p className={head}>Sounds</p>
+      <p className={head}>{tr('Sounds')}</p>
       <div className={`${row} mb-2`}>
         {mood.sounds.map((id) => {
           const s = findSound(id)
@@ -82,7 +83,7 @@ export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply, onBea
                 aria-label={`Hear ${s.label}`}
               >
                 <IconPlay className={`w-3 h-3 ${on ? 'text-primary' : 'text-white/50'}`} />
-                <span className={`text-[11.5px] font-semibold whitespace-nowrap ${on ? 'text-primary' : 'text-white/85'}`}>{s.label}</span>
+                <span className={`text-[11.5px] font-semibold whitespace-nowrap ${on ? 'text-primary' : 'text-white/85'}`}>{tr(s.label)}</span>
               </button>
               <button onClick={() => onSound(id)} aria-label={`Add ${s.label}`} className="h-full px-2 bg-white/[0.08] text-white/85 border-l border-white/10">
                 <IconPlus className="w-3.5 h-3.5" />
@@ -92,19 +93,19 @@ export function MoodPanel({ onText, onSticker, onSound, onEffect, onApply, onBea
         })}
       </div>
 
-      <p className={head}>Effects</p>
+      <p className={head}>{tr('Effects')}</p>
       <div className={`${row} mb-1`}>
         {mood.effects.map((k) => {
           const e = SCENES.find((x) => x.id === k)!
           return (
             <button key={k} onClick={() => onEffect(k)} aria-label={`Add ${e.label}`} className="h-9 px-2.5 flex-shrink-0 rounded-xl border border-white/10 bg-white/[0.05] flex items-center gap-1.5 active:scale-95 transition">
               <span className="text-[15px] leading-none">{e.icon}</span>
-              <span className="text-[11.5px] font-semibold text-white/85 whitespace-nowrap">{e.label}</span>
+              <span className="text-[11.5px] font-semibold text-white/85 whitespace-nowrap">{tr(e.label)}</span>
             </button>
           )
         })}
       </div>
-      <p className="text-[10.5px] text-white/45">Everything is added at the playhead.</p>
+      <p className="text-[10.5px] text-white/45">{tr('Everything is added at the playhead.')}</p>
     </div>
   )
 }

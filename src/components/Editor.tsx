@@ -31,6 +31,7 @@ import { downloadBlob, isIOS, isVideoFile, timestampedName } from '../lib/save'
 import { renderFaceThumbs } from '../lib/thumbs'
 import { artStill, drawStickers, findArt, emojiCanvas, photoSticker, placeSticker, textCanvas, textReady, type Sticker } from '../lib/stickers'
 import ZoomControl from './ZoomControl'
+import { useTr } from '../lib/i18n'
 import { DIGITAL_ZOOM_RANGE, cropZoom, wideZoom, type ZoomRange } from '../lib/zoom'
 import {
   IconSpinner,
@@ -133,9 +134,11 @@ function fitContain(box: { width: number; height: number }, aspect: number) {
 }
 
 function TopButton({ label, active, children, ...rest }: { label: string; active?: boolean; children: ReactNode } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className'>) {
+  const tr = useTr()
   return (
     <button
-      aria-label={label}
+      aria-label={tr(label)}
+      title={tr(label)}
       className={`h-10 min-w-10 px-2.5 rounded-full backdrop-blur-md flex items-center justify-center gap-1 text-[11px] font-semibold transition disabled:opacity-40 ${
         active ? 'bg-primary text-black' : 'bg-black/40 text-white'
       }`}
@@ -147,6 +150,7 @@ function TopButton({ label, active, children, ...rest }: { label: string; active
 }
 
 function TrayButton({ icon: Icon, label, onClick, active, dot, toggle, compact }: { icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; onClick: () => void; active?: boolean; dot?: boolean; toggle?: boolean; compact?: boolean }) {
+  label = useTr()(label)
   // Compact: icon only, smaller — the slim bar under an open panel.
   if (compact)
     return (
@@ -200,6 +204,7 @@ export default function Editor({
   onEditVideo?: (file: Blob, params?: EditParams) => void
   onTrySample?: () => void
 }) {
+  const tr = useTr()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [params, setParams] = useState<EditParams>(() => ({ ...DEFAULT_PARAMS, protectBackground: loadBgProtect(), ...start?.params }))
   const [status, setStatus] = useState<Status>('loading')
@@ -1177,6 +1182,20 @@ export default function Editor({
     else onReset()
   }
 
+  // Back from another app or tab: a phone often takes the camera away in the
+  // background (the track ends, or stays muted), which left a frozen or black
+  // viewfinder until the camera was reopened by hand. Open it again then.
+  useEffect(() => {
+    if (!live || captured || recordingSince !== null || status === 'loading') return
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      const track = streamRef.current?.getVideoTracks()[0]
+      if (!track || track.readyState === 'ended' || track.muted) startLive()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [live, captured, recordingSince, status, startLive])
+
   // (whether this browser can encode the clip: the switch shows where it can)
   useEffect(() => {
     let on = true
@@ -1497,12 +1516,12 @@ export default function Editor({
                   <IconBack className="w-5 h-5" />
                 </TopButton>
               )}
-              <TopButton label={`Self-timer: ${timer ? `${timer} seconds` : 'off'}`} active={timer > 0} onClick={() => setTimer((t) => TIMER_STEPS[(TIMER_STEPS.indexOf(t) + 1) % TIMER_STEPS.length])}>
+              <TopButton label={tr('Self-timer: {0}', [timer ? tr('{0} seconds', [timer]) : tr('off')])} active={timer > 0} onClick={() => setTimer((t) => TIMER_STEPS[(TIMER_STEPS.indexOf(t) + 1) % TIMER_STEPS.length])}>
                 <IconTimer className="w-[18px] h-[18px]" />
                 {timer > 0 && <span>{timer}s</span>}
               </TopButton>
-              <TopButton label={`Aspect ratio ${aspect}`} onClick={cycleAspect}>
-                <span className="px-0.5">{aspect === 'full' ? 'Full' : aspect}</span>
+              <TopButton label={tr('Aspect ratio {0}', [aspect === 'full' ? tr('Full') : aspect])} onClick={cycleAspect}>
+                <span className="px-0.5">{aspect === 'full' ? tr('Full') : aspect}</span>
               </TopButton>
               <TopButton label="Grid" active={grid} onClick={() => setGrid((g) => !g)}>
                 <IconGrid className="w-[18px] h-[18px]" />
@@ -1567,7 +1586,7 @@ export default function Editor({
             if (liveClip.params !== params || liveClip.stickers !== stickers) void clipFor(params, stickers)
             setPlayingClip(true)
           }}
-          aria-label={liveClip === 'pending' ? 'Live Photo: finishing' : playingClip ? 'Stop the Live Photo' : 'Play the Live Photo'}
+          aria-label={tr(liveClip === 'pending' ? 'Live Photo: finishing' : playingClip ? 'Stop the Live Photo' : 'Play the Live Photo')}
           aria-pressed={playingClip}
           className={`absolute left-3 z-10 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold tracking-[0.14em] transition ${playingClip ? 'bg-primary text-black' : 'bg-black/50 text-white'}`}
           style={{ top: `calc(${topInset} + 3.25rem)` }}
@@ -1579,14 +1598,14 @@ export default function Editor({
       {(showBefore || processing) && (
         <div className="absolute left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-[11px] font-semibold text-white" style={{ top: `calc(${topInset} + 3.25rem)` }}>
           {processing && !showBefore && <IconSpinner className="w-3 h-3 animate-spin text-primary" />}
-          {showBefore ? 'Original' : 'Retouching…'}
+          {showBefore ? tr('Original') : tr('Retouching…')}
         </div>
       )}
 
       {toast && (
         <div key={toast.key} className="fg-toast absolute left-1/2 z-30 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 backdrop-blur-md text-xs font-medium text-white" style={{ top: '42%' }}>
           <IconCheck className="w-3.5 h-3.5 text-primary" />
-          {toast.text}
+          {tr(toast.text)}
         </div>
       )}
 
@@ -1596,9 +1615,9 @@ export default function Editor({
             {status === 'error' ? <IconError className="w-3.5 h-3.5 flex-shrink-0" /> : <IconInfo className="w-3.5 h-3.5 flex-shrink-0" />}
             {status === 'error'
               ? source.kind === 'live'
-                ? 'Camera unavailable — allow camera access in your browser settings.'
-                : "Couldn't open that photo."
-              : 'No face found — Beauty and Shape need one. Filters still apply.'}
+                ? tr('Camera unavailable — allow camera access in your browser settings.')
+                : tr("Couldn't open that photo.")
+              : tr('No face found — Beauty and Shape need one. Filters still apply.')}
           </p>
         )}
         {/* No camera (denied, absent, or a desktop without one): offer a
@@ -1617,7 +1636,7 @@ export default function Editor({
             {canLive && recordingSince === null && (
               <button
                 onClick={toggleLivePhoto}
-                aria-label={`Live Photo: ${livePhoto ? 'on' : 'off'}`}
+                aria-label={tr('Live Photo: {0}', [tr(livePhoto ? 'on' : 'off')])}
                 aria-pressed={livePhoto}
                 className={`absolute left-4 flex h-9 items-center gap-1 rounded-full px-2.5 text-[10px] font-bold tracking-[0.14em] transition active:scale-95 ${livePhoto ? 'bg-primary/90 text-black' : 'bg-black/45 text-white/80'}`}
               >
@@ -1634,25 +1653,25 @@ export default function Editor({
             {panel === 'looks' && (
               <div>
                 <div className="flex items-center justify-between h-7 mb-3">
-                  <span className="text-[13px] font-semibold text-white">Looks</span>
+                  <span className="text-[13px] font-semibold text-white">{tr('Looks')}</span>
                   <div className="flex items-center gap-3">
                   {bgToggle}
                   <button onClick={() => selectLook(null)} disabled={!lookId} className="flex items-center gap-1 text-[11px] font-medium text-white/70 hover:text-white disabled:opacity-30 transition">
                     <IconRefresh className="w-3.5 h-3.5" />
-                    Reset
+                    {tr('Reset')}
                   </button>
                   </div>
                 </div>
                 {noFace ? (
-                  <p className="text-xs text-white/60 py-4 text-center">Looks need a face in the frame.</p>
+                  <p className="text-xs text-white/60 py-4 text-center">{tr('Looks need a face in the frame.')}</p>
                 ) : (
                   <ThumbStrip items={LOOKS} thumbs={lookThumbs} selected={lookId} onSelect={(id) => selectLook(id)} />
                 )}
                 {findLook(lookId) && !noFace && (
                   <div className="mt-3">
-                    <p className="text-[11px] text-white/55 mb-2">{findLook(lookId)!.hint} · fine-tune any part in Beauty and Shape.</p>
+                    <p className="text-[11px] text-white/55 mb-2">{tr('{0} · fine-tune any part in Beauty and Shape.', [tr(findLook(lookId)!.hint)])}</p>
                     <Slider
-                      label="Intensity"
+                      label={tr('Intensity')}
                       value={lookStrength}
                       defaultValue={1}
                       onChange={(v) => {
@@ -1664,16 +1683,16 @@ export default function Editor({
                 )}
               </div>
             )}
-            {panel === 'beauty' && <AdjustPanel title="Beauty" items={beauty} disabled={noFace} />}
-            {panel === 'shape' && <AdjustPanel title="Shape" items={shape} disabled={noFace} tabs extra={bgToggle} />}
+            {panel === 'beauty' && <AdjustPanel title={tr('Beauty')} items={beauty} disabled={noFace} />}
+            {panel === 'shape' && <AdjustPanel title={tr('Shape')} items={shape} disabled={noFace} tabs extra={bgToggle} />}
             {panel === 'effects' && (
               <div>
                 <div className="flex items-center justify-between h-7 mb-3">
-                  <span className="text-[13px] font-semibold text-white">Effects</span>
-                  <span className="text-[10.5px] text-white/45">{live ? 'Tracks your face live' : 'Placed on your face'}</span>
+                  <span className="text-[13px] font-semibold text-white">{tr('Effects')}</span>
+                  <span className="text-[10.5px] text-white/45">{live ? tr('Tracks your face live') : tr('Placed on your face')}</span>
                 </div>
                 {noFace ? (
-                  <p className="text-xs text-white/60 py-4 text-center">Effects need a face in the frame.</p>
+                  <p className="text-xs text-white/60 py-4 text-center">{tr('Effects need a face in the frame.')}</p>
                 ) : (
                   <ThumbStrip
                     holdable={ANIMAL_HEADS}
@@ -1703,8 +1722,8 @@ export default function Editor({
                 {!noFace && <CharacterLine id={params.effectId} />}
                 {accFor && <AccessoryRing effectId={accFor.id} label={effectLabel(findEffect(accFor.id))} thumb={EFFECT_THUMBS[accFor.id]} from={accFor.from} onClose={() => setAccFor(null)} />}
                 {!noFace && <AccessoryHint />}
-                {params.effectId === 'custom' && !noFace && <p className="text-[11px] text-white/55 mt-2.5">Tap Custom again to use a different picture.</p>}
-                {findEffect(params.effectId).boost && !noFace && <p className="text-[11px] text-white/55 mt-2.5">Comes with a baby-face touch-up on top of your own Beauty and Shape settings.</p>}
+                {params.effectId === 'custom' && !noFace && <p className="text-[11px] text-white/55 mt-2.5">{tr('Tap Custom again to use a different picture.')}</p>}
+                {findEffect(params.effectId).boost && !noFace && <p className="text-[11px] text-white/55 mt-2.5">{tr('Comes with a baby-face touch-up on top of your own Beauty and Shape settings.')}</p>}
               </div>
             )}
             {panel === 'stickers' && <StickerPanel count={stickers.length} onAdd={addSticker} onClearAll={() => { setStickers([]); setSelectedSticker(null) }} />}
@@ -1738,7 +1757,7 @@ export default function Editor({
                 // Keyboard: Enter / Space take a photo.
                 onClick={(e) => e.detail === 0 && handleShutter()}
                 disabled={status === 'loading' || status === 'error'}
-                aria-label={recordingSince !== null ? 'Recording — release to stop' : countdown !== null ? 'Cancel timer' : timer ? `Take photo in ${timer} seconds` : 'Take photo (hold to record video)'}
+                aria-label={recordingSince !== null ? tr('Recording — release to stop') : countdown !== null ? tr('Cancel timer') : timer ? tr('Take photo in {0} seconds', [timer]) : tr('Take photo (hold to record video)')}
                 style={{ touchAction: 'none' }}
                 className={`${small ? 'w-[50px] h-[50px] border-[3px]' : 'w-[76px] h-[76px] border-[4px]'} rounded-full ${recordingSince !== null ? 'border-danger scale-110' : 'border-white/95'} bg-black/20 flex items-center justify-center shadow-glow-strong transition active:scale-95 disabled:opacity-50`}
               >
@@ -1748,7 +1767,7 @@ export default function Editor({
               <button
                 onClick={handleSave}
                 disabled={status === 'loading' || status === 'error' || processing}
-                aria-label="Save photo"
+                aria-label={tr('Save photo')}
                 className={`${small ? 'w-[50px] h-[50px] border-[3px]' : 'w-[76px] h-[76px] border-[4px]'} rounded-full bg-primary border-white/20 shadow-glow-strong flex items-center justify-center text-black transition active:scale-95 disabled:opacity-50`}
               >
                 <IconDownload className={small ? 'w-5 h-5' : 'w-7 h-7'} />
@@ -1846,7 +1865,7 @@ export default function Editor({
                 }
               : undefined
           }
-          editLabel="Edit people"
+          editLabel={tr('Edit people')}
         />
       )}
       {settingsOpen && <SettingsSheet onClose={() => setSettingsOpen(false)} />}

@@ -107,7 +107,7 @@ async function monoOf(file: Blob, max = 600): Promise<{ x: Float32Array; sr: num
 // ---- Finding a film's scene ------------------------------------------------------------
 
 /** Where in `file` (`dur` s) the scene `slot` names is: Gemini looks at a
- *  frame every few seconds (signed in; 1 Flux Token); else the most intense
+ *  frame every few seconds (signed in; metered by actual usage); else the most intense
  *  part by its sound. Best first. */
 export async function findScene(file: Blob, dur: number, slot: RefSlot, len: number): Promise<{ at: number[]; how: 'ai' | 'sound' }> {
   const step = Math.max(1, dur / 60)

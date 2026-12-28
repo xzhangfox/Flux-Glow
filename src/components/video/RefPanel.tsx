@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { REF_KINDS, defaultPlace, defaultSound, refKind, type RefKind, type RefMedia, type RefPlace, type RefSlot, type RefSound } from '../../lib/video/refs'
 import { cutClip, findChorus, findPhotos, findScene, imageMedia, fetchPhoto, videoInfo, type FoundPhoto } from '../../lib/video/refMedia'
 import { IconClose } from '../icons'
+import { tr } from '../../lib/i18n'
 
 // A reference slot picked on its track: the line that brought it up, what
 // it should show, and three ways to fill it — the AI finds it (photos from
@@ -26,11 +27,11 @@ const KIND_COLOR: Record<RefKind, string> = { photo: '#a3e635', film: '#f472b6',
 function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   return (
     <div className="flex items-center gap-2 mt-2">
-      <span className="text-[11px] text-white/55 w-12 flex-shrink-0">{label}</span>
+      <span className="text-[11px] text-white/55 w-12 flex-shrink-0">{tr(label)}</span>
       <div className="flex-1 flex bg-white/[0.07] rounded-xl p-0.5" role="radiogroup" aria-label={label}>
         {options.map((o) => (
           <button key={o.id} role="radio" aria-checked={value === o.id} onClick={() => onChange(o.id)} className={`flex-1 h-7 rounded-[10px] text-[11px] font-semibold transition ${value === o.id ? 'bg-white text-black' : 'text-white/70'}`}>
-            {o.label}
+            {tr(o.label)}
           </button>
         ))}
       </div>
@@ -127,15 +128,15 @@ export default function RefPanel({ slot, desktop, signedIn, onChange, onDelete, 
         </span>
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <button onClick={onDelete} className="h-7 px-2.5 rounded-full bg-danger/20 text-[11px] font-semibold text-danger">
-            Delete
+            {tr('Delete')}
           </button>
-          <button onClick={onDone} aria-label="Done" className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
+          <button onClick={onDone} aria-label={tr('Done')} className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
             <IconClose className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="flex gap-1.5 mb-2" role="radiogroup" aria-label="What to insert">
+      <div className="flex gap-1.5 mb-2" role="radiogroup" aria-label={tr('What to insert')}>
         {REF_KINDS.map((k) => (
           <button
             key={k.id}
@@ -145,15 +146,15 @@ export default function RefPanel({ slot, desktop, signedIn, onChange, onDelete, 
             className={`h-7 px-3 rounded-full text-[11.5px] font-semibold border ${slot.kind === k.id ? 'text-black' : 'bg-white/[0.07] text-white/75 border-transparent'}`}
             style={slot.kind === k.id ? { background: KIND_COLOR[k.id], borderColor: KIND_COLOR[k.id] } : undefined}
           >
-            {k.icon} {k.label}
+            {k.icon} {tr(k.label)}
           </button>
         ))}
       </div>
 
       {slot.quote && <p className="text-[12px] leading-snug text-white/80 bg-white/[0.06] rounded-xl px-3 py-2 mb-2">“{slot.quote}”</p>}
       <div className="grid grid-cols-2 gap-1.5 mb-2">
-        <input value={slot.subject} onChange={(e) => onChange({ subject: e.target.value })} placeholder="What it shows" aria-label="What it shows" className="h-8 rounded-lg bg-white/[0.07] px-2.5 text-[12px] text-white placeholder:text-white/35 outline-none focus:ring-1 focus:ring-primary" />
-        <input value={slot.title} onChange={(e) => onChange({ title: e.target.value })} placeholder={slot.kind === 'photo' ? 'Name (optional)' : slot.kind === 'mv' ? 'Song – singer' : 'Film or show'} aria-label="Title" className="h-8 rounded-lg bg-white/[0.07] px-2.5 text-[12px] text-white placeholder:text-white/35 outline-none focus:ring-1 focus:ring-primary" />
+        <input value={slot.subject} onChange={(e) => onChange({ subject: e.target.value })} placeholder={tr('What it shows')} aria-label={tr('What it shows')} className="h-8 rounded-lg bg-white/[0.07] px-2.5 text-[12px] text-white placeholder:text-white/35 outline-none focus:ring-1 focus:ring-primary" />
+        <input value={slot.title} onChange={(e) => onChange({ title: e.target.value })} placeholder={slot.kind === 'photo' ? 'Name (optional)' : slot.kind === 'mv' ? 'Song – singer' : 'Film or show'} aria-label={tr('Title')} className="h-8 rounded-lg bg-white/[0.07] px-2.5 text-[12px] text-white placeholder:text-white/35 outline-none focus:ring-1 focus:ring-primary" />
       </div>
 
       {media && (
@@ -164,7 +165,7 @@ export default function RefPanel({ slot, desktop, signedIn, onChange, onDelete, 
             <p className="text-[10.5px] text-white/55 truncate">{media.credit ?? (media.own ? 'Your own file' : '')}</p>
           </div>
           <button onClick={() => onChange({ media: null })} className="h-7 px-2.5 rounded-full bg-white/[0.08] text-[11px] font-semibold text-white/80 flex-shrink-0">
-            Remove
+            {tr('Remove')}
           </button>
         </div>
       )}
@@ -190,11 +191,11 @@ export default function RefPanel({ slot, desktop, signedIn, onChange, onDelete, 
               )}
             </>
           ) : (
-            <p className="text-[11px] text-white/55 px-1">Film and music-video clips go in on a computer. Here: a photo, or a title card.</p>
+            <p className="text-[11px] text-white/55 px-1">{tr('Film and music-video clips go in on a computer. Here: a photo, or a title card.')}</p>
           )}
           <div className="flex gap-1.5">
             <button onClick={() => photoInput.current?.click()} className="flex-1 h-9 rounded-xl bg-white/[0.08] text-[11.5px] font-semibold text-white/85">
-              Import my own
+              {tr('Import my own')}
             </button>
             <button onClick={() => onChange({ card: !slot.card, ...(slot.card ? {} : { media: null }) })} aria-pressed={!!slot.card} className={`flex-1 h-9 rounded-xl text-[11.5px] font-semibold ${slot.card && !media ? 'bg-white text-black' : 'bg-white/[0.08] text-white/85'}`}>
               🪧 Title card
@@ -216,21 +217,21 @@ export default function RefPanel({ slot, desktop, signedIn, onChange, onDelete, 
 
       {media?.type === 'video' && room > 0.05 && (
         <label className="flex items-center gap-2 mt-2">
-          <span className="text-[11px] text-white/55 w-12 flex-shrink-0">Nudge</span>
-          <input type="range" min={0} max={room} step={0.1} value={Math.min(room, media.in)} onChange={(e) => onChange({ media: { ...media, in: Number(e.target.value) } })} className="flex-1 accent-primary" aria-label="Where in the clip it starts" />
+          <span className="text-[11px] text-white/55 w-12 flex-shrink-0">{tr('Nudge')}</span>
+          <input type="range" min={0} max={room} step={0.1} value={Math.min(room, media.in)} onChange={(e) => onChange({ media: { ...media, in: Number(e.target.value) } })} className="flex-1 accent-primary" aria-label={tr('Where in the clip it starts')} />
           <span className="text-[10.5px] text-white/60 tabular-nums w-10 text-right">{media.in.toFixed(1)} s</span>
         </label>
       )}
 
-      <Seg label="Place" value={slot.place} options={PLACES} onChange={(place) => onChange({ place })} />
-      {media?.type === 'video' && <Seg label="Sound" value={slot.sound} options={SOUNDS} onChange={(sound) => onChange({ sound })} />}
+      <Seg label={tr('Place')} value={slot.place} options={PLACES} onChange={(place) => onChange({ place })} />
+      {media?.type === 'video' && <Seg label={tr('Sound')} value={slot.sound} options={SOUNDS} onChange={(sound) => onChange({ sound })} />}
 
       {slot.kind !== 'photo' && (
         <p className="text-[10.5px] text-white/45 mt-2 leading-snug">
           Films and music videos are copyrighted: Glow never downloads them — bring a clip you may use{searchUrl ? <> (<a href={searchUrl} target="_blank" rel="noopener noreferrer" className="underline">find the official one</a>)</> : null}. YouTube, Bilibili and Douyin may still flag it; keep it short.
         </p>
       )}
-      {slot.kind === 'photo' && !media && <p className="text-[10.5px] text-white/45 mt-2">Photos from Pexels and Wikimedia Commons are free to use; the credit goes on the picture.</p>}
+      {slot.kind === 'photo' && !media && <p className="text-[10.5px] text-white/45 mt-2">{tr('Photos from Pexels and Wikimedia Commons are free to use; the credit goes on the picture.')}</p>}
 
       <input ref={photoInput} type="file" accept={desktop ? 'image/*,video/*' : 'image/*'} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importPhoto(f) }} />
       <input ref={clipInput} type="file" accept="video/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importClip(f) }} />

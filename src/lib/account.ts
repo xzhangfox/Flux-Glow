@@ -56,3 +56,11 @@ export async function signOut() {
 
 /** After the server charged tokens: the balance it reported. */
 export const setTokens = (tokens: number) => user && set({ ...user, tokens })
+
+// (every /api/ answer that carries the balance — the shared ledger adds it,
+// flux-billing/policy.tsx — keeps the shown balance current)
+if (typeof window !== 'undefined')
+  window.addEventListener('flux:tokens', (e) => {
+    const n = (e as CustomEvent<number>).detail
+    if (typeof n === 'number' && Number.isFinite(n)) setTokens(n)
+  })

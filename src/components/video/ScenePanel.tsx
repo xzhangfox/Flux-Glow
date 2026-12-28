@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { SCENES, sceneLabel, type SceneClip, type SceneKind } from '../../lib/video/scene'
 import { IconClose } from '../icons'
 import MoodChips, { useMood } from '../MoodChips'
+import { tr } from '../../lib/i18n'
 
 // Scene effects: pick one to add it at the playhead (its length on the
 // timeline, from there); a picked one on the timeline: how strong, a copy,
@@ -16,7 +17,7 @@ export function SceneLibraryPanel({ count, onAdd, onClearAll }: { count: number;
   return (
     <div>
       <div className="flex items-center justify-between h-7 mb-2">
-        <span className="text-[13px] font-semibold text-white">Scene effects</span>
+        <span className="text-[13px] font-semibold text-white">{tr('Scene effects')}</span>
         <button onClick={onClearAll} disabled={!count} className="text-[11px] font-medium text-white/70 disabled:opacity-30">
           Clear all{count ? ` (${count})` : ''}
         </button>
@@ -33,11 +34,11 @@ export function SceneLibraryPanel({ count, onAdd, onClearAll }: { count: number;
         {list.map((s) => (
           <button key={s.id} onClick={() => onAdd(s.id)} aria-label={`Add ${s.label}`} className="h-11 rounded-xl border border-white/10 bg-white/[0.05] flex items-center gap-1.5 px-2 active:scale-95 transition">
             <span className="text-[17px] leading-none">{s.icon}</span>
-            <span className="text-[11.5px] font-semibold text-white/85 truncate">{s.label}</span>
+            <span className="text-[11.5px] font-semibold text-white/85 truncate">{tr(s.label)}</span>
           </button>
         ))}
       </div>
-      <p className="text-[10.5px] text-white/45">Added at the playhead. Drag it on the timeline; pick it to change how strong.</p>
+      <p className="text-[10.5px] text-white/45">{tr('Added at the playhead. Drag it on the timeline; pick it to change how strong.')}</p>
     </div>
   )
 }
@@ -51,22 +52,22 @@ export function SceneClipPanel({ clip, onChange, onDuplicate, onDelete, onDone }
         </span>
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <button onClick={onDuplicate} className="h-7 px-2.5 rounded-full bg-white/[0.08] text-[11px] font-semibold text-white/85">
-            Copy
+            {tr('Copy')}
           </button>
           <button onClick={onDelete} className="h-7 px-2.5 rounded-full bg-danger/20 text-[11px] font-semibold text-danger">
-            Delete
+            {tr('Delete')}
           </button>
-          <button onClick={onDone} aria-label="Done" className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
+          <button onClick={onDone} aria-label={tr('Done')} className="h-7 w-7 rounded-full bg-white/[0.08] text-white/80 flex items-center justify-center">
             <IconClose className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
       <label className="flex items-center gap-3">
-        <span className="text-[11.5px] text-white/70 w-16 flex-shrink-0">Strength</span>
-        <input type="range" min={10} max={100} step={5} value={Math.round(clip.strength * 100)} onChange={(e) => onChange({ strength: Number(e.target.value) / 100 })} className="flex-1 accent-primary" aria-label="Strength" />
+        <span className="text-[11.5px] text-white/70 w-16 flex-shrink-0">{tr('Strength')}</span>
+        <input type="range" min={10} max={100} step={5} value={Math.round(clip.strength * 100)} onChange={(e) => onChange({ strength: Number(e.target.value) / 100 })} className="flex-1 accent-primary" aria-label={tr('Strength')} />
         <span className="text-[11px] text-white/70 tabular-nums w-10 text-right">{Math.round(clip.strength * 100)}%</span>
       </label>
-      <p className="text-[10.5px] text-white/45 mt-2">Drag its ends on the timeline to change when it starts and stops.</p>
+      <p className="text-[10.5px] text-white/45 mt-2">{tr('Drag its ends on the timeline to change when it starts and stops.')}</p>
     </div>
   )
 }

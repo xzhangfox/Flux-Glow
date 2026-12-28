@@ -1,4 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
+import { BillingConsent } from '../flux-billing/client'
+import { currentUser, subscribeAccount } from './lib/account'
+import { useTr } from './lib/i18n'
 import Editor, { type EditorStart, type Source } from './components/Editor'
 import Welcome from './components/Welcome'
 import type { EditParams } from './lib/pipeline'
@@ -21,6 +24,20 @@ type Editing = { source: Source; start?: EditorStart; backHome: boolean; key: nu
 // is a step in the browser's history, so the phone's back gesture returns
 // to it. (/?mode=camera, the home-screen shortcut, skips it.)
 export default function App() {
+  // (signed in: asks once to accept the shared AI usage policy, and again
+  // whenever an AI call is refused for it)
+  const signedIn = !!useSyncExternalStore(subscribeAccount, currentUser)
+  return (
+    <>
+      <Screens />
+      <BillingConsent active={signedIn} />
+    </>
+  )
+}
+
+function Screens() {
+  // (the language chosen in Settings: every screen below re-renders in it)
+  useTr()
   const [editing, setEditing] = useState<Editing | null>(() =>
     new URLSearchParams(location.search).get('mode') === 'camera' ? { source: { kind: 'live' }, backHome: false, key: 0 } : null,
   )

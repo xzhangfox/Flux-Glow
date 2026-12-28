@@ -4,6 +4,7 @@ import SettingsSheet from './SettingsSheet'
 import type { EditorStart } from './Editor'
 import { IconCamera, IconCaptions, IconImage, IconSettings } from './icons'
 import { useZh } from './MoodChips'
+import { tr } from '../lib/i18n'
 
 // The opening screen: a slowly turning sphere of travel photographs over a
 // glow that takes on the colours of the one in front, a line about Glow,
@@ -177,7 +178,7 @@ export default function Welcome({
           <img src="/favicon.svg" alt="" className="fg-rise h-9 w-9" />
           <div className="fg-rise" style={{ animationDelay: '80ms' }}>
             <p className="text-[15px] font-bold leading-tight text-white">Flux Glow</p>
-            <p className="text-[11px] leading-tight text-white/60">Beauty camera · private by design</p>
+            <p className="text-[11px] leading-tight text-white/60">{tr('Beauty camera · private by design')}</p>
           </div>
         </header>
       </div>
@@ -188,21 +189,21 @@ export default function Welcome({
             <path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" />
           </svg>
           <span className="truncate">
-            {shown.place}
-            {shown.by && <span className="text-white/45"> · photo by {shown.by}</span>}
+            {tr(shown.place)}
+            {shown.by && <span className="text-white/45">{tr(' · photo by {0}', [shown.by])}</span>}
           </span>
         </p>
         <h1 className="fg-rise mt-2 text-[30px] font-extrabold leading-[1.02] tracking-[-0.02em] text-white min-[400px]:text-[34px] lg:mt-3 lg:text-[48px]" style={{ animationDelay: '120ms' }}>
-          Glow,
-          <span className="fg-serif fg-shimmer block pb-1 text-[36px] font-semibold tracking-[-0.01em] min-[400px]:text-[40px] lg:text-[58px]">wherever you go.</span>
+          {tr('Glow,')}
+          <span className="fg-serif fg-shimmer block pb-1 text-[36px] font-semibold tracking-[-0.01em] min-[400px]:text-[40px] lg:text-[58px]">{tr('wherever you go.')}</span>
         </h1>
         <p className="fg-rise mt-1 hidden text-[15px] leading-relaxed text-white/65 lg:block" style={{ animationDelay: '200ms' }}>
-          A beauty camera and photo studio that does everything on your device. Shoot it glowing, or fix it after.
+          {tr('A beauty camera and photo studio that does everything on your device. Shoot it glowing, or fix it after.')}
         </p>
         <div className="mt-4 grid grid-cols-2 gap-2.5 lg:mt-8 lg:grid-cols-1 lg:gap-3.5">
-          <ModeButton primary icon={IconCamera} title="Camera" hint="Live retouch" hintLong="Shoot with live retouch" delay={260} onClick={() => onCamera()} />
+          <ModeButton primary icon={IconCamera} title={tr('Camera')} hint={tr('Live retouch')} hintLong={tr('Shoot with live retouch')} delay={260} onClick={() => onCamera()} />
           <div className="relative">
-            <ModeButton icon={IconImage} title="Edit" hint="Photo, video, captions" hintLong="Retouch a photo or video, or make captions" delay={360} onClick={() => setEditMenu((v) => !v)} />
+            <ModeButton icon={IconImage} title={tr('Edit')} hint={tr('Photo, video, captions')} hintLong={tr('Retouch a photo or video, or make captions')} delay={360} onClick={() => setEditMenu((v) => !v)} />
             {editMenu && (
               <>
                 <button aria-label={zh ? '关闭' : 'Close'} className="fixed inset-0 z-20 cursor-default" onClick={() => setEditMenu(false)} />
@@ -238,23 +239,23 @@ export default function Welcome({
           <button onClick={resume.open} className="fg-rise mt-2.5 flex w-full items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.06] px-2.5 py-2 text-left transition active:scale-[0.99] lg:mt-3.5" style={{ animationDelay: '420ms' }}>
             {resume.thumb ? <img src={resume.thumb} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" /> : <span className="h-9 w-9 shrink-0 rounded-lg bg-white/10" />}
             <span className="min-w-0 flex-1">
-              <span className="block text-[12.5px] font-semibold text-white">Continue editing your video</span>
-              <span className="block truncate text-[10.5px] text-white/50">Your cut, text and stickers are kept on this device</span>
+              <span className="block text-[12.5px] font-semibold text-white">{tr('Continue editing your video')}</span>
+              <span className="block truncate text-[10.5px] text-white/50">{tr('Your cut, text and stickers are kept on this device')}</span>
             </span>
-            <span className="text-[12px] font-semibold text-primary">Open</span>
+            <span className="text-[12px] font-semibold text-primary">{tr('Open')}</span>
           </button>
         )}
         <p className="fg-rise mt-3.5 text-center text-[11px] text-white/55 lg:mt-6 lg:text-left lg:text-xs" style={{ animationDelay: '460ms' }}>
-          Nothing leaves this device.{' '}
+          {tr('Nothing leaves this device.')}{' '}
           <button onClick={onSample} className="font-semibold text-primary underline-offset-2 hover:underline">
-            Try a sample photo
+            {tr('Try a sample photo')}
           </button>
         </p>
       </aside>
 
       <button
         onClick={() => setSettingsOpen(true)}
-        aria-label="Settings"
+        aria-label={tr('Settings')}
         className="absolute right-3 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white transition active:scale-95"
         style={{ top: 'max(0.75rem, env(safe-area-inset-top))' }}
       >

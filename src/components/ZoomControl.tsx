@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { buildZoomPresets, type ZoomRange } from '../lib/zoom'
+import { tr } from '../lib/i18n'
 
 // The scrubber: a fixed "droplet" lens stays centered while the tick
 // ruler slides beneath it, tracking each drag's own delta from wherever it
@@ -204,7 +205,7 @@ export default function ZoomControl({ range, value, onChange, pinching = false }
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerLeave={onPointerLeave}
-        aria-label="Zoom — tap to cycle, hold or swipe for fine control, or pinch the picture"
+        aria-label={tr('Zoom — tap to cycle, hold or swipe for fine control, or pinch the picture')}
         className={`w-10 h-10 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center justify-center select-none touch-none transition ${
           shown ? 'bg-primary text-black border-primary scale-110' : 'bg-black/45 text-white border-white/20'
         }`}

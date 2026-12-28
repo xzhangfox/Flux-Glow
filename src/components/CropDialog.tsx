@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { IconClose, IconCheck } from './icons'
+import { tr } from '../lib/i18n'
 
 // Square cropper for the Custom effect: the photo sits under a fixed square
 // frame; drag to move it, pinch / scroll / the slider to zoom. The image
@@ -90,8 +91,8 @@ export default function CropDialog({ file, onDone, onCancel }: { file: File; onD
 
   return (
     <div data-keep-panel className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center px-6 select-none">
-      <p className="text-white text-[15px] font-semibold mb-1">Custom face sticker</p>
-      <p className="text-white/60 text-[12px] mb-4 text-center">Drag and pinch so the part you want fills the square — it will cover your face.</p>
+      <p className="text-white text-[15px] font-semibold mb-1">{tr('Custom face sticker')}</p>
+      <p className="text-white/60 text-[12px] mb-4 text-center">{tr('Drag and pinch so the part you want fills the square — it will cover your face.')}</p>
       <div
         ref={boxRef}
         className="relative w-full max-w-[320px] aspect-square overflow-hidden rounded-2xl touch-none bg-white/5"
@@ -114,13 +115,13 @@ export default function CropDialog({ file, onDone, onCancel }: { file: File; onD
         <div className="absolute inset-0 pointer-events-none ring-2 ring-inset ring-primary rounded-2xl" />
         <div className="absolute inset-[14%] pointer-events-none rounded-[50%] border border-dashed border-white/50" />
       </div>
-      <input type="range" min={1} max={5} step={0.01} value={zoom} onChange={(e) => setZoomClamped(Number(e.target.value))} aria-label="Zoom" className="w-full max-w-[320px] mt-5 accent-primary" />
+      <input type="range" min={1} max={5} step={0.01} value={zoom} onChange={(e) => setZoomClamped(Number(e.target.value))} aria-label={tr('Zoom')} className="w-full max-w-[320px] mt-5 accent-primary" />
       <div className="flex gap-3 mt-5">
         <button onClick={onCancel} className="h-11 px-5 rounded-full bg-white/10 text-white text-sm font-semibold flex items-center gap-1.5">
-          <IconClose className="w-4 h-4" /> Cancel
+          <IconClose className="w-4 h-4" /> {tr('Cancel')}
         </button>
         <button onClick={done} disabled={!img} className="h-11 px-5 rounded-full bg-primary text-black text-sm font-semibold flex items-center gap-1.5 disabled:opacity-40">
-          <IconCheck className="w-4 h-4" /> Use it
+          <IconCheck className="w-4 h-4" /> {tr('Use it')}
         </button>
       </div>
     </div>

@@ -1,9 +1,11 @@
+import { tr } from '../lib/i18n'
 import { useRef, useState, type ReactNode } from 'react'
 import { FADE_RIGHT_STYLE, useScrollFade, useStartAtChosen } from './useScrollFade'
 import { IconSpinner } from './icons'
 
 // A row of previews rendered on the user's own face (Looks, Effects), the
 // same pattern as the filter strip.
+
 export default function ThumbStrip({
   items,
   thumbs,
@@ -75,7 +77,7 @@ export default function ThumbStrip({
             onPointerCancel={cancelHold}
             onPointerLeave={cancelHold}
             onContextMenu={(e) => onLongPress && e.preventDefault()}
-            aria-label={it.label}
+            aria-label={tr(it.label)}
             aria-pressed={on}
             className="flex flex-col items-center gap-1.5 flex-shrink-0 select-none [-webkit-touch-callout:none]"
           >
@@ -85,7 +87,7 @@ export default function ThumbStrip({
               {/* (held down: a ring fills, so a long press shows it's coming) */}
               {holding === it.id && <span className="absolute inset-0 rounded-xl fg-hold-ring" />}
             </span>
-            <span className={`text-[10.5px] font-medium leading-none whitespace-nowrap ${on ? 'text-primary' : 'text-white/75'}`}>{it.label}</span>
+            <span className={`text-[10.5px] font-medium leading-none whitespace-nowrap ${on ? 'text-primary' : 'text-white/75'}`}>{tr(it.label)}</span>
           </button>
         )
       })}

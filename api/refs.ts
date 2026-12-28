@@ -1,4 +1,5 @@
-import { GoogleGenAI, MediaResolution, ThinkingLevel, type Part } from '@google/genai'
+import { GoogleGenAI, MediaResolution, ThinkingLevel, type Part } from '../flux-billing/google.js'
+import { BillingError, withBillingRequest } from '../flux-billing/ledger.js'
 import { guardAi } from '../server/aiGuard.js'
 import { allow } from '../server/rateLimit.js'
 import { AuthError, requireBalance, requireUser, spendTokens } from '../server/fluxAuth.js'
@@ -14,13 +15,13 @@ import { AuthError, requireBalance, requireUser, spendTokens } from '../server/f
 //   image   — one of those photos, fetched for the page (their servers
 //             don't all allow it to read them directly). Those two hosts only.
 //   locate  — where in the user's own film clip a scene is: Gemini looks at
-//             a small frame every few seconds. 1 Flux Token.
+//             a small frame every few seconds (metered on the shared
+//             Flux ledger, flux-billing/).
 //
 // Films and music videos are never fetched from anywhere: there's no source
 // that may be used freely. The user brings the clip; this only finds the part.
 
 const MODEL = 'gemini-3-flash-preview'
-const LOCATE_COST = 1
 const MAX_FRAMES = 64
 const MAX_JPEG = 60_000 // base64 chars (a 256 px frame is ~12k)
 const MAX_IMAGE = 4_000_000 // bytes (a response must stay under Vercel's 4.5 MB)
@@ -46,7 +47,7 @@ const clean = (s: unknown, n = 120) => String(s ?? '').replace(/<[^>]*>/g, '').r
 async function pexels(q: string): Promise<Photo[]> {
   const key = process.env.PEXELS_API_KEY
   if (!key || !q) return []
-  const r = await fetch(`https://api.pexels.com/v1/search?per_page=9&query=${encodeURIComponent(q)}`, { headers: { Authorization: key } })
+  const r = await fetch(`https://api.pexels.com/v1/search?per_page=9&query=${encodeURIComponent(q)}`, { headers: { Authorization: key }, signal: AbortSignal.timeout(8000) })
   if (!r.ok) {
     console.warn('[glow] refs pexels', r.status)
     return []
@@ -69,7 +70,7 @@ async function commons(q: string): Promise<Photo[]> {
   if (!q) return []
   const u = new URL('https://commons.wikimedia.org/w/api.php')
   for (const [k, v] of Object.entries({ action: 'query', format: 'json', generator: 'search', gsrsearch: `filetype:bitmap ${q}`, gsrnamespace: '6', gsrlimit: '20', prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '1600', origin: '*' })) u.searchParams.set(k, v)
-  const r = await fetch(u, { headers: { 'User-Agent': UA } })
+  const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) })
   if (!r.ok) {
     console.warn('[glow] refs commons', r.status)
     return []
@@ -118,9 +119,11 @@ async function image(body: Record<string, unknown>): Promise<Response> {
     throw new AuthError(400, 'Not a photo address.')
   }
   if (url.protocol !== 'https:' || !IMAGE_HOSTS.has(url.hostname)) throw new AuthError(400, 'Only photos from the free libraries.')
-  const r = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'error' })
+  const r = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'error', signal: AbortSignal.timeout(15000) })
   const type = r.headers.get('content-type') ?? ''
   if (!r.ok || !/^image\/(jpeg|png|webp)/.test(type)) throw new AuthError(502, 'That photo couldn’t be fetched.')
+  // (said too big up front: not downloaded at all)
+  if (Number(r.headers.get('content-length')) > MAX_IMAGE) throw new AuthError(413, 'That photo is too big.')
   const buf = await r.arrayBuffer()
   if (buf.byteLength > MAX_IMAGE) throw new AuthError(413, 'That photo is too big.')
   return new Response(buf, { headers: { 'content-type': type, 'cache-control': 'private, max-age=86400' } })
@@ -150,6 +153,7 @@ async function locate(req: Request, body: Record<string, unknown>): Promise<Resp
       responseJsonSchema: { type: 'object', properties: { at: { type: 'array', items: { type: 'number' } } }, required: ['at'], additionalProperties: false },
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
+      maxOutputTokens: 4096,
     },
   })
   let at: number[] = []
@@ -161,11 +165,11 @@ async function locate(req: Request, body: Record<string, unknown>): Promise<Resp
   // (only times it was shown)
   at = at.filter((t) => frames.some((f) => Math.abs(f.t - t) < 0.06)).slice(0, 3)
   if (!at.length) throw new AuthError(502, 'Gemini didn’t find the scene.')
-  const tokens = await spendTokens(session.uid, LOCATE_COST, 'ref-locate')
+  const tokens = await spendTokens(session.uid, 0, 'ref-locate')
   return Response.json({ at, tokens })
 }
 
-export async function POST(req: Request): Promise<Response> {
+async function handle(req: Request): Promise<Response> {
   try {
     const origin = req.headers.get('origin')
     if (origin && new URL(origin).host !== new URL(req.url).host) throw new AuthError(403, 'Not allowed from this site.')
@@ -178,8 +182,13 @@ export async function POST(req: Request): Promise<Response> {
     if (body.action === 'image') return await image(body)
     throw new AuthError(400, 'Unknown action.')
   } catch (err) {
-    const status = err instanceof AuthError ? err.status : 502
+    // (a known refusal — signed out, out of tokens, the policy not accepted yet — keeps its status and words)
+    const known = err instanceof AuthError || err instanceof BillingError
+    const status = known ? err.status : 502
     if (status >= 500) console.error('[glow] refs', err)
-    return Response.json({ error: err instanceof AuthError ? err.message : 'That didn’t work — try again.' }, { status })
+    return Response.json({ error: known ? err.message : 'That didn’t work — try again.' }, { status })
   }
 }
+
+// (every Gemini call is metered on the shared Flux ledger: flux-billing/)
+export const POST = (req: Request) => withBillingRequest('glow', 'refs', req, () => handle(req))

@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import { MIN_LEN, lanesOf, overlayLabel, type Overlay } from '../../lib/video/overlays'
 import type { Range } from '../../lib/video/cuts'
 import { IconEye, IconEyeOff } from '../icons'
+import { tr } from '../../lib/i18n'
 
 // The video editor's timeline, laid out as phone video editors do: the clip
 // as a strip of pictures that scrolls under a fixed playhead in the middle
@@ -344,7 +345,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                     e.stopPropagation()
                     if (!dragged.current) p.onSelectCut?.(on ? null : i)
                   }}
-                  aria-label="Part cut out"
+                  aria-label={tr('Part cut out')}
                   className={`absolute top-0 flex items-center justify-center ${on ? 'ring-2 ring-danger' : ''}`}
                   style={{ left: x(a), width: Math.max(4, (b - a) * pps), height: STRIP_H, background: 'repeating-linear-gradient(135deg, rgba(0,0,0,0.78) 0 6px, rgba(255,80,80,0.45) 6px 9px)', touchAction: 'pan-x' }}
                 >
@@ -404,7 +405,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                     {sel && (
                       <span
                         data-tl-grab
-                        aria-label="Change when it starts"
+                        aria-label={tr('Change when it starts')}
                         onPointerDown={(e) => begin(e, { kind: 'edge', id: o.id, which: 'start', x0: e.clientX, t0: o.start, moved: false })}
                         onPointerMove={onMove}
                         onPointerUp={onUp}
@@ -422,7 +423,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                     {sel && (
                       <span
                         data-tl-grab
-                        aria-label="Change when it stops"
+                        aria-label={tr('Change when it stops')}
                         onPointerDown={(e) => begin(e, { kind: 'edge', id: o.id, which: 'end', x0: e.clientX, t0: o.end, moved: false })}
                         onPointerMove={onMove}
                         onPointerUp={onUp}
@@ -438,7 +439,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
               })}
               {!p.overlays.length && !rows.length && (
                 <div className="absolute rounded-md border border-dashed border-white/15 text-white/35 text-[10.5px] flex items-center px-2" style={{ top: 2, height: LANE_H - 4, left: x(0), width: Math.max(40, duration * pps) }}>
-                  Text, stickers, comments and sounds show here
+                  {tr('Text, stickers, comments and sounds show here')}
                 </div>
               )}
             </div>
@@ -467,7 +468,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                     {on && r.onResize && (
                       <span
                         data-tl-grab
-                        aria-label="Change when it starts"
+                        aria-label={tr('Change when it starts')}
                         onPointerDown={(e) => begin(e, { kind: 'itemedge', row: r.key, id: it.id, which: 'start', x0: e.clientX, s0: it.start, e0: it.end, moved: false })}
                         onPointerMove={onMove}
                         onPointerUp={onUp}
@@ -482,7 +483,7 @@ const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timeline(p, 
                     {on && r.onResize && (
                       <span
                         data-tl-grab
-                        aria-label="Change when it stops"
+                        aria-label={tr('Change when it stops')}
                         onPointerDown={(e) => begin(e, { kind: 'itemedge', row: r.key, id: it.id, which: 'end', x0: e.clientX, s0: it.start, e0: it.end, moved: false })}
                         onPointerMove={onMove}
                         onPointerUp={onUp}

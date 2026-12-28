@@ -3,6 +3,7 @@ import { TRANSITIONS, joinClips, joinPlan, probeClip, type ClipInfo, type Transi
 import { stripFrames } from '../../lib/video/strip'
 import { holdScreenOn } from '../../lib/wakeLock'
 import { IconClose, IconPlus, IconSpinner, IconTrash } from '../icons'
+import { tr } from '../../lib/i18n'
 
 // Joining clips: this one and others from Files, in an order, with a
 // transition between each two. Makes one new video, which then opens to be
@@ -90,12 +91,12 @@ export default function JoinSheet({ first, onJoined, onClose }: { first: Blob; o
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center" onClick={() => busy === null && onClose()}>
       <div className="w-full sm:max-w-md max-h-[85vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#14161c] border border-white/10 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-[15px] font-bold text-white">Join clips</span>
-          <button aria-label="Close" onClick={() => (busy === null ? onClose() : ac.current?.abort())} className="w-8 h-8 rounded-full bg-white/[0.08] flex items-center justify-center text-white">
+          <span className="text-[15px] font-bold text-white">{tr('Join clips')}</span>
+          <button aria-label={tr('Close')} onClick={() => (busy === null ? onClose() : ac.current?.abort())} className="w-8 h-8 rounded-full bg-white/[0.08] flex items-center justify-center text-white">
             <IconClose className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-[11px] text-white/50 mb-3">Makes one new video to edit. Edits made on this one so far aren't carried over.</p>
+        <p className="text-[11px] text-white/50 mb-3">{tr('Makes one new video to edit. Edits made on this one so far aren\'t carried over.')}</p>
         {clips.map((c, i) => (
           <div key={c.key}>
             <div className="flex items-center gap-2.5 rounded-xl bg-white/[0.05] p-2">
@@ -129,7 +130,7 @@ export default function JoinSheet({ first, onJoined, onClose }: { first: Blob; o
                     onClick={() => setTrans((l) => Object.assign([...l], { [i]: t.id }))}
                     className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0 ${(trans[i] ?? 'fade') === t.id ? 'bg-primary text-black' : 'bg-white/[0.07] text-white/80'}`}
                   >
-                    {t.label}
+                    {tr(t.label)}
                   </button>
                 ))}
               </div>

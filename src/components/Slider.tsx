@@ -1,3 +1,4 @@
+import { tr } from '../lib/i18n'
 import { IconRefresh } from './icons'
 
 // `bidirectional`: the stored value is -1..1 with 0 (untouched) at the
@@ -8,6 +9,7 @@ import { IconRefresh } from './icons'
 // control's own default, and a revert button appears once it's moved off
 // it: commercial beauty cameras all make "undo just this one" a single
 // tap rather than asking someone to drag back to an exact number.
+
 export default function Slider({
   label,
   value,
@@ -38,7 +40,7 @@ export default function Slider({
         <span className="text-[13px] text-white/85">{label}</span>
         <div className="flex items-center gap-2">
           {changed && !disabled && (
-            <button onClick={() => onChange(defaultValue)} aria-label={`Reset ${label}`} className="text-white/50 hover:text-white transition">
+            <button onClick={() => onChange(defaultValue)} aria-label={tr('Reset {0}', [label])} className="text-white/50 hover:text-white transition">
               <IconRefresh className="w-3.5 h-3.5" />
             </button>
           )}

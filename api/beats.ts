@@ -1,4 +1,5 @@
-import { GoogleGenAI, MediaResolution, ThinkingLevel, type Part } from '@google/genai'
+import { GoogleGenAI, MediaResolution, ThinkingLevel, type Part } from '../flux-billing/google.js'
+import { BillingError, withBillingRequest } from '../flux-billing/ledger.js'
 import { guardAi } from '../server/aiGuard.js'
 import { AuthError, requireBalance, requireUser, spendTokens } from '../server/fluxAuth.js'
 
@@ -19,8 +20,8 @@ import { AuthError, requireBalance, requireUser, spendTokens } from '../server/f
 // ~32 tokens a second of sound: a 30-minute episode is a few cents.
 //
 // Only for a signed-in Flux account with tokens left, within the per-account
-// limits of server/aiGuard.ts; each answer costs COST Flux Tokens
-// (LISTEN_COST when it listens).
+// limits of server/aiGuard.ts. What it costs is metered on the shared Flux
+// ledger (flux-billing/: the model's real usage, 1 Flux Token = US$0.001).
 
 // (same ids as EMOTIONS in src/lib/show/emotions.ts)
 const EMOTIONS = {
@@ -38,8 +39,6 @@ type EmotionId = keyof typeof EMOTIONS
 const IDS = Object.keys(EMOTIONS) as EmotionId[]
 
 const MODEL = 'gemini-3-flash-preview'
-const COST = 1
-const LISTEN_COST = 2
 const MAX_AUDIO = 3_400_000 // bytes (the request itself must stay under Vercel's 4.5 MB)
 const AUDIO_TYPES = ['audio/ogg', 'audio/aac', 'audio/mpeg', 'audio/wav']
 const MAX_MOMENTS = 1500
@@ -201,7 +200,7 @@ async function body(req: Request): Promise<{ json: unknown; audio: { data: strin
   return { json: JSON.parse(meta), audio: { data: Buffer.from(await file.arrayBuffer()).toString('base64'), type } }
 }
 
-export async function POST(req: Request): Promise<Response> {
+async function handle(req: Request): Promise<Response> {
   try {
     // (only Glow's own pages: a browser elsewhere sends its own Origin)
     const origin = req.headers.get('origin')
@@ -235,6 +234,8 @@ export async function POST(req: Request): Promise<Response> {
         // (planning a whole episode wants more thought than picking beats)
         thinkingConfig: { thinkingLevel: audio ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW },
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
+        // (thinking counts toward it; a whole episode's plan is long)
+        maxOutputTokens: 32768,
       },
     })
     let parsed: { picks?: { moment: number; emotion: string; host: string; say: string; setup?: number }[]; dull?: Span[]; topics?: { from: number; title: string }[]; hook?: Titled; shorts?: Titled[]; refs?: { moment: number; kind: string; subject: string; title: string; query: string; seconds: number }[] }
@@ -264,12 +265,17 @@ export async function POST(req: Request): Promise<Response> {
       .sort((a, b) => a.moment - b.moment)
       .slice(0, 8)
       .map((r) => ({ moment: r.moment, kind: r.kind, subject: title(r.subject), title: title(r.title), query: title(r.query).replace(/[^\w\s'-]/g, ''), seconds: Math.max(2, Math.min(6, Number(r.seconds) || 4)) }))
-    const tokens = await spendTokens(session.uid, audio ? LISTEN_COST : COST, 'auto-edit')
+    const tokens = await spendTokens(session.uid, 0, 'auto-edit')
     return Response.json({ picks, plan, refs, tokens })
   } catch (err) {
-    const status = err instanceof AuthError ? err.status : 502
+    // (a known refusal — signed out, out of tokens, the policy not accepted yet — keeps its status and words)
+    const known = err instanceof AuthError || err instanceof BillingError
+    const status = known ? err.status : 502
     if (status >= 500) console.error('[glow] beats', err)
-    const message = err instanceof AuthError ? err.message : 'Gemini couldn’t read the talk.'
+    const message = known ? err.message : 'Gemini couldn’t read the talk.'
     return Response.json({ error: message }, { status })
   }
 }
+
+// (every Gemini call is metered on the shared Flux ledger: flux-billing/)
+export const POST = (req: Request) => withBillingRequest('glow', 'auto-edit', req, () => handle(req))

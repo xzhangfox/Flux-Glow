@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { HOST_LABEL, type Host } from '../../lib/show/avatars'
 import { avatarBadge } from '../../lib/video/overlays'
+import { tr } from '../../lib/i18n'
 
 // Captions from what's said in the clip, made on this computer: pick the
 // language (or let it tell), and they're added as caption text on the
@@ -27,7 +28,7 @@ export function SpeakerPicker({ value, choices, onPick, none }: { value: string;
   return (
     <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 py-0.5">
       {none && (
-        <button onClick={() => onPick('')} aria-pressed={value === ''} aria-label="No avatar" className={`rounded-full p-0.5 flex-shrink-0 ${value === '' ? 'ring-2 ring-primary' : ''}`}>
+        <button onClick={() => onPick('')} aria-pressed={value === ''} aria-label={tr('No avatar')} className={`rounded-full p-0.5 flex-shrink-0 ${value === '' ? 'ring-2 ring-primary' : ''}`}>
           <SpeakerAvatar who="" />
         </button>
       )}
@@ -77,7 +78,7 @@ export default function CaptionPanel({
   return (
     <div>
       <div className="flex items-center justify-between h-7 mb-2">
-        <span className="text-[13px] font-semibold text-white">Auto captions</span>
+        <span className="text-[13px] font-semibold text-white">{tr('Auto captions')}</span>
         {count > 0 && !busy && (
           <button onClick={onClear} className="h-7 px-2.5 rounded-full bg-danger/20 text-[11px] font-semibold text-danger">
             Remove {count}
@@ -87,17 +88,17 @@ export default function CaptionPanel({
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar mb-2.5">
         {CAPTION_LANGS.map((l) => (
           <button key={l.label} aria-pressed={lang === l.id} disabled={busy} onClick={() => onLang(l.id)} className={`h-7 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0 disabled:opacity-50 ${lang === l.id ? 'bg-primary text-black' : 'bg-white/[0.07] text-white/80'}`}>
-            {l.label}
+            {tr(l.label)}
           </button>
         ))}
       </div>
-      <div role="radiogroup" aria-label="Caption look" className="grid grid-cols-2 gap-1.5 mb-2.5">
+      <div role="radiogroup" aria-label={tr('Caption look')} className="grid grid-cols-2 gap-1.5 mb-2.5">
         {([
           [true, 'Pop-up words', 'a few words at a time, key words yellow'],
           [false, 'Full lines', 'one plain line at a time'],
         ] as const).map(([v, label, hint]) => (
           <button key={label} role="radio" aria-checked={pop === v} disabled={busy} onClick={() => onPop(v)} className={`rounded-xl px-2.5 py-2 text-left border transition-colors disabled:opacity-50 ${pop === v ? 'border-primary bg-primary/10' : 'border-white/10 bg-white/[0.04]'}`}>
-            <span className={`block text-[12px] font-bold ${pop === v ? 'text-primary' : 'text-white/85'}`}>{label}</span>
+            <span className={`block text-[12px] font-bold ${pop === v ? 'text-primary' : 'text-white/85'}`}>{tr(label)}</span>
             <span className="block text-[10.5px] text-white/50 leading-snug">{hint}</span>
           </button>
         ))}
@@ -108,7 +109,7 @@ export default function CaptionPanel({
           <SpeakerAvatar who="🤓" size={22} />
         </span>
         <span className="flex-1 min-w-0">
-          <span className="block text-[12px] font-bold text-white/85">Who's talking</span>
+          <span className="block text-[12px] font-bold text-white/85">{tr('Who\'s talking')}</span>
           <span className="block text-[10.5px] text-white/50 leading-snug">an avatar before each line: the animal head they wear, else an emoji per voice</span>
         </span>
         <span className={`w-9 h-5 rounded-full p-0.5 transition-colors flex-shrink-0 ${who ? 'bg-primary' : 'bg-white/15'}`}>
@@ -127,7 +128,7 @@ export default function CaptionPanel({
           </div>
           {open && (
             <div className="mt-2">
-              <p className="text-[10.5px] text-white/50 mb-1">Change this speaker's avatar on all their lines:</p>
+              <p className="text-[10.5px] text-white/50 mb-1">{tr('Change this speaker\'s avatar on all their lines:')}</p>
               <SpeakerPicker
                 value={open}
                 choices={choices.filter((c) => c === open || !speakers.some((s) => s.who === c))}
@@ -139,7 +140,7 @@ export default function CaptionPanel({
               />
             </div>
           )}
-          <p className="text-[10.5px] text-white/45 mt-1.5">Tap a caption on the video to fix who says that line.</p>
+          <p className="text-[10.5px] text-white/45 mt-1.5">{tr('Tap a caption on the video to fix who says that line.')}</p>
         </div>
       )}
       <button onClick={onMake} disabled={busy} className="w-full h-10 rounded-full bg-primary text-black text-[13px] font-bold disabled:opacity-60">
