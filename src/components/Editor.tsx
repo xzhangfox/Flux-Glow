@@ -1182,6 +1182,20 @@ export default function Editor({
     else onReset()
   }
 
+  // Back from another app or tab: a phone often takes the camera away in the
+  // background (the track ends, or stays muted), which left a frozen or black
+  // viewfinder until the camera was reopened by hand. Open it again then.
+  useEffect(() => {
+    if (!live || captured || recordingSince !== null || status === 'loading') return
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      const track = streamRef.current?.getVideoTracks()[0]
+      if (!track || track.readyState === 'ended' || track.muted) startLive()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [live, captured, recordingSince, status, startLive])
+
   // (whether this browser can encode the clip: the switch shows where it can)
   useEffect(() => {
     let on = true

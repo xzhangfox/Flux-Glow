@@ -384,6 +384,15 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const [outRate, setOutRate] = useState<BitrateTier>('recommended')
   const [space, setSpace] = useState<number | null>(null)
   const [exporting, setExporting] = useState<{ progress: number; started: number } | null>(null)
+  // (closing or reloading the tab mid-export throws the work away: the
+  // browser asks first)
+  const isExporting = exporting !== null
+  useEffect(() => {
+    if (!isExporting) return
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
+    addEventListener('beforeunload', ask)
+    return () => removeEventListener('beforeunload', ask)
+  }, [isExporting])
   const exportAbort = useRef<AbortController | null>(null)
   const [exported, setExported] = useState<ExportResult | null>(null)
   const dirty = useRef(false)
