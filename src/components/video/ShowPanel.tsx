@@ -109,7 +109,7 @@ export function ShowPanel({ cast = [], onHost, onEmotion, auto, onAuto, onBrain,
             )}
             <p className="text-[11px] text-white/60 mt-1.5 leading-snug">
               {auto.busy ?? auto.blocked ?? (auto.brain === 'gemini' && !auto.signedIn
-                ? 'Gemini needs your Flux account (2 Flux Tokens a clip): Auto edit asks you to sign in. On device is free.'
+                ? 'Gemini needs your Flux account (charged by actual usage, usually a few Flux Tokens a clip): Auto edit asks you to sign in. On device is free.'
                 : auto.brain === 'gemini'
                 ? 'Captions, laughs and faces found here; Gemini then listens to the whole episode and edits it like an editor would: the jokes that land (setup kept with the punchline), dull stretches cut, transitions where the topic changes, the cold open and the shorts. All on the tracks to change.'
                 : 'Captions, then a reaction, bubble, sound and effect wherever the hosts laugh, gasp, say something that calls for one… All on the tracks to change.')}

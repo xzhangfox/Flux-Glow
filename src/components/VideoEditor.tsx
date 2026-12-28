@@ -2436,7 +2436,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         </div>
       )}
 
-      {accountOpen && <AccountSheet why="The Gemini auto edit costs a little to run (1 Flux Token a clip), so it needs an account." onClose={() => setAccountOpen(false)} />}
+      {accountOpen && <AccountSheet why={zh ? 'Gemini 自动剪辑运行要花一点钱（按实际用量扣 Flux Tokens），所以要先登录。' : 'The Gemini auto edit costs a little to run (charged by actual usage in Flux Tokens), so it needs an account.'} onClose={() => setAccountOpen(false)} />}
       {toast && (
         <div key={toast.key} className="fg-toast absolute left-1/2 z-30 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 backdrop-blur-md text-xs font-medium text-white" style={{ top: '42%' }}>
           <IconCheck className="w-3.5 h-3.5 text-primary" />

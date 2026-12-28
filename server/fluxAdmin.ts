@@ -1,3 +1,4 @@
+import {rpc} from '../flux-billing/ledger.js';
 import { createHash } from 'node:crypto'
 import { AuthError, getUserRow, requireAdmin, rest, serverSupabaseToken, setUserData, SUPABASE_ANON_KEY, SUPABASE_URL } from './fluxAuth.js'
 
@@ -14,7 +15,7 @@ import { AuthError, getUserRow, requireAdmin, rest, serverSupabaseToken, setUser
 
 /** This app, as the ledger names it. */
 export const APP = 'glow'
-export const APP_NAMES: Record<string, string> = { nutrition: 'Flux Nutrition', career: 'Flux Career', finance: 'Flux Finance', glow: 'Flux Glow' }
+export const APP_NAMES: Record<string, string> = { nutrition: 'Flux Nutrition', career: 'Flux Career', finance: 'Flux Finance', scribe: 'Flux Scribe', path: 'Flux Path', trends: 'Flux Trends', glow: 'Flux Glow' }
 
 const GUEST_IDS = ['flux_guest_demo_v1']
 const KEEP_DAYS = 400
@@ -108,6 +109,9 @@ async function listUsers() {
     }
     spent.set(data.account, s)
   }
+  // New usage receipts are authoritative; legacy rows retain earlier spending/grants.
+  const metered = await rpc('admin_usage',{p_uid:null,p_app:APP}) as {uid:string;day:string;spent:number}[]
+  for(const row of metered){const old=spent.get(row.uid)||{d30:0,all:0,last:null};old.all+=Number(row.spent);if(row.day>=since)old.d30+=Number(row.spent);if(!old.last||row.day>old.last)old.last=row.day;spent.set(row.uid,old)}
   const admins = adminEmails()
   return users
     .filter((u) => isListed(u.id))
@@ -129,6 +133,8 @@ async function listUsers() {
 async function usageOf(uid: string) {
   const rows = (await (await rest(`plans?select=data&id=like.ledger-*-${hashOf(uid)}`)).json()) as { data?: LedgerDoc }[]
   const byApp = Object.fromEntries(rows.map((r) => r.data).filter((d): d is LedgerDoc => !!d && d.account === uid).map((d) => [d.app, d.days || {}]))
+  const metered=await rpc('admin_usage',{p_uid:uid,p_app:null}) as {app:string;day:string;spent:number;calls:number;f:Record<string,number>}[]
+  for(const row of metered){const days=(byApp[row.app]||={});const d=(days[row.day]||={spent:0,calls:0});d.spent+=Number(row.spent);d.calls+=Number(row.calls);d.f||={};for(const [key,value] of Object.entries(row.f||{}))d.f[key]=(d.f[key]||0)+Number(value)}
   return { app: APP, days: byApp[APP] || {}, apps: byApp }
 }
 
@@ -204,10 +210,11 @@ export async function handleAdmin(req: Request, path: string): Promise<Response 
         const n = b.delta !== undefined ? before + Math.trunc(Number(b.delta)) : Math.floor(Number(b.tokens))
         if (!Number.isFinite(n)) throw new AuthError(400, 'Invalid amount.')
         const after = Math.min(1_000_000, Math.max(0, n))
-        await setUserData(row.id, { ...row.data, tokens: after })
+        const updated = await rpc(b.delta !== undefined ? 'adjust_balance' : 'set_balance', b.delta !== undefined ? {p_uid:row.id,p_delta:Math.trunc(Number(b.delta))} : {p_uid:row.id,p_tokens:after})
+        const actualAfter = Number(updated.tokens)
         if (after !== before) await recordLedger(row.id, { granted: after - before })
         console.log(`[flux-admin] ${me.email} tokens ${row.id} ${before} -> ${after}`)
-        return reply({ tokens: after })
+        return reply({ tokens: actualAfter })
       }
       case 'POST admin/user': {
         const b = await body()

@@ -1,4 +1,5 @@
-import { GoogleGenAI, ThinkingLevel, type Part } from '@google/genai'
+import { GoogleGenAI, ThinkingLevel, type Part } from '../flux-billing/google.js'
+import { BillingError, withBillingRequest } from '../flux-billing/ledger.js'
 import { guardAi } from '../server/aiGuard.js'
 import { AuthError, requireBalance, requireUser, spendTokens } from '../server/fluxAuth.js'
 
@@ -12,10 +13,10 @@ import { AuthError, requireBalance, requireUser, spendTokens } from '../server/f
 // person should decide. Times come from the captions, not its ears.
 //
 // Only for a signed-in Flux account with tokens left, within the
-// per-account limits of server/aiGuard.ts; each review costs COST tokens.
+// per-account limits of server/aiGuard.ts; metered on the shared Flux
+// ledger (flux-billing/: the model's real usage).
 
 const MODEL = 'gemini-3-flash-preview'
-const COST = 2
 const MAX_AUDIO = 3_400_000 // bytes (the request itself must stay under Vercel's 4.5 MB)
 const AUDIO_TYPES = ['audio/ogg', 'audio/aac', 'audio/mpeg', 'audio/wav']
 const MAX_LINES = 2500
@@ -84,7 +85,7 @@ export function read(json: unknown): { lines: Line[]; names: string[]; vocab: st
   return { lines, names, vocab }
 }
 
-export async function POST(req: Request): Promise<Response> {
+async function handle(req: Request): Promise<Response> {
   try {
     const origin = req.headers.get('origin')
     if (origin && new URL(origin).host !== new URL(req.url).host) throw new AuthError(403, 'Not allowed from this site.')
@@ -122,6 +123,7 @@ export async function POST(req: Request): Promise<Response> {
         responseMimeType: 'application/json',
         responseJsonSchema: SCHEMA,
         thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+        maxOutputTokens: 32768,
       },
     })
     let parsed: { fixes?: { line: number; text?: string; who?: number; sure?: boolean; why?: string }[] }
@@ -142,12 +144,17 @@ export async function POST(req: Request): Promise<Response> {
         sure: f.sure === true,
         why: String(f.why ?? '').trim().slice(0, 40),
       }))
-    const tokens = await spendTokens(session.uid, COST, 'caption-review')
+    const tokens = await spendTokens(session.uid, 0, 'caption-review')
     return Response.json({ fixes, tokens })
   } catch (err) {
-    const status = err instanceof AuthError ? err.status : 502
+    // (a known refusal — signed out, out of tokens, the policy not accepted yet — keeps its status and words)
+    const known = err instanceof AuthError || err instanceof BillingError
+    const status = known ? err.status : 502
     if (status >= 500) console.error('[glow] captions', err)
-    const message = err instanceof AuthError ? err.message : 'Gemini couldn’t review the captions.'
+    const message = known ? err.message : 'Gemini couldn’t review the captions.'
     return Response.json({ error: message }, { status })
   }
 }
+
+// (every Gemini call is metered on the shared Flux ledger: flux-billing/)
+export const POST = (req: Request) => withBillingRequest('glow', 'caption-review', req, () => handle(req))

@@ -1,16 +1,34 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
+import { getPreferences, getServerPreferences, subscribe } from '../../flux-ui/ambient'
 import { currentUser, signIn, signOut, subscribeAccount } from '../lib/account'
 
-/** Sign in with a Flux account (or, signed in: who, tokens left, sign out). */
+/** Sign in with a Flux account (or, signed in: who, tokens left, sign out).
+ *  The same sheet as the family's Settings (flux-ui .fx-dialog): a native
+ *  modal dialog, Esc or a tap outside closes it, focus returns after. */
 export default function AccountSheet({ onClose, why }: { onClose: () => void; why?: string }) {
   const user = useSyncExternalStore(subscribeAccount, currentUser)
+  const zh = useSyncExternalStore(subscribe, getPreferences, getServerPreferences).language === 'zh'
+  const t = (en: string, cn: string) => (zh ? cn : en)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = dialog.current
+    if (!d) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!d.open) d.showModal()
+    return () => {
+      d.close()
+      opener?.focus({ preventScroll: true })
+    }
+  }, [])
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (busy) return
     setBusy(true)
     setError(null)
     try {
@@ -22,41 +40,82 @@ export default function AccountSheet({ onClose, why }: { onClose: () => void; wh
       setBusy(false)
     }
   }
-  const field = 'w-full h-11 px-3 rounded-xl bg-white/[0.06] border border-white/10 text-white text-[14px] placeholder:text-white/35 outline-none focus:border-primary/60'
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Flux account" className="w-full max-w-[360px] rounded-2xl bg-[#15183a] border border-white/10 p-5" onClick={(e) => e.stopPropagation()}>
+  const field =
+    'w-full h-12 px-4 rounded-[15px] bg-white/[0.04] border border-[var(--fx-border)] text-[var(--fx-text)] text-[15px] placeholder:text-[var(--fx-muted)] outline-none transition-colors focus:border-[var(--fx-accent)]'
+  const quiet = 'flex-1 min-h-[46px] rounded-[15px] border border-[var(--fx-border)] bg-white/[0.02] text-[var(--fx-muted)] text-[13px] font-semibold'
+  const main = 'flex-1 min-h-[46px] rounded-[15px] bg-[var(--fx-accent)] text-black text-[13px] font-semibold'
+  return createPortal(
+    <dialog
+      ref={dialog}
+      className="fx-dialog"
+      lang={zh ? 'zh' : 'en'}
+      aria-labelledby="glow-account-title"
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <header className="fx-settings-header">
+        <div>
+          <p className="fx-kicker">Flux Glow</p>
+          <h2 id="glow-account-title">{user ? t('Flux account', 'Flux 账号') : t('Sign in', '登录')}</h2>
+        </div>
+        <button type="button" className="fx-close" aria-label={t('Close', '关闭')} onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <div className="fx-settings-body">
         {user ? (
-          <>
-            <p className="text-white text-[15px] font-semibold">Signed in</p>
-            <p className="text-white/70 text-[13px] mt-1 break-all">{user.email}</p>
-            {user.tokens !== undefined && <p className="text-white/70 text-[13px] mt-0.5">{user.tokens} Flux Tokens left</p>}
-            <div className="flex gap-2 mt-5">
-              <button onClick={() => void signOut()} className="flex-1 h-10 rounded-xl bg-white/10 text-white/85 text-[13px] font-semibold">Sign out</button>
-              <button onClick={onClose} className="flex-1 h-10 rounded-xl bg-primary text-black text-[13px] font-semibold">Done</button>
+          <section>
+            <h3>{t('Signed in', '已登录')}</h3>
+            <p className="text-[15px] font-semibold break-all">{user.email}</p>
+            {user.tokens !== undefined && (
+              <p className="fx-note">
+                {t('Flux Tokens available', '可用 Flux Tokens')}: <b>{Math.round(user.tokens * 10) / 10}</b>
+              </p>
+            )}
+            <div className="flex gap-2.5 mt-5">
+              <button type="button" onClick={() => void signOut()} className={quiet}>
+                {t('Sign out', '退出登录')}
+              </button>
+              <button type="button" onClick={onClose} className={main}>
+                {t('Done', '完成')}
+              </button>
             </div>
-          </>
+          </section>
         ) : (
-          <form onSubmit={submit}>
-            <p className="text-white text-[15px] font-semibold">Sign in with your Flux account</p>
-            <p className="text-white/60 text-[12px] mt-1 leading-snug">
-              {why ?? 'AI features that cost money to run need an account.'} The same account as Flux, Flux Career and Flux Finance; everything else in Glow works without one.
+          <form onSubmit={submit} className="py-[22px]">
+            <p className="fx-note !mt-0">
+              {why ?? t('AI features that cost money to run need an account.', '需要付费运行的 AI 功能要先登录。')}{' '}
+              {t('The same account as the other Flux apps; everything else in Glow works without one.', '和其他 Flux 应用是同一个账号；Glow 其他功能不用登录。')}
             </p>
-            <input className={`${field} mt-4`} type="email" autoComplete="email" placeholder="Email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            <input className={`${field} mt-2`} type="password" autoComplete="current-password" placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            <label className="flex items-center gap-2 mt-3 text-[12.5px] text-white/75">
-              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-primary" />
-              Keep me signed in
+            <input className={`${field} mt-4`} type="email" autoComplete="email" placeholder={t('Email', '邮箱')} aria-label={t('Email', '邮箱')} value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <input className={`${field} mt-2.5`} type="password" autoComplete="current-password" placeholder={t('Password', '密码')} aria-label={t('Password', '密码')} value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <label className="flex items-center gap-2.5 mt-3.5 min-h-[32px] text-[13px] text-[var(--fx-muted)]">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="w-4 h-4 accent-[var(--fx-accent)]" />
+              {t('Keep me signed in', '保持登录')}
             </label>
-            {error && <p role="alert" className="text-[12.5px] text-rose-300 mt-3">{error}</p>}
-            <div className="flex gap-2 mt-4">
-              <button type="button" onClick={onClose} className="flex-1 h-10 rounded-xl bg-white/10 text-white/85 text-[13px] font-semibold">Not now</button>
-              <button type="submit" disabled={busy} className="flex-1 h-10 rounded-xl bg-primary text-black text-[13px] font-semibold disabled:opacity-60">{busy ? 'Signing in…' : 'Sign in'}</button>
+            {error && (
+              <p role="alert" className="text-[13px] text-rose-300 mt-3">
+                {error}
+              </p>
+            )}
+            <div className="flex gap-2.5 mt-4">
+              <button type="button" onClick={onClose} className={quiet}>
+                {t('Not now', '先不用')}
+              </button>
+              <button type="submit" disabled={busy} className={main}>
+                {busy ? t('Signing in…', '正在登录…') : t('Sign in', '登录')}
+              </button>
             </div>
-            <p className="text-white/45 text-[11px] mt-3 leading-snug">No account yet, or forgot the password? Do that in any other Flux app, then sign in here.</p>
+            <p className="fx-note">{t('No account yet, or forgot the password? Do that in any other Flux app, then sign in here.', '还没有账号或忘了密码？先在任意一个 Flux 应用里注册或找回，再回来登录。')}</p>
           </form>
         )}
       </div>
-    </div>
+    </dialog>,
+    document.body,
   )
 }

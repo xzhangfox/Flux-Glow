@@ -467,7 +467,7 @@ export default function CaptionStudio({ file: startFile, onClose, onEdit }: { fi
                 <span>
                   <span className="block text-[15px] font-bold">{t('Let the AI check it first', '让 AI 先初审一遍')}</span>
                   <span className="block text-[13px] leading-relaxed text-white/70">
-                    {t('It listens to the whole thing, fixes plain mistakes and marks what it isn’t sure of. Uses 2 Flux Tokens.', 'AI 听完整段，改掉明显的错字和同音字，把拿不准的地方标出来给你看。用 2 个 Flux Tokens。')}
+                    {t('It listens to the whole thing, fixes plain mistakes and marks what it isn’t sure of. Charged by actual usage.', 'AI 听完整段，改掉明显的错字和同音字，把拿不准的地方标出来给你看。按实际用量扣 Flux Tokens。')}
                   </span>
                 </span>
               </button>
@@ -673,7 +673,7 @@ export default function CaptionStudio({ file: startFile, onClose, onEdit }: { fi
                     {heard && (
                       <button onClick={() => void review(lines, k)} className="flex h-8 items-center gap-1 rounded-lg bg-primary/15 px-2.5 font-semibold text-primary">
                         <IconSparkle className="h-3.5 w-3.5" />
-                        {aiError ? t('Try again', '重试') : t('AI check (2 tokens)', 'AI 初审（2 tokens）')}
+                        {aiError ? t('Try again', '重试') : t('AI check', 'AI 初审')}
                       </button>
                     )}
                   </>

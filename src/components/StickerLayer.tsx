@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { hitSticker, type Sticker } from '../lib/stickers'
 import { IconClose, IconRotate } from './icons'
+import { tr } from '../lib/i18n'
 
 const MIN_W = 0.04
 const MAX_W = 1.6
@@ -145,7 +146,7 @@ export default function StickerLayer({
         >
           <div className="absolute -inset-1.5 rounded-md border-[1.5px] border-dashed border-white/90 shadow-[0_0_0_1px_rgba(0,0,0,0.35)]" />
           <button
-            aria-label="Delete sticker"
+            aria-label={tr('Delete sticker')}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onDelete(sel.id)}
             className="pointer-events-auto absolute -left-4 -top-4 w-7 h-7 rounded-full bg-white text-black flex items-center justify-center shadow-md"
@@ -153,7 +154,7 @@ export default function StickerLayer({
             <IconClose className="w-3.5 h-3.5" />
           </button>
           <button
-            aria-label="Rotate and resize sticker"
+            aria-label={tr('Rotate and resize sticker')}
             onPointerDown={(e) => {
               e.stopPropagation()
               const p = local(e)

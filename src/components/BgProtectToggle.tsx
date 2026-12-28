@@ -1,4 +1,5 @@
 // The background-protection switch shown while reshaping (Shape, Looks):
+import { tr } from '../lib/i18n'
 // on, only the person is warped and the background beside them stays put
 // (see lib/bgProtect.ts).
 export default function BgProtectToggle({ on, onChange, disabled }: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
@@ -6,8 +7,8 @@ export default function BgProtectToggle({ on, onChange, disabled }: { on: boolea
     <button
       role="switch"
       aria-checked={on}
-      aria-label="Background protection"
-      title="Keep the background beside you from bending when reshaping"
+      aria-label={tr('Background protection')}
+      title={tr('Keep the background beside you from bending when reshaping')}
       onClick={() => onChange(!on)}
       disabled={disabled}
       className="flex items-center gap-1.5 h-7 pl-2.5 pr-1 rounded-full bg-white/[0.07] text-[11px] font-medium text-white/80 disabled:opacity-30 transition active:scale-95"

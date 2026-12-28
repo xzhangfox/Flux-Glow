@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import Slider from './Slider'
 import { FADE_RIGHT_STYLE, useScrollFade } from './useScrollFade'
 import { IconBack, IconRefresh } from './icons'
+import { useTr } from '../lib/i18n'
 
 export interface AdjustItem {
   key: string
@@ -38,6 +39,7 @@ function resetItem(item: AdjustItem) {
 // `extra`: a control in the header beside Reset (Shape's background
 // protection), there at every level, sliders included.
 export default function AdjustPanel({ title, items, disabled, tabs, extra }: { title: string; items: AdjustItem[]; disabled?: boolean; tabs?: boolean; extra?: ReactNode }) {
+  const tr = useTr()
   const [path, setPath] = useState<string[]>([])
   const [tab, setTab] = useState(items[0]?.key)
   const rowRef = useRef<HTMLDivElement>(null)
@@ -65,13 +67,13 @@ export default function AdjustPanel({ title, items, disabled, tabs, extra }: { t
           {depth > 0 && (
             <button
               onClick={() => setPath((p) => p.slice(0, -1))}
-              aria-label="Back"
+              aria-label={tr('Back')}
               className="w-7 h-7 -ml-1 rounded-full flex items-center justify-center text-white/80 hover:bg-white/10 transition"
             >
               <IconBack className="w-4 h-4" />
             </button>
           )}
-          <span className="text-[13px] font-semibold text-white truncate">{[title, ...trail.slice(tabItem && !showingSlider ? 1 : 0).map((t) => t.label)].join(' · ')}</span>
+          <span className="text-[13px] font-semibold text-white truncate">{[title, ...trail.slice(tabItem && !showingSlider ? 1 : 0).map((t) => tr(t.label))].join(' · ')}</span>
         </div>
         <div className="flex items-center gap-3 flex-shrink-0">
           {extra}
@@ -81,14 +83,14 @@ export default function AdjustPanel({ title, items, disabled, tabs, extra }: { t
             className="flex items-center gap-1 text-[11px] font-medium text-white/70 hover:text-white disabled:opacity-30 transition"
           >
             <IconRefresh className="w-3.5 h-3.5" />
-            Reset
+            {tr('Reset')}
           </button>
         </div>
       </div>
 
       {showingSlider ? (
         <Slider
-          label={current.label}
+          label={tr(current.label)}
           value={current.value ?? 0}
           defaultValue={current.defaultValue ?? 0}
           onChange={(v) => current.onChange?.(v)}
@@ -112,7 +114,7 @@ export default function AdjustPanel({ title, items, disabled, tabs, extra }: { t
                   }}
                   className={`relative flex-shrink-0 h-7 px-3 rounded-full text-[11.5px] font-semibold transition ${on ? 'bg-primary text-black' : 'bg-white/[0.07] text-white/75'}`}
                 >
-                  {t.label}
+                  {tr(t.label)}
                   {!on && isChanged(t) && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-primary ring-2 ring-black/60" />}
                 </button>
               )
@@ -126,7 +128,7 @@ export default function AdjustPanel({ title, items, disabled, tabs, extra }: { t
               <button
                 key={item.key}
                 onClick={() => setPath((p) => [...p, item.key])}
-                aria-label={item.children ? `${item.label} options` : `Adjust ${item.label}`}
+                aria-label={item.children ? tr('{0} options', [tr(item.label)]) : tr('Adjust {0}', [tr(item.label)])}
                 className="flex flex-col items-center gap-1.5 flex-shrink-0 w-[3.6rem]"
               >
                 <span
@@ -137,7 +139,7 @@ export default function AdjustPanel({ title, items, disabled, tabs, extra }: { t
                   {item.icon}
                   {changed && <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-primary ring-2 ring-black/60" />}
                 </span>
-                <span className={`text-[10.5px] font-medium leading-none whitespace-nowrap ${changed ? 'text-primary' : 'text-white/80'}`}>{item.label}</span>
+                <span className={`text-[10.5px] font-medium leading-none whitespace-nowrap ${changed ? 'text-primary' : 'text-white/80'}`}>{tr(item.label)}</span>
               </button>
             )
           })}

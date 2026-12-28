@@ -3,6 +3,7 @@ import { extFor, saveBlob, shareBlob, timestampedName } from '../lib/save'
 import type { EditParams } from '../lib/pipeline'
 import type { RecordView } from '../lib/video/render'
 import { IconCheck, IconClose, IconDownload, IconPause, IconPlay, IconShare, IconSpinner, IconWand } from './icons'
+import { tr } from '../lib/i18n'
 
 // A finished video, played back before anything is saved: watch it first,
 // then save it, share it, take it into the editor, or throw it away. Shown
@@ -176,15 +177,15 @@ export default function VideoReview({
       </div>
 
       <div className="absolute inset-x-0 flex items-center justify-between px-3" style={{ top: 'max(0.75rem, env(safe-area-inset-top))' }}>
-        <button aria-label={closeLabel} onClick={close} className="h-10 w-10 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center">
+        <button aria-label={tr(closeLabel)} onClick={close} className="h-10 w-10 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center">
           <IconClose className="w-5 h-5" />
         </button>
         <button
-          aria-label={muted ? 'Sound on' : 'Sound off'}
+          aria-label={tr(muted ? 'Sound on' : 'Sound off')}
           onClick={() => setMuted((m) => !m)}
           className={`h-10 px-3.5 rounded-full backdrop-blur-md text-[11px] font-semibold ${muted ? 'bg-black/45 text-white' : 'bg-primary text-black'}`}
         >
-          {muted ? 'Tap for sound' : 'Sound on'}
+          {tr(muted ? 'Tap for sound' : 'Sound on')}
         </button>
       </div>
 
@@ -195,10 +196,10 @@ export default function VideoReview({
             <div className="flex items-center justify-between text-[11px] text-white/70 mb-1.5">
               <span className="flex items-center gap-1.5">
                 <IconSpinner className="w-3 h-3 animate-spin text-primary" />
-                Full quality · {render.label}… {Math.round(render.progress * 100)}%
+                {tr('Full quality · {0}… {1}%', [tr(render.label), Math.round(render.progress * 100)])}
               </span>
               <button onClick={useQuick} className="text-white/55 hover:text-white font-medium">
-                Use live version
+                {tr('Use live version')}
               </button>
             </div>
             <div className="h-1 rounded-full bg-white/10 overflow-hidden">
@@ -206,9 +207,9 @@ export default function VideoReview({
             </div>
           </div>
         )}
-        {render === 'done' && hdOut && <p className="text-[11px] text-white/60 mb-2.5 text-center">Full quality · camera frame rate</p>}
+        {render === 'done' && hdOut && <p className="text-[11px] text-white/60 mb-2.5 text-center">{tr('Full quality · camera frame rate')}</p>}
         <div className="flex items-center gap-3 mb-4">
-          <button aria-label={playing ? 'Pause' : 'Play'} onClick={toggle} className="text-white">
+          <button aria-label={tr(playing ? 'Pause' : 'Play')} onClick={toggle} className="text-white">
             {playing ? <IconPause className="w-5 h-5" /> : <IconPlay className="w-5 h-5" />}
           </button>
           <input
@@ -217,7 +218,7 @@ export default function VideoReview({
             max={Number.isFinite(duration) && duration > 0 ? duration : 1}
             step={0.01}
             value={time}
-            aria-label="Position"
+            aria-label={tr('Position')}
             onChange={(e) => {
               const v = videoRef.current
               if (v) v.currentTime = Number(e.target.value)
@@ -232,14 +233,14 @@ export default function VideoReview({
           {onEdit && (
             <button onClick={() => onEdit(hdOut?.clean)} className="h-12 px-5 rounded-full bg-white/10 text-white text-sm font-semibold flex items-center gap-2">
               <IconWand className="w-[18px] h-[18px]" />
-              {editLabel}
+              {tr(editLabel)}
             </button>
           )}
           <button onClick={save} disabled={!shareFile} className="h-12 px-6 rounded-full bg-primary text-black text-sm font-semibold flex items-center gap-2 shadow-glow disabled:opacity-60">
             {!shareFile ? <IconSpinner className="w-[18px] h-[18px] animate-spin" /> : saved ? <IconCheck className="w-[18px] h-[18px]" /> : <IconDownload className="w-[18px] h-[18px]" />}
-            {rendering ? 'Rendering…' : !shareFile ? 'Preparing…' : saved ? 'Saved' : 'Save'}
+            {tr(rendering ? 'Rendering…' : !shareFile ? 'Preparing…' : saved ? 'Saved' : 'Save')}
           </button>
-          <button aria-label="Share" onClick={share} disabled={!shareFile} className="h-12 w-12 rounded-full bg-white/10 text-white flex items-center justify-center disabled:opacity-40">
+          <button aria-label={tr('Share')} onClick={share} disabled={!shareFile} className="h-12 w-12 rounded-full bg-white/10 text-white flex items-center justify-center disabled:opacity-40">
             <IconShare className="w-5 h-5" />
           </button>
         </div>
@@ -248,21 +249,21 @@ export default function VideoReview({
       {toast && (
         <div key={toast.key} className="fg-toast absolute left-1/2 z-30 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-black/75 backdrop-blur-md text-xs font-medium text-white" style={{ top: '42%' }}>
           <IconCheck className="w-3.5 h-3.5 text-primary" />
-          {toast.text}
+          {tr(toast.text)}
         </div>
       )}
 
       {askDiscard && (
         <div className="absolute inset-0 z-40 bg-black/60 flex items-end justify-center" onClick={() => setAskDiscard(false)}>
           <div className="fg-panel w-full max-w-md rounded-t-[22px] bg-surface border-t border-white/10 px-5 pt-5" style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }} onClick={(e) => e.stopPropagation()}>
-            <p className="text-white text-[15px] font-semibold mb-1">Discard this video?</p>
-            <p className="text-white/60 text-[12px] mb-4">It hasn't been saved. This can't be undone.</p>
+            <p className="text-white text-[15px] font-semibold mb-1">{tr('Discard this video?')}</p>
+            <p className="text-white/60 text-[12px] mb-4">{tr("It hasn't been saved. This can't be undone.")}</p>
             <div className="flex gap-3">
               <button onClick={() => setAskDiscard(false)} className="flex-1 h-11 rounded-full bg-white/10 text-white text-sm font-semibold">
-                Keep
+                {tr('Keep')}
               </button>
               <button onClick={onClose} className="flex-1 h-11 rounded-full bg-danger text-white text-sm font-semibold">
-                Discard
+                {tr('Discard')}
               </button>
             </div>
           </div>

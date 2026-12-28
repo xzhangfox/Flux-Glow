@@ -1,6 +1,7 @@
+import {bindBillingUser,configureBilling,legacyBalance,wallet,handleBilling,rpc,sameOrigin} from '../flux-billing/ledger.js';
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
-import { featureOf, handleAdmin, recordLedger } from './fluxAdmin.js'
 import { allow, clientIp } from './rateLimit.js'
+import { featureOf, handleAdmin, recordLedger } from './fluxAdmin.js'
 
 // Flux accounts, checked on the server. Shared by Flux, Flux Career and
 // Flux Finance (one copy in each repo — keep them in sync).
@@ -45,7 +46,7 @@ const GUEST_ID = 'flux_guest_demo_v1'
 const PROTECTED = ['password', 'tokens', 'isAdmin', 'is_admin', 'role', 'passwordReset', 'termsAcceptedAt', 'termsVersion']
 /** The Terms of Service and Privacy Policy a new account agrees to (their
  *  "last updated" date, as shown in each app). */
-const TERMS_VERSION = '2026-10-13'
+const TERMS_VERSION = '2026-12-21'
 
 export class AuthError extends Error {
   status: number
@@ -130,7 +131,7 @@ export async function rest(path: string, init: RequestInit = {}) {
   const headers = dbHeaders(init.headers)
   if (init.body) headers.set('Content-Type', 'application/json')
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers })
-  if (!res.ok) {
+  if (!res.ok && !path.startsWith('rpc/flux_billing_')) {
     console.error('[flux-auth] supabase', res.status, (await res.text()).slice(0, 300))
     throw new AuthError(502, 'The account service is unavailable — please try again.')
   }
@@ -394,6 +395,7 @@ export function requireUser(cookieHeader: string | null | undefined): Session {
   const s = readSession(cookieHeader)
   if (!s) throw new AuthError(401, 'Please sign in.')
   if (s.guest) throw new AuthError(403, 'AI features need an account — the guest demo is read-only.')
+  bindBillingUser(s.uid)
   return s
 }
 
@@ -415,23 +417,19 @@ function userToken(s: Pick<Session, 'uid' | 'email' | 'admin'>) {
 // ---- Token balance --------------------------------------------------------
 
 /** Atomically-enough deducts `cost` tokens; returns the new balance. */
-export async function spendTokens(uid: string, cost: number, feature?: string) {
-  if (!Number.isFinite(cost) || cost < 0 || cost > 100) throw new AuthError(400, 'Invalid cost.')
-  const row = await getUserRow(uid)
-  if (!row) throw new AuthError(404, 'Account not found.')
-  const balance = Number(row.data.tokens) || 0
-  if (balance < cost) throw new AuthError(402, `Insufficient Flux Tokens. Required: ${cost}, available: ${balance}.`)
-  await setUserData(uid, { ...row.data, tokens: balance - cost })
-  // (what it was spent on, for the admin's view of the account: server/fluxAdmin.ts)
-  if (cost > 0) await recordLedger(uid, { spent: cost, feature })
-  return balance - cost
-}
+export async function spendTokens(uid: string, _cost: number, _feature?: string) { return legacyBalance(uid); }
 
 /** For AI endpoints that don't charge per call themselves: refuse when the
  *  account has run out. */
-export async function requireBalance(uid: string) {
-  const row = await getUserRow(uid)
-  if (!row || (Number(row.data.tokens) || 0) <= 0) throw new AuthError(402, 'Out of Flux Tokens.')
+export async function requireBalance(uid: string): Promise<UserRow> {
+  // (the balance, the AI levels and the fine-tracking switches only — not the whole account, shared by every Flux
+  //  app, for every AI request; the switches decide whether a scan or entry also gets its USDA nutrients)
+  const rows = (await (await rest(`users?select=id,tokens:data->tokens,aiLevels:data->profile->aiLevels,fineNutrition:data->profile->fineNutrition,waterTracking:data->profile->waterTracking,lifeStage:data->profile->lifeStage&id=eq.${encodeURIComponent(uid)}`)).json()) as { id: string; tokens?: unknown; aiLevels?: unknown; fineNutrition?: unknown; waterTracking?: unknown; lifeStage?: unknown }[]
+  const r = rows[0]
+  const balance = await wallet(uid)
+  if (r) r.tokens = balance.availableTokens
+  if (!r || (Number(r.tokens) || 0) <= 0) throw new AuthError(402, 'Out of Flux Tokens.')
+  return { id: r.id, data: { tokens: r.tokens, profile: { aiLevels: r.aiLevels, fineNutrition: r.fineNutrition, waterTracking: r.waterTracking, lifeStage: r.lifeStage } } }
 }
 
 // ---- Abuse limits ----------------------------------------------------------
@@ -476,7 +474,7 @@ function reply(body: Json, status = 200, cookie?: string) {
 async function signedIn(row: UserRow, remember: boolean, guest = false) {
   const email = String(row.data.email || '')
   const s = { uid: row.id, email, admin: !guest && isAdminEmail(email), guest }
-  return reply({ user: publicUser(row), ...userToken(s) }, 200, sessionCookie(s, remember))
+  return reply({ user: publicUser(row), isAdmin: s.admin, ...userToken(s) }, 200, sessionCookie(s, remember))
 }
 
 export interface AuthOptions {
@@ -495,7 +493,9 @@ export interface AuthOptions {
  * part after /api/, e.g. "auth/login". Returns null for other paths.
  */
 export async function handleAuth(req: Request, path: string, opts: AuthOptions = {}): Promise<Response | null> {
+  if (!['GET','HEAD','OPTIONS'].includes(req.method) && !sameOrigin(req.headers)) return reply({error:'Request origin is not allowed.'},403)
   // (the admin console: server/fluxAdmin.ts)
+  if (path.startsWith('billing/')) { try { return await handleBilling(req,requireUser(req.headers.get('cookie')).uid) } catch(e:any) { return reply({error:e.message},e.status||503) } }
   if (path.startsWith('admin/')) return handleAdmin(req, path)
   try {
     const cookie = req.headers.get('cookie')
@@ -595,7 +595,7 @@ export async function handleAuth(req: Request, path: string, opts: AuthOptions =
         if (!s) return reply({ user: null })
         const row = await getUserRow(s.uid)
         if (!row) return reply({ user: null }, 200, clearCookie())
-        return reply({ user: publicUser(row), ...userToken(s) })
+        return reply({ user: publicUser(row), isAdmin: s.admin, ...userToken(s) })
       }
       case 'DELETE auth/session':
         return reply({ ok: true }, 200, clearCookie())
@@ -608,7 +608,7 @@ export async function handleAuth(req: Request, path: string, opts: AuthOptions =
         return null
     }
   } catch (err) {
-    const status = err instanceof AuthError ? err.status : 500
+    const status = typeof (err as any)?.status === 'number' ? (err as any).status : 500
     if (status >= 500) console.error('[flux-auth]', err)
     return reply({ error: err instanceof Error ? err.message : String(err) }, status)
   }
@@ -617,7 +617,7 @@ export async function handleAuth(req: Request, path: string, opts: AuthOptions =
 /** Express adapter: mounts handleAuth on an app (express.json() first). */
 export function mountAuth(app: { use: (fn: (req: any, res: any, next: () => void) => void) => void }, opts: AuthOptions = {}) {
   app.use(async (req, res, next) => {
-    const m = /^\/api\/((?:auth|tokens|admin)\/[\w/-]+)/.exec(req.originalUrl || req.url || '')
+    const m = /^\/api\/((?:auth|tokens|admin|billing)\/[\w/-]+)/.exec(req.originalUrl || req.url || '')
     if (!m) return next()
     const init: RequestInit = { method: req.method, headers: req.headers as Record<string, string> }
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'DELETE') init.body = JSON.stringify(req.body ?? {})
@@ -639,3 +639,5 @@ export function expressUser(req: any, res: any): Session | null {
     return null
   }
 }
+
+configureBilling(rest);

@@ -117,9 +117,11 @@ export type SkyFrame = SkyEnv & { milk: RGB; top: RGB };
  *  where a bright cloud drifts behind it. */
 const VEIL = [14, 60, 124];
 
-type Opts = { clouds?: string; drops?: HTMLCanvasElement | null; onEnv?: (f: SkyFrame) => void };
+type Opts = { clouds?: string; drops?: HTMLCanvasElement | null; onEnv?: (f: SkyFrame) => void;
+  /** While something matching this is on the page (a screen that covers the sky, or a modal over it), the sky holds still. */
+  pauseWhen?: string };
 
-export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clouds.webp', drops: dropCanvas = null, onEnv = () => {} }: Opts = {}) {
+export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clouds.webp', drops: dropCanvas = null, onEnv = () => {}, pauseWhen = '' }: Opts = {}) {
   const ctx = canvas.getContext('2d')!;
   const dctx = dropCanvas?.getContext('2d') ?? null;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -127,7 +129,14 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
   const cloudDeck = createClouds(clouds), glass = createGlass();
   const sprite = document.createElement('canvas'); sprite.width = sprite.height = SPRITE;
   let variant = 'classic'; drawSprite(sprite, variant);
-  let W = 0, H = 0, raf = 0, last = 0, t = 0, running = false, envAt = 0;
+  let W = 0, H = 0, raf = 0, last = 0, t = 0, running = false, envAt = 0, glassDirty = true, touched = -1e9, coverAt = -1e9, covered = false;
+  // How often the sky is repainted: it drifts slowly behind the frost, so
+  // 30 times a second is as smooth as 60 there; and while a finger is on
+  // the page (scrolling, tapping, dragging) it steps aside to 15, so the
+  // page answers first.
+  const STEP = 1000 / 30, BUSY_STEP = 1000 / 15, BUSY_MS = 700;
+  const onTouch = () => { touched = performance.now(); };
+  const TOUCH_EVENTS = ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'wheel', 'scroll'] as const;
   let env = environment(), rain = env.rain, fog = env.fog;
   let drops: { x: number; y: number; r: number; vy: number; stick: number; age: number }[] = [];
   const stars = Array.from({ length: 140 }, (_, i) => [hash(i * 3.1), hash(i * 7.7) * 0.75, 0.4 + hash(i * 1.3) * 1.1, hash(i * 9.2) * 6.28]);
@@ -135,11 +144,16 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
   const b = { state: 'idle' as 'idle' | 'enter' | 'rest' | 'leave', wait: forced ? 1.5 : rand(10, 25), t: 0, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, angle: 0, phase: 0, flap: 0.4, rest: 0, restAngle: 0, span: 90, wobble: rand(0, 9) };
 
   function resize() {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
     W = innerWidth; H = innerHeight;
-    for (const [c, x] of [[canvas, ctx], [dropCanvas, dctx]] as const) {
+    // The sky is only ever seen through the frost (or, in a porthole, as
+    // soft clouds), so it is drawn a pixel to a CSS pixel: a quarter of the
+    // work on a 2x screen, and nothing to see. The beads on the glass are
+    // in front of it, sharp, and keep the screen's pixels.
+    for (const [c, x, most] of [[canvas, ctx, 1], [dropCanvas, dctx, 2]] as const) {
+      const dpr = Math.min(devicePixelRatio || 1, most);
       if (c && x) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0); }
     }
+    glassDirty = true;
   }
 
   function spawn() {
@@ -202,7 +216,14 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
 
   let stopWeather: (() => void) | null = null, stopPreferences: (() => void) | null = null;
   function frame(now: number) {
-    const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now; t += reduced ? 0 : dt;
+    if (!reduced) {
+      raf = requestAnimationFrame(frame);
+      // (a few ms early is on time: frames don't land exactly)
+      if (last && now - last < (now - touched < BUSY_MS ? BUSY_STEP : STEP) - 4) return;
+      if (pauseWhen && now - coverAt > 400) { coverAt = now; covered = !!document.querySelector(pauseWhen); }
+      if (covered) { last = now; return; }
+    }
+    const dt = Math.min(0.12, (now - (last || now)) / 1000); last = now; t += reduced ? 0 : dt;
     if (now - envAt > 30e3 || !envAt) { envAt = now; env = environment(); }
     rain = approach(rain, env.rain, 2.5, dt || 1); fog = approach(fog, env.fog, 3, dt || 1);
     const p = palette(env.hour), night = env.night, grey = [0.27, 0.32, 0.4];
@@ -256,9 +277,14 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
     if (dctx) {
       // The glass in front of the frost: mist, ice flowers and finger
       // writing on frosty or snowy days (winter.ts), then the rain beads.
-      dctx.clearRect(0, 0, W, H);
-      glass.paint(dctx, W, H, now / 1000, env.frost, canvas);
-      if (!reduced) stepDrops(dt);
+      // A bare pane is cleared once and then left alone (a canvas that is
+      // repainted, even with nothing, is sent to the screen again).
+      if (env.frost > .02 || rain > .02 || drops.length) {
+        dctx.clearRect(0, 0, W, H);
+        glass.paint(dctx, W, H, now / 1000, env.frost, canvas);
+        if (!reduced) stepDrops(dt);
+        glassDirty = true;
+      } else if (glassDirty) { dctx.clearRect(0, 0, W, H); glassDirty = false; }
     }
     // The frost itself takes the sky's colour too.
     const milk = p.milk.map((v, i) => mix(v, grey[i] * 0.9, rain * 0.25));
@@ -266,7 +292,6 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
       Object.assign(canvas.dataset,{weather:env.weather,snow:String(env.snow),frost:String(env.frost)});
     }
     onEnv({ ...env, rain, fog, milk, top });
-    raf = reduced ? 0 : requestAnimationFrame(frame);
   }
 
   const onVis = () => {
@@ -281,12 +306,14 @@ export function createSky(canvas: HTMLCanvasElement, { clouds = '/themes/sky_clo
       stopWeather = startWeatherService();
       stopPreferences = subscribe(() => { envAt = 0; if (running && reduced) frame(performance.now()); });
       addEventListener('resize', onResize); document.addEventListener('visibilitychange', onVis);
+      for (const e of TOUCH_EVENTS) addEventListener(e, onTouch, { passive: true, capture: true });
       last = 0; envAt = 0; raf = requestAnimationFrame(frame);
     },
     stop() {
       running = false; cancelAnimationFrame(raf); raf = 0;
       stopWeather?.(); stopWeather = null; stopPreferences?.(); stopPreferences = null;
       removeEventListener('resize', onResize); document.removeEventListener('visibilitychange', onVis);
+      for (const e of TOUCH_EVENTS) removeEventListener(e, onTouch, { capture: true });
       ctx.clearRect(0, 0, W, H); dctx?.clearRect(0, 0, W, H); drops = [];
     },
   };
