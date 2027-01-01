@@ -52,6 +52,18 @@ export interface AccessoryFit {
    *  way the hoop loops out from it (out and down, round the ear's edge),
    *  and the hoop's axis. */
   pierce: { hole: N3; dir: N3; axis: N3 }
+  /** The ears' distance field sampled on a grid, so what's worn on the
+   *  head can be pushed off them (a hat dented round an ear, not pierced
+   *  by it). None for heads whose ears aren't in the sculpt. */
+  ears?: Grid
+}
+
+/** A distance field sampled on a box grid (plain numbers, for the worker). */
+export interface Grid {
+  min: N3
+  n: N3
+  cell: number
+  data: Float32Array
 }
 
 /** The head's shape, as the fitting needs it. */
@@ -73,6 +85,85 @@ export interface HeadShape {
   furLen: number
   /** Where an earring goes, when it isn't one of `ears`. */
   pierce?: { hole: V3; dir: V3; axis: V3 }
+  /** The ears alone, as a distance field. */
+  earField?: F
+}
+
+/** Samples `f` round the ears. */
+function sampleEars(s: HeadShape): Grid | undefined {
+  if (!s.earField || !s.ears.length) return undefined
+  const lo = V(Infinity, Infinity, Infinity)
+  const hi = V(-Infinity, -Infinity, -Infinity)
+  for (const e of s.ears)
+    for (const p of [e.base, e.base.clone().addScaledVector(e.up, e.h)]) {
+      lo.min(p)
+      hi.max(p)
+    }
+  const pad = 0.55
+  lo.subScalar(pad)
+  hi.addScalar(pad)
+  const cell = 0.03
+  const n: N3 = [Math.ceil((hi.x - lo.x) / cell) + 1, Math.ceil((hi.y - lo.y) / cell) + 1, Math.ceil((hi.z - lo.z) / cell) + 1]
+  const data = new Float32Array(n[0] * n[1] * n[2])
+  for (let k = 0; k < n[2]; k++)
+    for (let j = 0; j < n[1]; j++)
+      for (let i = 0; i < n[0]; i++) data[(k * n[1] + j) * n[0] + i] = s.earField(lo.x + i * cell, lo.y + j * cell, lo.z + k * cell)
+  return { min: arr(lo), n, cell, data }
+}
+
+/** The grid's value at (x, y, z), trilinear; far away outside it, big. */
+function sampleGrid(g: Grid, x: number, y: number, z: number) {
+  const fx = (x - g.min[0]) / g.cell
+  const fy = (y - g.min[1]) / g.cell
+  const fz = (z - g.min[2]) / g.cell
+  if (fx < 0 || fy < 0 || fz < 0 || fx >= g.n[0] - 1 || fy >= g.n[1] - 1 || fz >= g.n[2] - 1) return 1
+  const i = Math.floor(fx)
+  const j = Math.floor(fy)
+  const k = Math.floor(fz)
+  const tx = fx - i
+  const ty = fy - j
+  const tz = fz - k
+  const at = (a: number, b: number, c: number) => g.data[((k + c) * g.n[1] + (j + b)) * g.n[0] + (i + a)]
+  const l = (a: number, b: number, t: number) => a + (b - a) * t
+  return l(l(l(at(0, 0, 0), at(1, 0, 0), tx), l(at(0, 1, 0), at(1, 1, 0), tx), ty), l(l(at(0, 0, 1), at(1, 0, 1), tx), l(at(0, 1, 1), at(1, 1, 1), tx), ty), tz)
+}
+
+/** Pushes every vertex of the meshes in `group` that's within `margin` of
+ *  an ear out to that distance, easing off beyond it, so soft things worn
+ *  on the head (hats, caps) fold round the ears instead of being pierced. */
+function clearEars(group: THREE.Object3D, g: Grid | undefined, margin: number) {
+  if (!g) return
+  const p = V(0, 0, 0)
+  const e = g.cell * 0.5
+  group.updateMatrixWorld(true)
+  const inv = new THREE.Matrix4()
+  group.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    // (in the group's space: the mesh's own offset applied and taken off again)
+    const m = mesh.matrix
+    inv.copy(m).invert()
+    const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute
+    let moved = false
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(m)
+      const d = sampleGrid(g, p.x, p.y, p.z)
+      const soft = margin * 1.6
+      if (d >= soft) continue
+      // (a smooth ramp: full push inside `margin`, none by `soft`)
+      const push = d < margin ? margin - d + (soft - margin) * 0.25 : ((soft - d) ** 2 / (soft - margin)) * 0.25
+      const n = V(sampleGrid(g, p.x + e, p.y, p.z) - sampleGrid(g, p.x - e, p.y, p.z), sampleGrid(g, p.x, p.y + e, p.z) - sampleGrid(g, p.x, p.y - e, p.z), sampleGrid(g, p.x, p.y, p.z + e) - sampleGrid(g, p.x, p.y, p.z - e))
+      if (n.lengthSq() < 1e-12) continue
+      p.addScaledVector(n.normalize(), push).applyMatrix4(inv)
+      pos.setXYZ(i, p.x, p.y, p.z)
+      moved = true
+    }
+    if (moved) {
+      pos.needsUpdate = true
+      mesh.geometry.computeVertexNormals()
+      mesh.geometry.computeBoundingSphere()
+    }
+  })
 }
 
 /** From `from`, along `dir`, to where `f` drops below zero. */
@@ -132,11 +223,38 @@ function loopOnHead(s: HeadShape, axis: V3, polar: number, n: number, lift: numb
   return dirs.map((d, i) => s.centre.clone().addScaledVector(d, r[i] + lift))
 }
 
+/** A loop for a hat's brim, as loopOnHead, but narrowed (from `polar`
+ *  down) until neither it nor the crown rising `height` (× its radius)
+ *  above it runs into an ear: a hat perches between the ears rather than
+ *  through them. */
+function brimBetweenEars(s: HeadShape, axis: V3, polar: number, n: number, lift: number, smooth: number, height: number, least = 0.3) {
+  const a = axis.clone().normalize()
+  for (let p = polar; ; p -= 0.025) {
+    const ring = loopOnHead(s, axis, p, n, lift, smooth)
+    if (!s.earField || p <= least) return ring
+    const centre = ring.reduce((c, q) => c.add(q), V(0, 0, 0)).multiplyScalar(1 / ring.length)
+    const radius = ring.reduce((r, q) => r + q.distanceTo(centre), 0) / ring.length
+    let clear = true
+    for (const t of [0, 0.2, 0.4]) {
+      for (const q of ring) {
+        const at = q.clone().sub(centre).multiplyScalar((1 - t) ** 0.85 * (1 + 0.12 * Math.sin(Math.PI * Math.min(1, t * 1.8)))).add(centre).addScaledVector(a, radius * height * t)
+        if (s.earField(at.x, at.y, at.z) < 0.02 + radius * 0.2 * t) {
+          clear = false
+          break
+        }
+      }
+      if (!clear) break
+    }
+    if (clear) return ring
+  }
+}
+
 export function fitAccessories(s: HeadShape): AccessoryFit {
   // ---- Hat: perched on the crown, tipped to one side and a
   // little back, its brim laid round the head between the ears.
-  const hatAxis = V(0.26, 1, 0.1).normalize()
-  const hatRing = loopOnHead(s, hatAxis, 0.57, 48, -0.02, 5)
+  // (with ears: straighter, between them, its tip flopping back)
+  const hatAxis = (s.earField ? V(0.06, 1, 0.16) : V(0.26, 1, 0.1)).normalize()
+  const hatRing = brimBetweenEars(s, hatAxis, 0.57, 48, -0.02, 5, 1.4, 0.47)
 
   // ---- Glasses: a round rim over each eye, standing off the face, a
   // bridge over the muzzle, arms back along the sides.
@@ -261,6 +379,7 @@ export function fitAccessories(s: HeadShape): AccessoryFit {
     arms: arms.map((a) => a.map(arr)),
     wire: wire.map(arr),
     bulbs,
+    ears: sampleEars(s),
   }
 }
 
@@ -379,7 +498,8 @@ function hat(fit: AccessoryFit) {
 
   // The cone: a stack of rings shrinking from the brim to the tip, the
   // tip flopping over to the side and down.
-  const side = V(1, 0, 0).addScaledVector(axis, -axis.x).normalize()
+  const flop = fit.ears ? V(0.35, 0, -1) : V(1, 0, 0)
+  const side = flop.addScaledVector(axis, -flop.dot(axis)).normalize()
   const H = radius * 2.6
   const spine = (t: number) => {
     // Up and over to the side, the last of it hanging down.
@@ -904,6 +1024,8 @@ export function buildAccessories(fit: AccessoryFit) {
   const hoop = new THREE.Group()
   hoop.add(clapperHoop({ hole: vec(fit.pierce.hole), dir: down, axis: through.cross(down).normalize() }))
   const groups: Record<AccessoryId, THREE.Group> = { beret: beret(fit), hoop, guapi: guapi(fit).group, glasses2027: glasses2027(fit).group, firecrackers: f.group, hat: h.group, glasses: g.group, lights: l.group }
+  // Hats and caps fold round the ears rather than the ears going through.
+  for (const id of ['hat', 'guapi', 'beret'] as const) clearEars(groups[id], fit.ears, 0.02)
   const root = new THREE.Group()
   Object.values(groups).forEach((o) => root.add(o))
   return {

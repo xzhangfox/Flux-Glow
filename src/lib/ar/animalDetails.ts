@@ -7,7 +7,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 /** Xeo's own features, in the head's sculpt space and smooth matte finish.
  *  (What it wears — the beret, the hoop — is in headAccessories.ts, for every
  *  head.) */
-export function addAlienDetails(sculpt: THREE.Group, surface: (x: number, y: number) => THREE.Vector3, lipAt: (x:number) => THREE.Vector3) {
+export function addAlienDetails(sculpt: THREE.Group, surface: (x: number, y: number) => THREE.Vector3) {
   const coat = new THREE.MeshPhysicalMaterial({ color: '#b99474', roughness: 0.62, sheen: 0.35, sheenColor: '#ffe6cc' })
   const earMaterial = coat.clone()
   earMaterial.color.set('white')
@@ -63,24 +63,5 @@ export function addAlienDetails(sculpt: THREE.Group, surface: (x: number, y: num
     bulb.position.copy(end)
     bulb.scale.set(1, 1.15, 0.95)
     sculpt.add(bulb)
-  }
-  // Short ivory canines emerge from the actual smile line. The roots recede
-  // into the muzzle; rounded ellipsoid ends avoid a sharp cone or floating tooth.
-  const ivory = new THREE.MeshPhysicalMaterial({ color: '#fff0d5', roughness: 0.58, sheen: 0.2 })
-  for (const side of [-1, 1]) {
-    const anchor = lipAt(side * 0.245)
-    const geometry = new THREE.SphereGeometry(1, 32, 24)
-    const positions = geometry.getAttribute('position') as THREE.BufferAttribute
-    for (let i=0;i<positions.count;i++) {
-      const u=(positions.getY(i)+1)/2
-      const x=anchor.x+positions.getX(i)*0.047*(0.82+0.18*u)
-      const y=anchor.y-0.078+u*0.094
-      const z=surface(x,y).z+positions.getZ(i)*0.035+0.012-0.027*u
-      positions.setXYZ(i,x,y,z)
-    }
-    geometry.computeVertexNormals()
-    const tooth=new THREE.Mesh(geometry,ivory)
-    tooth.name=`alien-canine-${side<0?'left':'right'}`
-    sculpt.add(tooth)
   }
 }
