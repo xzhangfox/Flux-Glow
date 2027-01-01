@@ -8,6 +8,7 @@ import { earRootRuffSdf } from './clapperHoop'
 import { SynchronizedBlink } from './blink'
 import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
 import { headAccessories } from '../effectPrefs'
+import { faceMarks } from './faceMarks'
 import { drawLip, drawMouth, poseOf, restLip, restingPose, type ExpressionId, type FacePose } from './mouth'
 import { mouthGeom, mouthRig, slitY, type MouthGeom, type MouthAnchors } from './mouthRig'
 
@@ -793,10 +794,12 @@ function shutEyeTexture(right: boolean, lid: THREE.Color) {
 
 /** A manga eye for a big reaction: the eye a blank white round ringed in
  *  heavy ink, with (`dot`) only a tiny black pupil left in it. */
-function mangaEyeTexture(right: boolean, dot: boolean) {
+function mangaEyeTexture(right: boolean, dot: boolean, rage?: THREE.Color) {
   const W = 512
   const H = 512
   const k = 1 - 2 * EYE_MARGIN
+  const X = (x: number) => W * (EYE_MARGIN + x * k)
+  const Y = (y: number) => H * (EYE_MARGIN + y * k)
   return canvasTexture(W, H, (g) => {
     if (!right) {
       g.translate(W, 0)
@@ -810,7 +813,24 @@ function mangaEyeTexture(right: boolean, dot: boolean) {
     g.fill()
     // The rim, scribbled: one pen line looping the eye three times and a
     // bit, drifting in and out and swelling and thinning as it goes.
-    const ring = eyeRing()
+    // (rage: the top cut off flat, slanting down to the nose)
+    const cut = (x: number) => 0.3 + 0.3 * x
+    const ring = rage ? eyeRing().map(([x, y]): [number, number] => [x, Math.max(y, cut(x))]) : eyeRing()
+    if (rage) {
+      // (above the cut, the lid: the face's own colour)
+      g.save()
+      eyePath(g, W, H, 0.02)
+      g.clip()
+      g.fillStyle = '#' + rage.getHexString(THREE.SRGBColorSpace)
+      g.beginPath()
+      g.moveTo(X(-0.3), Y(cut(-0.3)))
+      g.lineTo(X(1.3), Y(cut(1.3)))
+      g.lineTo(X(1.3), Y(-0.4))
+      g.lineTo(X(-0.3), Y(-0.4))
+      g.closePath()
+      g.fill()
+      g.restore()
+    }
     const loops = 3.3
     const N = Math.round(ring.length * loops)
     const rnd = seeded(right ? 7 : 11)
@@ -825,7 +845,7 @@ function mangaEyeTexture(right: boolean, dot: boolean) {
       const q: [number, number] = [W * (EYE_MARGIN + (0.5 + (p[0] - 0.5) * (1 + grow)) * k), H * (EYE_MARGIN + (0.5 + (p[1] - 0.5) * (1 + grow)) * k)]
       if (prev) {
         const taper = Math.min(1, t * 12, (1 - t) * 12)
-        g.lineWidth = W * (0.012 + 0.022 * Math.sin(2 * Math.PI * t * 2.6 + ph[2]) ** 2) * taper + 1
+        g.lineWidth = W * (0.02 + 0.03 * Math.sin(2 * Math.PI * t * 2.6 + ph[2]) ** 2) * taper + 1.5
         g.beginPath()
         g.moveTo(...prev)
         g.lineTo(...q)
@@ -1140,109 +1160,11 @@ function paintTexture() {
           g.stroke()
         }
     }
-    if (pose.vein) veinMark(g, px(0.5), py(0.66), 0.14 * k)
-    const drops: [number, number, number][] = [[-0.6, 0.62, 1], [0.66, 0.5, 0.85], [-0.7, 0.3, 0.7]]
-    drops.slice(0, pose.sweat ?? 0).forEach(([x, y, r]) => sweatDrop(g, px(x), py(y), 0.08 * r * k))
-    if (pose.bigDrop) sweatDrop(g, px(0.6), py(0.58), 0.13 * k)
   })
 }
 
-/** A manga puff of steam: a lumpy white cloud inked round, with a curl. */
-function steamPuff(g: CanvasRenderingContext2D) {
-  const blobs: [number, number, number][] = [[100, 150, 48], [150, 120, 52], [190, 150, 40], [140, 170, 44], [70, 185, 26]]
-  g.lineWidth = 9
-  g.strokeStyle = '#2b2b30'
-  for (const [x, y, r] of blobs) {
-    g.beginPath()
-    g.arc(x, y, r, 0, Math.PI * 2)
-    g.stroke()
-  }
-  g.fillStyle = '#fbfbfd'
-  for (const [x, y, r] of blobs) {
-    g.beginPath()
-    g.arc(x, y, r - 4, 0, Math.PI * 2)
-    g.fill()
-  }
-  g.lineWidth = 5
-  g.lineCap = 'round'
-  g.beginPath()
-  g.arc(140, 140, 20, 0.3, 3.6)
-  g.stroke()
-  g.beginPath()
-  g.moveTo(40, 225)
-  g.quadraticCurveTo(50, 205, 68, 205)
-  g.stroke()
-}
 
-/** A manga anger vein: four bulging arcs in a cross. */
-function veinMark(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  g.save()
-  g.translate(x, y)
-  g.rotate(0.25)
-  g.lineCap = 'round'
-  for (const [w, c] of [[0.5, '#5a0d12'], [0.28, '#e0303a']] as const) {
-    g.strokeStyle = c
-    g.lineWidth = r * w
-    for (let i = 0; i < 4; i++) {
-      g.save()
-      g.rotate((i * Math.PI) / 2)
-      g.beginPath()
-      g.moveTo(r * 0.25, -r * 0.95)
-      g.quadraticCurveTo(r * 0.2, -r * 0.2, r * 0.95, -r * 0.25)
-      g.stroke()
-      g.restore()
-    }
-  }
-  g.restore()
-}
 
-/** A manga sweat drop: a teardrop pointed at the top, clear blue going
- *  pale toward its belly, a fine ink line that thins at the point, a long
- *  shine down one side and a small glint opposite. */
-function sweatDrop(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  g.save()
-  g.translate(x, y)
-  g.rotate(-0.12)
-  const drop = () => {
-    g.beginPath()
-    g.moveTo(0, -r * 2.1)
-    g.bezierCurveTo(r * 0.35, -r * 1.3, r, -r * 0.55, r, r * 0.15)
-    g.arc(0, r * 0.15, r, 0, Math.PI)
-    g.bezierCurveTo(-r, -r * 0.55, -r * 0.35, -r * 1.3, 0, -r * 2.1)
-    g.closePath()
-  }
-  drop()
-  const f = g.createLinearGradient(0, -r * 2, 0, r * 1.2)
-  f.addColorStop(0, '#8fd0ff')
-  f.addColorStop(0.55, '#c4e8ff')
-  f.addColorStop(1, '#eef9ff')
-  g.fillStyle = f
-  g.fill()
-  // (the ink: thicker round the belly, fine at the point)
-  g.save()
-  drop()
-  g.clip()
-  g.lineWidth = r * 0.2
-  g.strokeStyle = '#2d5f93'
-  drop()
-  g.stroke()
-  g.restore()
-  g.lineWidth = r * 0.06
-  g.strokeStyle = '#2d5f93'
-  drop()
-  g.stroke()
-  g.fillStyle = 'rgba(255,255,255,0.95)'
-  g.beginPath()
-  g.moveTo(-r * 0.5, -r * 0.55)
-  g.quadraticCurveTo(-r * 0.72, r * 0.05, -r * 0.42, r * 0.6)
-  g.quadraticCurveTo(-r * 0.5, r * 0.02, -r * 0.3, -r * 0.5)
-  g.closePath()
-  g.fill()
-  g.beginPath()
-  g.arc(r * 0.45, r * 0.55, r * 0.11, 0, Math.PI * 2)
-  g.fill()
-  g.restore()
-}
 
 /** The surface point marching in from `from` along `dir`, or null if the
  *  ray misses the head (it would otherwise run off to infinity). */
@@ -1770,7 +1692,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   const eyeLooks: ((pose: FacePose) => void)[] = []
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
-    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5) }
+    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), rage: mangaEyeTexture(e.side < 0, false, new THREE.Color(...e.lid)), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5) }
     const eyeMat = new THREE.MeshPhysicalMaterial({ map: looks.normal, transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
     // The lid is the head's own colour round this eye, shaded as the head
     // is there.
@@ -1836,16 +1758,9 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     jaw = mouthRig(GEOM, data.jaw, head, patch)
     sculpt.add(jaw.root)
   }
-  // Steam puffing off the top of the head, for a huff.
-  const steamTex = canvasTexture(256, 256, steamPuff)
-  const steam = [-1, 1].map((sd) => {
-    const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex, transparent: true, depthWrite: false }))
-    p.position.set(sd * 0.82, 1.2, 0.1)
-    p.scale.set(sd * 0.6, 0.6, 1)
-    p.visible = false
-    sculpt.add(p)
-    return p
-  })
+  // Manga marks floating off the head (sweat, vein, steam, gloom).
+  const marks = faceMarks()
+  sculpt.add(marks.root)
   const design = D
   let shown: ExpressionId | null = null
   const show = (ex: ExpressionId) => {
@@ -1857,7 +1772,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     else mouthCanvas.draw(pose)
     paintCanvas.draw(pose)
     eyeLooks.forEach((f) => f(pose))
-    steam.forEach((p) => (p.visible = !!pose.steam))
+    marks.set(pose)
     lids.bias.value = pose.lid
     lids.tilt.value = pose.lidTilt
   }
@@ -1870,6 +1785,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     fullHead: true,
     update(rig: Rig, t: number) {
       show(rig.expression ?? 'neutral')
+      marks.update(t)
       acc.update(headAccessories(`${id}head`), t)
       if (!effectsBlink()) {
         blinker.reset()
