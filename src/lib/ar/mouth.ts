@@ -60,19 +60,19 @@ const still = { raise: 0, tilt: 0 }
 /** The expressions, as poses. The resting mouth is the head's own (the
  *  husky's is open): see restingPose. */
 export const POSES: Record<Exclude<ExpressionId, 'neutral'>, FacePose> = {
-  smile: { mouth: M({ open: 0.42, smile: 0.95, wide: 1.05, tongue: 1 }), brow: [{ raise: 0.02, tilt: -0.1 }, { raise: 0.02, tilt: -0.1 }], lid: 0.12, lidTilt: -0.1 },
+  smile: { mouth: M({ open: 0.6, smile: 1.2, tongue: 1 }), brow: [{ raise: 0.02, tilt: -0.1 }, { raise: 0.02, tilt: -0.1 }], lid: 0.12, lidTilt: -0.1 },
   surprised: { mouth: M({ open: 1, round: 1, smile: 0, wide: 0.5, tongue: 0.5 }), brow: [{ raise: 0.12, tilt: -0.25 }, { raise: 0.12, tilt: -0.25 }], lid: 0, lidTilt: 0 },
-  smirk: { mouth: M({ smile: 0.2, skew: 1.1, wide: 1.05, fang: [0, 1.15] }), brow: [{ raise: -0.02, tilt: 0.25 }, { raise: 0.06, tilt: -0.05 }], lid: 0.32, lidTilt: 0.12 },
-  speechless: { mouth: M({ line: 1, smile: -0.12, wide: 0.55 }), brow: [{ raise: 0, tilt: 0 }, { raise: 0, tilt: 0 }], lid: 0.48, lidTilt: -0.06 },
-  grin: { mouth: M({ open: 0.55, smile: 1, wide: 1.22, teeth: 2 }), brow: [{ raise: 0.03, tilt: -0.05 }, { raise: 0.03, tilt: -0.05 }], lid: 0.18, lidTilt: 0 },
-  angry: { mouth: M({ open: 0.55, smile: -0.9, wide: 1, teeth: 1, fang: [1.1, 1.1] }), brow: [{ raise: -0.04, tilt: 0.55 }, { raise: -0.04, tilt: 0.55 }], lid: 0.2, lidTilt: 0.35 },
+  smirk: { mouth: M({ smile: 0.3, skew: 1, fang: [0, 1] }), brow: [{ raise: -0.02, tilt: 0.25 }, { raise: 0.06, tilt: -0.05 }], lid: 0.32, lidTilt: 0.12 },
+  speechless: { mouth: M({ line: 1 }), brow: [{ raise: 0, tilt: 0 }, { raise: 0, tilt: 0 }], lid: 0.48, lidTilt: -0.06 },
+  grin: { mouth: M({ open: 0.75, smile: 1.2, wide: 1.25, teeth: 2 }), brow: [{ raise: 0.03, tilt: -0.05 }, { raise: 0.03, tilt: -0.05 }], lid: 0.18, lidTilt: 0 },
+  angry: { mouth: M({ open: 0.5, smile: -1, teeth: 1, fang: [1, 1] }), brow: [{ raise: -0.04, tilt: 0.55 }, { raise: -0.04, tilt: 0.55 }], lid: 0.2, lidTilt: 0.35 },
 }
 
 /** The head's own resting face: the ω, open for the husky, and Xeo's
  *  two little fangs. */
 export function restingPose(openMouth: boolean, fangs = false): FacePose {
   const f: [number, number] = fangs ? [0.62, 0.62] : [0, 0]
-  return { mouth: openMouth ? M({ open: 0.2, smile: 0.75, tongue: 0.6, fang: f }) : M({ fang: f }), brow: [still, still], lid: 0, lidTilt: 0 }
+  return { mouth: openMouth ? M({ open: 0.8, tongue: 0.6, fang: f }) : M({ fang: f }), brow: [still, still], lid: 0, lidTilt: 0 }
 }
 
 export function poseOf(id: ExpressionId, openMouth: boolean, fangs = false): FacePose {
@@ -86,167 +86,200 @@ export function poseOf(id: ExpressionId, openMouth: boolean, fangs = false): Fac
 type P = [number, number]
 
 const INK = '#27170f'
+/** The lines' width: the original lip tubes' (radius 0.0085). */
+const LINE = 0.018
+
+/** The resting upper lip's right half, from under the philtrum out to where
+ *  it curls up at the corner: the original round "ω" (the pads are cut
+ *  along it, so line and lip are one edge), or, for an open-mouthed head
+ *  (the husky), the open smile's upper lip. Shiba units, before the
+ *  muzzle's width. */
+export function restLip(open: boolean): P[] {
+  return open
+    ? [[0, -0.645], [0.07, -0.672], [0.14, -0.682], [0.21, -0.665], [0.27, -0.62], [0.3, -0.57]]
+    : [[0, -0.64], [0.06, -0.69], [0.16, -0.715], [0.26, -0.69], [0.33, -0.615], [0.365, -0.535], [0.375, -0.49]]
+}
 
 /** Draws the mouth for `m` into `g`, where `X`, `Y` map head units to the
- *  canvas and `k` is pixels per unit. */
-export function drawMouth(g: CanvasRenderingContext2D, m: MouthPose, X: (x: number) => number, Y: (y: number) => number, k: number, colors: { inside?: string; tongue?: string } = {}) {
+ *  canvas and `k` is pixels per unit. `rest` is the head's own upper lip
+ *  (restLip): every expression keeps it, round and even, and only adds to
+ *  it — the corners curl further up or tuck down, and an open mouth hangs
+ *  a round lower lip under it — so the face stays the original's. */
+export function drawMouth(g: CanvasRenderingContext2D, m: MouthPose, X: (x: number) => number, Y: (y: number) => number, k: number, rest: P[], colors: { inside?: string; tongue?: string } = {}) {
   const open = Math.max(0, Math.min(1, m.open))
-  const round = m.round
-  const shut = open < 0.02
-  // Where the upper lip meets the philtrum, and each corner.
-  const yc = -0.625 + 0.02 * open
-  const cw = 0.3 * m.wide * (1 - 0.25 * round)
-  const corner = (s: number): P => [s * cw, -0.64 + 0.085 * m.smile * (1 - round) * (1 - 0.7 * m.line) + s * m.skew * 0.07 - 0.03 * round * open]
-  // The upper lip, from the middle out to one corner: the ω's two bulges
-  // dip under the nose, flattening as the jaw drops (the lip stretches)
-  // or into one line.
-  const dip = (1 - m.line) * (1 - 0.55 * open) * (1 - round)
-  const upperHalf = (s: number): P[] => {
-    const [cx, cy] = corner(s)
-    if (round > 0.5) {
-      // A round "O": its top arches up from the corners.
-      const top = yc + 0.02
-      return [0, 0.25, 0.5, 0.75, 1].map((t) => [s * cx * s * Math.sin((t * Math.PI) / 2), cy + (top - cy) * Math.cos((t * Math.PI) / 2)] as P)
+  const half = smooth(rest, 12)
+  // The part before it curls back up (x still growing).
+  let far = 0
+  half.forEach(([x], i) => x > half[far][0] && (far = i))
+  const yAt = (ax: number) => {
+    for (let i = 1; i <= far; i++) if (half[i][0] >= ax) {
+      const [x0, y0] = half[i - 1]
+      const [x1, y1] = half[i]
+      return y0 + ((y1 - y0) * (ax - x0)) / Math.max(1e-6, x1 - x0)
     }
-    return [
-      [0, yc],
-      [s * 0.06 * m.wide, yc - 0.05 * dip],
-      [s * 0.15 * m.wide, yc - 0.075 * dip + (cy - yc) * 0.15],
-      [s * 0.235 * m.wide, (yc - 0.05 * dip) * 0.35 + cy * 0.65],
-      [cx, cy],
-    ]
-  }
-  const L = upperHalf(-1)
-  const R = upperHalf(1)
-  const upper = [...L.slice().reverse(), ...R.slice(1)]
-  // The lower lip, corner to corner under the opening.
-  const bottom = yc - 0.035 - 0.19 * open
-  const lower: P[] = []
-  if (!shut) {
-    const [lx, ly] = corner(-1)
-    const [rx, ry] = corner(1)
-    for (let i = 0; i <= 16; i++) {
-      const t = i / 16
-      const a = Math.PI * t
-      // (round: half an ellipse; otherwise flatter, a "D" on its side)
-      const x = lx + (rx - lx) * (round > 0.5 ? (1 - Math.cos(a)) / 2 : t)
-      const sag = round > 0.5 ? Math.sin(a) : Math.sin(a) ** 0.6
-      const base = ly + (ry - ly) * t
-      lower.push([x, base + (bottom - base) * sag])
-    }
+    return half[far][1]
   }
   const path = (pts: P[]) => pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))))
+  const line = (pts: P[], taper = 0) => even(g, pts.map(([x, y]) => [X(x), Y(y)]), LINE * k, taper, INK)
   g.lineJoin = 'round'
   g.lineCap = 'round'
 
-  if (!shut) {
-    // Inside: deep at the back of the throat, warmer toward the lip.
+  // How each corner ends: curled up (the ω's own hook, longer the wider the
+  // smile), or tucked down a little.
+  const curl = (s: number) => m.smile * (1 - m.line) + s * m.skew
+  const rx = half[far][0]
+  const O = m.round > 0.5
+
+  // ---- the open mouth ----
+  const c = Math.min(rx * 0.98, 0.27 * m.wide)
+  const cy = yAt(c)
+  // (kept shallow: the chin is short, and a lip hung lower would slide
+  // under it)
+  const depth = 0.04 + 0.11 * open
+  let lower: P[] = []
+  let opening: P[] = []
+  if (open > 0.02 && !O) {
+    for (let i = 0; i <= 24; i++) {
+      const a = Math.PI * (i / 24)
+      lower.push([c * Math.cos(a), cy - depth * Math.sin(a) ** 0.85])
+    }
+    const top: P[] = []
+    for (let i = 0; i <= 24; i++) {
+      const x = -c + (2 * c * i) / 24
+      top.push([x, yAt(Math.abs(x))])
+    }
+    opening = [...top, ...lower]
+  } else if (open > 0.02) {
+    // A little round "O" under the middle of the ω.
+    const r = 0.045 + 0.025 * open
+    const yc = half[0][1] - 0.6 * r
+    for (let i = 0; i <= 40; i++) {
+      const a = (Math.PI * 2 * i) / 40
+      opening.push([r * 0.9 * Math.cos(a), yc + r * Math.sin(a)])
+    }
+    lower = opening
+  }
+  if (opening.length) {
     g.save()
     g.beginPath()
-    path(upper)
-    path(lower.slice().reverse())
+    path(opening)
     g.closePath()
-    const grad = g.createLinearGradient(0, Y(yc), 0, Y(bottom))
+    const ys = opening.map((p) => p[1])
+    const y0 = Math.max(...ys)
+    const y1 = Math.min(...ys)
+    const grad = g.createLinearGradient(0, Y(y0), 0, Y(y1))
     grad.addColorStop(0, colors.inside ?? '#2a0f12')
     grad.addColorStop(1, '#5c2128')
     g.fillStyle = grad
     g.fill()
     g.clip()
-    const gap = yc - bottom
+    const gap = y0 - y1
     if (m.tongue > 0) {
-      // The tongue, lying in the floor of the mouth, a crease down it.
-      const tw = cw * 0.62
-      const th = gap * 0.55 * m.tongue
       g.fillStyle = colors.tongue ?? '#e27782'
       g.beginPath()
-      g.ellipse(X(0), Y(bottom + th * 0.35), tw * k, th * k, 0, 0, Math.PI * 2)
+      g.ellipse(X(0), Y(y1 + gap * 0.12), c * 0.62 * k, gap * 0.5 * m.tongue * k, 0, 0, Math.PI * 2)
       g.fill()
-      g.strokeStyle = 'rgba(150,50,62,0.55)'
-      g.lineWidth = 0.008 * k
-      g.beginPath()
-      g.moveTo(X(0), Y(bottom + th * 0.9))
-      g.lineTo(X(0), Y(bottom + th * 0.2))
-      g.stroke()
-    }
-    const teethFill = (y0: number, y1: number) => {
-      const grd = g.createLinearGradient(0, Y(y0), 0, Y(y1))
-      grd.addColorStop(0, '#fffaf0')
-      grd.addColorStop(1, '#e9e0d2')
-      g.fillStyle = grd
-      g.fillRect(X(-1), Y(Math.max(y0, y1)), 2 * k, Math.abs(y1 - y0) * k)
     }
     if (m.teeth >= 1) {
-      // A row of teeth along the inside of the upper lip (and, for 2, of
-      // the lower): clenched, they meet in a line across the middle.
-      const h = m.teeth >= 2 ? gap * 0.52 : Math.min(0.055, gap * 0.38)
-      teethFill(yc + 0.03, yc - h + 0.004)
-      if (m.teeth >= 2) teethFill(bottom + gap * 0.5, bottom - 0.03)
-      g.strokeStyle = 'rgba(120,90,70,0.45)'
-      g.lineWidth = 0.006 * k
-      for (let i = -3; i <= 3; i++) {
-        const x = i * cw * 0.26
-        g.beginPath()
-        g.moveTo(X(x), Y(yc))
-        g.lineTo(X(x), Y(m.teeth >= 2 ? bottom : yc - h))
-        g.stroke()
-      }
+      // Round-topped teeth along the upper lip (and the lower, for 2).
+      g.fillStyle = '#fffaf0'
+      const h = m.teeth >= 2 ? gap * 0.42 : Math.min(0.05, gap * 0.4)
+      g.beginPath()
+      path(half.slice(0, far + 1).map(([x, y]) => [-x, y - h] as P).reverse())
+      path(half.slice(1, far + 1).map(([x, y]) => [x, y - h] as P))
+      g.lineTo(X(1), Y(1))
+      g.lineTo(X(-1), Y(1))
+      g.closePath()
+      g.fill()
       if (m.teeth >= 2) {
-        g.strokeStyle = 'rgba(70,40,30,0.7)'
-        g.lineWidth = 0.007 * k
         g.beginPath()
-        g.moveTo(X(-cw), Y(bottom + gap * 0.5))
-        g.lineTo(X(cw), Y(bottom + gap * 0.5))
-        g.stroke()
+        path(lower.map(([x, y]) => [x, y + gap * 0.36] as P))
+        g.lineTo(X(-1), Y(-2))
+        g.lineTo(X(1), Y(-2))
+        g.closePath()
+        g.fill()
       }
     }
     g.restore()
   }
 
-  // Fangs: small pointed canines hanging from the upper lip, inside the
-  // open mouth or peeking down over the lower lip when it's shut.
+  // Fangs: small round-tipped canines under the upper lip.
   for (const [i, s] of [[0, -1], [1, 1]] as const) {
     const f = m.fang[i]
     if (f <= 0) continue
-    const at = upper.reduce((best, p) => (Math.abs(p[0] - s * cw * 0.6) < Math.abs(best[0] - s * cw * 0.6) ? p : best), upper[0])
-    const w = 0.032 * f
-    const h = 0.068 * f
+    const fx = s * Math.min(c, rx) * 0.62
+    const fy = yAt(Math.abs(fx))
+    const w = 0.03 * f
+    const h = 0.06 * f
     g.beginPath()
-    g.moveTo(X(at[0] - w), Y(at[1] + 0.004))
-    g.quadraticCurveTo(X(at[0] - w * 0.6), Y(at[1] - h * 0.6), X(at[0] + w * 0.15 * s), Y(at[1] - h))
-    g.quadraticCurveTo(X(at[0] + w * 0.75), Y(at[1] - h * 0.5), X(at[0] + w), Y(at[1] + 0.004))
+    g.moveTo(X(fx - w), Y(fy + 0.004))
+    g.quadraticCurveTo(X(fx - w * 0.7), Y(fy - h), X(fx), Y(fy - h))
+    g.quadraticCurveTo(X(fx + w * 0.7), Y(fy - h), X(fx + w), Y(fy + 0.004))
     g.closePath()
     g.fillStyle = '#fffaf0'
     g.fill()
     g.strokeStyle = INK
-    g.lineWidth = 0.01 * k
+    g.lineWidth = LINE * 0.55 * k
     g.stroke()
   }
 
-  // Strokes, last: a brush line that swells through the middle and
-  // tapers to a point, like the eyes' lid lines.
-  const stroke = (pts: P[], w0: number, w1: number, w2: number) => tapered(g, pts.map(([x, y]) => [X(x), Y(y)]), w0 * k, w1 * k, w2 * k, INK)
-  // The philtrum, down from the nose (not over an "O": it parts round it).
-  stroke([[0, -0.5], [0, round > 0.5 ? yc + 0.02 : yc]], 0.024, 0.023, 0.021)
-  if (m.line >= 1 && shut) {
-    stroke(smooth([corner(-1), [-cw * 0.4, yc - 0.018], [0, yc - 0.02], [cw * 0.4, yc - 0.018], corner(1)]), 0.008, 0.026, 0.008)
-  } else {
-    for (const half of [L, R]) {
-      const pts = smooth(half)
-      stroke(pts, 0.026, 0.025, 0.01)
+  // ---- lines ----
+  // The philtrum, down from the nose.
+  line([[0, -0.5], half[0]])
+  for (const s of [-1, 1]) {
+    const e = curl(s)
+    let pts: P[]
+    if (e >= 0) {
+      // The ω's own curl, carried on up the cheek for a bigger smile.
+      pts = half.slice()
+      const extra = Math.max(0, e - 0.6)
+      if (extra > 0) {
+        const [x1, y1] = half[half.length - 1]
+        const [x0, y0] = half[half.length - 4]
+        const dx = x1 - x0
+        const dy = y1 - y0
+        const l = Math.hypot(dx, dy)
+        for (let j = 1; j <= 6; j++) {
+          const t = (j / 6) * extra * 0.12
+          pts.push([x1 + (dx / l) * t - 0.25 * t * t * 8, y1 + (dy / l) * t])
+        }
+      }
+      // A smaller smile: stop the curl earlier.
+      const cut = e < 0.6 ? Math.round(far + (half.length - 1 - far) * Math.max(0, e / 0.6)) : half.length - 1
+      pts = pts.slice(0, Math.max(far + 1, cut + 1 + (pts.length - half.length)))
+    } else {
+      // Tucked down: out to the corner, then a short round turn down.
+      pts = half.slice(0, far + 1)
+      const [x1, y1] = pts[pts.length - 1]
+      const d = Math.min(1, -e) * 0.07
+      pts = smooth([...rest.filter(([x]) => x < x1 - 0.03), [x1, y1], [x1 + 0.015, y1 - d * 0.6], [x1 + 0.02, y1 - d]], 10)
     }
-    // The cheek hooks: each corner flicks up into the cheek, taller the
-    // wider the smile (none at all when the corners turn down).
-    for (const s of [-1, 1]) {
-      const [cx, cy] = corner(s)
-      const lift = Math.max(0, m.smile + s * m.skew * 0.9) * (1 - round) * (1 - m.line)
-      if (lift < 0.05) continue
-      stroke(smooth([[cx, cy], [cx + s * 0.03 * lift, cy + 0.06 * lift], [cx + s * 0.03 * lift, cy + 0.13 * lift]]), 0.013, 0.01, 0.002)
-    }
+    line(pts.map(([x, y]) => [s * x, y] as P), 0.3)
   }
-  if (!shut) stroke(smooth(lower), 0.008, 0.02, 0.008)
+  if (lower.length && !O) line(lower.slice(1, -1))
+  else if (O) {
+    // (over the ω's middle, which parts round it)
+    g.beginPath()
+    path(opening)
+    g.closePath()
+    g.fillStyle = colors.inside ?? '#3a1418'
+    g.fill()
+    if (m.tongue > 0) {
+      g.save()
+      g.clip()
+      const ys = opening.map((p) => p[1])
+      const y1 = Math.min(...ys)
+      g.fillStyle = colors.tongue ?? '#e27782'
+      g.beginPath()
+      g.ellipse(X(0), Y(y1), 0.06 * k, 0.045 * m.tongue * k, 0, 0, Math.PI * 2)
+      g.fill()
+      g.restore()
+    }
+    line(lower)
+  }
 }
 
-/** A Catmull-Rom curve through `pts`, about 8 points per span. */
+/** A Catmull-Rom curve through `pts`, `n` points per span. */
 function smooth(pts: P[], n = 8): P[] {
   if (pts.length < 3) return pts
   const out: P[] = []
@@ -267,38 +300,33 @@ function smooth(pts: P[], n = 8): P[] {
   return out
 }
 
-/** A filled brush stroke along `pts`: width w0 at the start, w1 through the
- *  middle, w2 at the end, with round ends. */
-function tapered(g: CanvasRenderingContext2D, pts: P[], w0: number, w1: number, w2: number, color: string) {
-  if (pts.length < 2) return
+/** An even line along `pts`, `w` wide with round ends, narrowing over its
+ *  last `taper` (fraction of its points) to a fine tip, like the original
+ *  lip lines where they curl up. */
+function even(g: CanvasRenderingContext2D, pts: P[], w: number, taper: number, color: string) {
   const n = pts.length
+  if (n < 2) return
+  if (!taper) {
+    g.strokeStyle = color
+    g.lineWidth = w
+    g.beginPath()
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+    g.stroke()
+    return
+  }
   const width = (i: number) => {
     const t = i / (n - 1)
-    return t < 0.5 ? w0 + (w1 - w0) * Math.sin(t * Math.PI) : w2 + (w1 - w2) * Math.sin(t * Math.PI)
-  }
-  const left: P[] = []
-  const right: P[] = []
-  for (let i = 0; i < n; i++) {
-    const a = pts[Math.max(0, i - 1)]
-    const b = pts[Math.min(n - 1, i + 1)]
-    let dx = b[0] - a[0]
-    let dy = b[1] - a[1]
-    const l = Math.hypot(dx, dy) || 1
-    dx /= l
-    dy /= l
-    const w = width(i) / 2
-    left.push([pts[i][0] - dy * w, pts[i][1] + dx * w])
-    right.push([pts[i][0] + dy * w, pts[i][1] - dx * w])
+    const u = Math.max(0, (t - (1 - taper)) / taper)
+    return w * (1 - 0.65 * u * u)
   }
   g.fillStyle = color
-  g.beginPath()
-  left.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
-  for (let i = n - 1; i >= 0; i--) g.lineTo(right[i][0], right[i][1])
-  g.closePath()
-  g.fill()
-  for (const [i, w] of [[0, w0], [n - 1, w2]] as const) {
+  for (let i = 0; i < n - 1; i++) {
+    // (short round-capped pieces, so the width eases smoothly)
+    g.strokeStyle = color
+    g.lineWidth = (width(i) + width(i + 1)) / 2
     g.beginPath()
-    g.arc(pts[i][0], pts[i][1], w / 2, 0, Math.PI * 2)
-    g.fill()
+    g.moveTo(pts[i][0], pts[i][1])
+    g.lineTo(pts[i + 1][0], pts[i + 1][1])
+    g.stroke()
   }
 }

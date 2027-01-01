@@ -8,7 +8,7 @@ import { earRootRuffSdf } from './clapperHoop'
 import { SynchronizedBlink } from './blink'
 import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
 import { headAccessories } from '../effectPrefs'
-import { drawMouth, poseOf, type ExpressionId, type FacePose } from './mouth'
+import { drawMouth, poseOf, restLip, type ExpressionId, type FacePose } from './mouth'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): a round, deep head with full cheeks
@@ -177,7 +177,7 @@ function padsRaw(x: number, y: number, z: number) {
   const xm = x / D.muzzle.width
   const ml = D.muzzle.len
   let pads = Infinity
-  for (const s of [-1, 1]) pads = smin(pads, ellipsoid(xm - s * 0.16, y + 0.595, z - 0.4 - ml, 0.29, 0.16, 0.17), 0.05)
+  for (const s of [-1, 1]) pads = smin(pads, ellipsoid(xm - s * 0.16, y + 0.6, z - 0.4 - ml, 0.29, 0.18, 0.17), 0.035)
   return pads
 }
 
@@ -208,12 +208,20 @@ function headBody(x: number, y: number, z: number) {
   // A broad, smooth chin rather than the canine's split muzzle pads.
   if (D.id === 'alien') return smin(d, ellipsoid(x, y + 0.58, z - 0.06, 0.59, 0.3, 0.37), 0.22)
   // The two round pads under the nose that the mouth curls round: made a
-  // little too big, then cut off along the mouth line, so their lower edge
-  // is exactly where the line is drawn — line and lip are one edge.
-  // The two round pads under the nose that the mouth curls round. (The
-  // mouth itself is drawn on them — see mouth.ts — so it can change shape.)
-  const pads = padsRaw(x, y, z)
-  d = smin(d, pads, 0.05)
+  // little too big, then cut off along the resting lip line, so their lower
+  // edge is exactly where the line is drawn — line and lip are one edge.
+  // (The line itself is drawn on — see mouth.ts — so it can change shape.)
+  let pads = padsRaw(x, y, z)
+  // (cutting them can only matter where they're near the surface)
+  if (pads > d + 0.03) return finishBody(d, x, y, z)
+  const ax = Math.abs(x)
+  const lip = lipSegment(ax)
+  const [cx] = LIP[LIP.length - 1]
+  // (a line's width under it, so the drawn line lies wholly on the pads'
+  // front and the cut's edge shades just beneath it)
+  if (lip) pads = smax(pads, (lip.y - 0.014 - y) / Math.sqrt(1 + lip.slope * lip.slope), 0.02)
+  pads = smax(pads, ax - cx - 0.03, 0.09)
+  d = smin(d, pads, 0.03)
   return finishBody(d, x, y, z)
 }
 
@@ -915,7 +923,8 @@ function mouthTexture() {
   const k = W / (MOUTH.w * mw)
   const X = (x: number) => (x * mw / (MOUTH.w * mw) + 0.5) * W
   const Y = (y: number) => (0.5 - (y - MOUTH.y) / MOUTH.h) * H
-  return redrawable(W, H, (g, pose) => drawMouth(g, pose.mouth, X, Y, k))
+  const rest = restLip(D.mouth === 'open')
+  return redrawable(W, H, (g, pose) => drawMouth(g, pose.mouth, X, Y, k, rest))
 }
 
 function paintTexture() {
@@ -976,11 +985,11 @@ function paintTexture() {
 
 /** The surface point marching in from `from` along `dir`, or null if the
  *  ray misses the head (it would otherwise run off to infinity). */
-function march(from: V3, dir: V3): V3 | null {
+function march(from: V3, dir: V3, field: (x: number, y: number, z: number) => number = sdf): V3 | null {
   const q = from.clone()
   let travelled = 0
   for (let i = 0; i < 300; i++) {
-    const d = sdf(q.x, q.y, q.z)
+    const d = field(q.x, q.y, q.z)
     if (d < 5e-4) return q
     const step = Math.max(d * 0.8, 1e-3)
     travelled += step
@@ -993,7 +1002,7 @@ function march(from: V3, dir: V3): V3 | null {
 /** A decal over (cx, cy) conformed to the head, projected along the
  *  surface's normal there (or straight in, for `straight`), so features on
  *  the curve of the face sit on it rather than smear across it. */
-function decalData(cx: number, cy: number, w: number, h: number, lift: number, N = 18, straight = false): MeshData {
+function decalData(cx: number, cy: number, w: number, h: number, lift: number, N = 18, straight = false, field: (x: number, y: number, z: number) => number = sdf): MeshData {
   const pts: number[] = []
   const uvs: number[] = []
   const idx: number[] = []
@@ -1010,7 +1019,7 @@ function decalData(cx: number, cy: number, w: number, h: number, lift: number, N
     for (let i = 0; i <= N; i++) {
       const u = i / N - 0.5
       const v = j / N - 0.5
-      const q = march(c.clone().addScaledVector(n, 1).addScaledVector(ux, u * w).add(V(0, v * h, 0)), back)
+      const q = march(c.clone().addScaledVector(n, 1).addScaledVector(ux, u * w).add(V(0, v * h, 0)), back, field)
       // (a miss: parked at the centre, and its cells dropped below)
       if (!q) miss.add(pts.length / 3)
       const at = q ?? c
@@ -1070,7 +1079,7 @@ export function computeHead(id: HeadId): HeadData {
   selectDesign(DESIGNS[id])
   const head = headArrays()
   const paint = decalData(0, 0, 2 * PAINT, 2 * PAINT, 0.003, 40, true)
-  const mouth = decalData(0, MOUTH.y + D.nose.y + 0.38, MOUTH.w * D.muzzle.width, MOUTH.h, 0.0035, 44, true)
+  const mouth = decalData(0, MOUTH.y + D.nose.y + 0.38, MOUTH.w * D.muzzle.width, MOUTH.h, 0.004, 44, true, D.id === 'alien' ? sdf : (x, y, z) => Math.min(sdf(x, y, z), padsRaw(x, y, z) + 0.002))
   const eyes = [-1, 1].map((s) => {
     const c = headColorAt(onFront(s * 0.48, 0.05))
     return { side: s, mesh: decalData(s * 0.48, D.id === 'alien' ? 0.005 : -0.02, (D.id === 'alien' ? 0.7 : 0.68) * D.eye.size, (D.id === 'alien' ? 0.53 : 0.76) * D.eye.size, 0.006), lid: [c.r, c.g, c.b] as [number, number, number] }
@@ -1126,9 +1135,44 @@ function geometryOf(m: MeshData) {
 
 
 
+/** The resting upper lip line from the middle out, as far as the pads are
+ *  cut along it (see selectDesign). */
+let LIP: [number, number][] = []
+
+/** Height and slope of the resting lip line at |x| = `ax`. */
+function lipSegment(ax: number): { y: number; slope: number } | null {
+  if (!LIP.length || ax > LIP[LIP.length - 1][0] + 0.06) return null
+  let lo = 1
+  let hi = LIP.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (LIP[mid][0] < ax) lo = mid + 1
+    else hi = mid
+  }
+  for (let i = Math.max(1, lo - 1); i < LIP.length; i++) {
+    const [x0, y0] = LIP[i - 1]
+    const [x1, y1] = LIP[i]
+    // (the last segment carries on a little past the corner, so the cut
+    // has no gap there)
+    if (ax <= x1 || (i === LIP.length - 1 && ax <= x1 + 0.06)) {
+      const slope = (y1 - y0) / Math.max(1e-6, x1 - x0)
+      return { y: y0 + slope * (ax - x0), slope }
+    }
+  }
+  return null
+}
+
 /** Make `d` the design being built (the field, ears and fur follow it). */
 function selectDesign(d: Design) {
   D = d
+  // The resting lip line, in the head's coordinates, up to where it turns
+  // back in at the corner: the pads are cut along it.
+  const dy = D.nose.y + 0.38
+  const c = new THREE.CatmullRomCurve3(restLip(D.mouth === 'open').map(([x, y]) => V(x * D.muzzle.width, y + dy, 0)), false, 'centripetal')
+  const stroke = c.getSpacedPoints(63).map((p): [number, number] => [p.x, p.y])
+  let far = 0
+  stroke.forEach(([x], i) => x > stroke[far][0] && (far = i))
+  LIP = stroke.slice(0, far + 1)
   EARS = d.id === 'alien' ? [] : [makeEar(-1), makeEar(1)]
   buildSpikes()
 }
