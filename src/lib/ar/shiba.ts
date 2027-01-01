@@ -8,6 +8,7 @@ import { earRootRuffSdf } from './clapperHoop'
 import { SynchronizedBlink } from './blink'
 import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
 import { headAccessories } from '../effectPrefs'
+import { drawMouth, poseOf, type ExpressionId, type FacePose } from './mouth'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): a round, deep head with full cheeks
@@ -176,7 +177,7 @@ function padsRaw(x: number, y: number, z: number) {
   const xm = x / D.muzzle.width
   const ml = D.muzzle.len
   let pads = Infinity
-  for (const s of [-1, 1]) pads = smin(pads, ellipsoid(xm - s * 0.16, y + 0.6, z - 0.4 - ml, 0.29, 0.18, 0.17), 0.035)
+  for (const s of [-1, 1]) pads = smin(pads, ellipsoid(xm - s * 0.16, y + 0.595, z - 0.4 - ml, 0.29, 0.16, 0.17), 0.05)
   return pads
 }
 
@@ -203,27 +204,16 @@ function headBody(x: number, y: number, z: number) {
   for (const s of [-1, 1]) d = smin(d, ellipsoid(xm - s * 0.24, y + 0.5, z - 0.14 - ml * 0.6, 0.26, 0.21, 0.26), 0.14)
   // Round, puffed cheeks below the eyes.
   for (const s of [-1, 1]) d = smin(d, ellipsoid(x - s * 0.46, y + 0.38, z - 0.0, 0.36, 0.32, 0.3), 0.2)
-  d = smin(d, ellipsoid(xm, y + 0.7, z - 0.06 - ml * 0.5, 0.26, 0.14, 0.24), 0.14)
+  d = smin(d, ellipsoid(xm, y + 0.72, z - 0.1 - ml * 0.6, 0.27, 0.16, 0.26), 0.15)
   // A broad, smooth chin rather than the canine's split muzzle pads.
   if (D.id === 'alien') return smin(d, ellipsoid(x, y + 0.58, z - 0.06, 0.59, 0.3, 0.37), 0.22)
   // The two round pads under the nose that the mouth curls round: made a
   // little too big, then cut off along the mouth line, so their lower edge
   // is exactly where the line is drawn — line and lip are one edge.
-  let pads = padsRaw(x, y, z)
-  // (cutting them can only matter where they're near the surface)
-  if (pads > d + 0.03) return finishBody(d, x, y, z)
-  const ax = Math.abs(x)
-  const lip = lipSegment(ax)
-  // ...below along the line, and at the sides where it turns up at the
-  // corners (the line's last point), the pads ending in that upturn.
-  const [cx] = LIP[LIP.length - 1]
-  // (the height gap over the line's slope ≈ the true distance to it, which
-  // keeps the cut clean where the line turns steeply up)
-  if (lip) pads = smax(pads, (lip.y - y) / Math.sqrt(1 + lip.slope * lip.slope), 0.012)
-  // (the side softly rounded, and just past the line, so the upturn sits
-  // on the pad's front rather than on a sharp wall)
-  pads = smax(pads, ax - cx - 0.03, 0.09)
-  d = smin(d, pads, 0.03)
+  // The two round pads under the nose that the mouth curls round. (The
+  // mouth itself is drawn on them — see mouth.ts — so it can change shape.)
+  const pads = padsRaw(x, y, z)
+  d = smin(d, pads, 0.05)
   return finishBody(d, x, y, z)
 }
 
@@ -286,25 +276,14 @@ function earSection(e: Ear, a: number) {
   return { w: (e.w * (1 - k ** 1.3) ** 0.8 + 0.022) * root, th: (e.t * (1 - k) ** 0.5 + 0.055) * root }
 }
 
-/** A thick ear with a deep hollow in its front and a rolled rim round it. */
-function earSdf(e: Ear, x: number, y: number, z: number) {
-  const { a, s, t } = earLocal(e, x, y, z)
+/** The bowl carved into the ear's front: negative inside it. */
+function earCavity(e: Ear, a: number, s: number, t: number) {
   if (D.ear.shape) {
-    // A rounded disc for the bear; the alien uses the same continuous
-    // shell stretched along its outward-pointing axis. The bowl is cut
-    // from that shell, retaining the reference head's thick rolled rim.
     const h = e.h * 0.57
     const centre = e.h * 0.43
-    let d = ellipsoid(s, a - centre, t, e.w, h, e.t)
-    const cavity = ellipsoid(s, a - centre - e.h * 0.025, t - e.t * 0.83, e.w * 0.67, h * 0.72, e.t * 0.85)
-    d = smax(d, -cavity, 0.035)
-    return d
+    return ellipsoid(s, a - centre - e.h * 0.025, t - e.t * 0.83, e.w * 0.67, h * 0.72, e.t * 0.85)
   }
-  const { w, th } = earSection(e, a)
-  // The back of the ear is rounder than the front.
-  const tt = t < 0 ? t * 1.35 : t * 1.25
-  let d = Math.max((Math.hypot(s / w, tt / th) - 1) * Math.min(w, th), -a - 0.4, a - e.h)
-  // The hollow: the same leaf, narrower, pressed deep into the front.
+  const { th } = earSection(e, a)
   // A rounded bowl: an ellipse in section, centred out in front of the
   // ear so its floor curves and a thick rim rolls round it.
   const kc = Math.min(1, Math.max(0, (a - 0.02) / (e.h * 0.86)))
@@ -312,33 +291,60 @@ function earSdf(e: Ear, x: number, y: number, z: number) {
   // (closing up smoothly short of the tip, so it leaves no seam there)
   const wc = (e.w * 0.62 * (1 - kc) ** 0.6 + 0.005) * Math.sqrt(ss(a, -0.06, 0.22)) * (1 - ss(a, e.h * 0.66, e.h * 0.88)) + 1e-3
   const dc = th * 1.2 + 0.01
-  const cav = Math.max((Math.hypot(s / wc, (t - th * 0.85) / dc) - 1) * Math.min(wc, dc), 0.02 - a)
-  d = smax(d, -cav, 0.04)
-  return d
+  return Math.max((Math.hypot(s / wc, (t - th * 0.85) / dc) - 1) * Math.min(wc, dc), 0.02 - a)
 }
 
-/** Inside the ear's hollow (for colour). */
+/** A thick ear with a deep hollow in its front and a rolled rim round it. */
+function earSdf(e: Ear, x: number, y: number, z: number) {
+  const { a, s, t } = earLocal(e, x, y, z)
+  if (D.ear.shape) {
+    // A rounded disc for the bear, the bowl cut from it, keeping the
+    // reference head's thick rolled rim.
+    const h = e.h * 0.57
+    const centre = e.h * 0.43
+    const d = ellipsoid(s, a - centre, t, e.w, h, e.t)
+    return smax(d, -earCavity(e, a, s, t), 0.035)
+  }
+  const { w, th } = earSection(e, a)
+  // The back of the ear is rounder than the front.
+  const tt = t < 0 ? t * 1.35 : t * 1.25
+  const d = Math.max((Math.hypot(s / w, tt / th) - 1) * Math.min(w, th), -a - 0.4, a - e.h)
+  return smax(d, -earCavity(e, a, s, t), 0.04)
+}
+
+/** Inside the ear's hollow (for colour), its edge softened so the pale
+ *  lining doesn't meet the coat in a jagged line. */
 function earHollow(e: Ear, p: V3) {
   const { a, s, t } = earLocal(e, p.x, p.y, p.z)
   if (D.ear.shape) {
     const radius = Math.hypot(s / (e.w * 0.7), (a - e.h * 0.455) / (e.h * 0.43))
-    return (1 - ss(radius, 0.84, 1.03)) * ss(t, -e.t * 0.5, e.t * 0.05)
+    return (1 - ss(radius, 0.8, 1.06)) * ss(t, -e.t * 0.5, e.t * 0.1)
   }
   const kc = Math.min(1, Math.max(0, (a - 0.02) / (e.h * 0.86)))
   const wc = e.w * 0.5 * (1 - kc) ** 0.6 + 0.005
-  return ss(wc - Math.abs(s), -0.012, 0.012) * ss(a, 0.0, 0.04) * ss(e.h * 0.84 - a, -0.01, 0.03) * ss(t, -earSection(e, a).th * 0.6, -earSection(e, a).th * 0.3)
+  const th = earSection(e, a).th
+  return ss(wc - Math.abs(s), -0.022, 0.022) * ss(a, -0.01, 0.07) * ss(e.h * 0.84 - a, -0.02, 0.05) * ss(t, -th * 0.75, -th * 0.2)
+}
+
+interface Strand {
+  a: V3
+  m: V3
+  b: V3
+  ra: number
+  rm: number
+  rb: number
 }
 
 interface Spike {
-  a: V3
-  b: V3
-  ra: number
+  /** A fur lock: a clump of two or three strands grown from one root,
+   *  each sweeping out of the coat and back along it to its own point. */
+  strands: Strand[]
+  /** Or a straight cone (the soft, pale locks round the face). */
+  cone?: { a: V3; b: V3; ra: number; rb: number }
   /** For the bounding test. */
   c: V3
   reach: number
   cream: boolean
-  /** Tip radius: small for a crisp point, larger for a soft, rounded lock. */
-  rb: number
 }
 let spikes: Spike[] = []
 const CENTRE = V(0, -0.05, -0.4)
@@ -360,28 +366,86 @@ function surfaceNormal(p: V3) {
   return V(headBody(p.x + e, p.y, p.z) - headBody(p.x - e, p.y, p.z), headBody(p.x, p.y + e, p.z) - headBody(p.x, p.y - e, p.z), headBody(p.x, p.y, p.z + e) - headBody(p.x, p.y, p.z - e)).normalize()
 }
 
-function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb = 0.012) {
-  // Rooted a little below the surface, so the cone's full base shows.
-  const a0 = a.clone().addScaledVector(out, -0.05)
-  const b = a.clone().addScaledVector(out, len)
-  spikes.push({ a: a0, b, ra, c: a0.clone().lerp(b, 0.5), reach: (len + 0.05) / 2 + ra + 0.08, cream, rb })
+function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb = 0.012, nrm?: V3) {
+  const n = nrm ?? surfaceNormal(a)
+  // Which way it sweeps along the coat.
+  const lean = out.clone().addScaledVector(n, -out.dot(n))
+  if (lean.lengthSq() < 1e-6) lean.set(0, -1, 0).addScaledVector(n, -n.y)
+  lean.normalize()
+  const side = new THREE.Vector3().crossVectors(n, out)
+  if (side.lengthSq() < 1e-6) side.set(1, 0, 0)
+  side.normalize()
+  const soft = rb > 0.02
+  const strands: Strand[] = []
+  // One bold lock, sweeping out of the coat and back along it, full at
+  // the root and tapering to its point...
+  {
+    const root = a.clone().addScaledVector(out, -0.05)
+    const m = a.clone().addScaledVector(out, len * 0.5)
+    // (the pale, soft locks round the face stay straight: bent, they read
+    // as lumps from the front)
+    const dir1 = soft || cream ? out : out.clone().multiplyScalar(0.62).addScaledVector(lean, 0.62).normalize()
+    const b = m.clone().addScaledVector(dir1, len * (soft || cream ? 0.5 : 0.58))
+    strands.push({ a: root, m, b, ra, rm: rb + (ra - rb) * 0.57, rb: soft ? rb : rb * 0.9 })
+    // ...every other one splitting near its tip into a second, shorter
+    // point off to one side, so the coat reads as locks of hair rather
+    // than a row of identical cones.
+    if (!soft && !cream && len > 0.2 && sr() < 0.55) {
+      const k = sr() < 0.5 ? -1 : 1
+      const a2 = m.clone().addScaledVector(dir1, len * 0.08)
+      const m2 = a2.clone().addScaledVector(dir1.clone().addScaledVector(side, k * 0.55).normalize(), len * 0.16)
+      const b2 = m2.clone().addScaledVector(dir1.clone().addScaledVector(side, k * 0.35).addScaledVector(lean, 0.3).normalize(), len * 0.2)
+      strands.push({ a: a2, m: m2, b: b2, ra: ra * 0.42, rm: ra * 0.26, rb: rb * 0.8 })
+    }
+  }
+  if (soft || cream) {
+    const a0 = a.clone().addScaledVector(out, -0.05)
+    const b = a.clone().addScaledVector(out, len)
+    spikes.push({ strands: [], cone: { a: a0, b, ra, rb }, c: a0.clone().lerp(b, 0.5), reach: (len + 0.05) / 2 + ra + 0.08, cream })
+    return
+  }
+  const c = a.clone().addScaledVector(out, len * 0.45)
+  let reach = 0
+  for (const st of strands) reach = Math.max(reach, c.distanceTo(st.a) + st.ra, c.distanceTo(st.m) + st.rm, c.distanceTo(st.b) + st.rb)
+  spikes.push({ strands, c, reach: reach + 0.08, cream })
 }
 
-/** A cone of fur: full at the base, its sides bowed out a little, to a
- *  softly rounded point. */
-function spikeSdf(px: number, py: number, pz: number, s: Spike) {
-  const abx = s.b.x - s.a.x
-  const aby = s.b.y - s.a.y
-  const abz = s.b.z - s.a.z
+/** A tapering capsule from p (radius r0) to q (r1). */
+function seg(px: number, py: number, pz: number, p: V3, q: V3, r0: number, r1: number) {
+  const abx = q.x - p.x
+  const aby = q.y - p.y
+  const abz = q.z - p.z
   const l2 = abx * abx + aby * aby + abz * abz
-  const h = ((px - s.a.x) * abx + (py - s.a.y) * aby + (pz - s.a.z) * abz) / l2
+  const h = ((px - p.x) * abx + (py - p.y) * aby + (pz - p.z) * abz) / l2
   const t = Math.min(1, Math.max(0, h))
-  const dx = px - (s.a.x + abx * t)
-  const dy = py - (s.a.y + aby * t)
-  const dz = pz - (s.a.z + abz * t)
-  const r = s.rb + (s.ra - s.rb) * (1 - t) ** 0.8
-  // (a cone's distance is under-estimated by its slope; good enough here)
-  return (Math.sqrt(dx * dx + dy * dy + dz * dz) - r) * 0.85 + Math.max(0, h - 1) * Math.sqrt(l2) * 0.15
+  const dx = px - (p.x + abx * t)
+  const dy = py - (p.y + aby * t)
+  const dz = pz - (p.z + abz * t)
+  return Math.sqrt(dx * dx + dy * dy + dz * dz) - (r0 + (r1 - r0) * t)
+}
+
+/** A fur lock: its strands, softly merged where they share a root. */
+function spikeSdf(px: number, py: number, pz: number, s: Spike) {
+  if (s.cone) {
+    const { a, b, ra, rb } = s.cone
+    const abx = b.x - a.x
+    const aby = b.y - a.y
+    const abz = b.z - a.z
+    const l2 = abx * abx + aby * aby + abz * abz
+    const h = ((px - a.x) * abx + (py - a.y) * aby + (pz - a.z) * abz) / l2
+    const t = Math.min(1, Math.max(0, h))
+    const dx = px - (a.x + abx * t)
+    const dy = py - (a.y + aby * t)
+    const dz = pz - (a.z + abz * t)
+    const r = rb + (ra - rb) * (1 - t) ** 0.8
+    return (Math.sqrt(dx * dx + dy * dy + dz * dz) - r) * 0.85 + Math.max(0, h - 1) * Math.sqrt(l2) * 0.15
+  }
+  let d = Infinity
+  for (const st of s.strands) {
+    const e = smin(seg(px, py, pz, st.a, st.m, st.ra, st.rm), seg(px, py, pz, st.m, st.b, st.rm, st.rb), 0.03)
+    d = smin(d, e, 0.05)
+  }
+  return d * 0.9
 }
 
 let srnd = 11
@@ -416,9 +480,12 @@ function buildSpikes() {
         const p = surfaceDir(V(s * Math.sin(phi), yy, Math.cos(phi)).normalize())
         const n = surfaceNormal(p)
         // The lie: back along the head, lifting up high and drooping low.
-        const flowDir = V(0, 0.55 * y - 0.15, -1)
+        // (round the head toward the back, and at the back itself, where
+        // "back" would point straight out of the coat, draped down it)
+        const back = ss(ang, 115, 170)
+        const flowDir = V(0, 0.55 * y - 0.15 - 1.2 * back, -(1 - back))
         flowDir.addScaledVector(n, -flowDir.dot(n)).normalize()
-        const out = n.clone().multiplyScalar(1.35).add(flowDir).normalize()
+        const out = n.clone().multiplyScalar(1.35 - 0.45 * back).add(flowDir).normalize()
         const big = 1 + 0.15 * ss(-y, -0.2, 0.5)
         const cream = creamAt(p) > 0.5 && ang < 120
         pushSpike(p, out, (0.24 + sr() * 0.04) * big * F.len, (0.13 + sr() * 0.015) * big * F.girth, cream)
@@ -540,7 +607,7 @@ function huskyMask(p: V3) {
   // (arching up over each eye, dipping to the stripe and down the sides)
   // (well clear of the eyes' tops, which sit at about 0.3)
   const line = 0.44 - 0.45 * ss(ax, 0.72, 1.05) - 0.14 * ss(0.3, 0.1, ax)
-  let c = ss(line - p.y, -0.02, 0.02) * (1 - ss(stripe - ax, -0.015, 0.015) * ss(p.y, -0.2, -0.12))
+  let c = ss(line - p.y, -0.032, 0.032) * (1 - ss(stripe - ax, -0.026, 0.026) * ss(p.y, -0.2, -0.12))
   c *= ss(p.z, -0.65 - 0.3 * ss(-p.y, 0.1, 0.6), -0.42 - 0.3 * ss(-p.y, 0.1, 0.6))
   return Math.max(c, shibaMask(p))
 }
@@ -550,7 +617,7 @@ function shibaMask(p: V3) {
   // The face: cream from just under the eyes down, the orange of the nose
   // bridge running down in a soft point to the nose.
   const line = -0.21 - 0.1 * ss(0.24, 0.02, ax) - 0.16 * ss(ax, 0.6, 1.0)
-  let c = ss(line - p.y, -0.015, 0.015)
+  let c = ss(line - p.y, -0.028, 0.028)
   // ...round the sides only as far back as the ears, sweeping down, and
   // not under the jaw...
   c *= ss(p.z, -0.62 - 0.3 * ss(-p.y, 0.3, 0.7), -0.4 - 0.3 * ss(-p.y, 0.3, 0.7)) * ss(p.y, -0.8, -0.7)
@@ -589,23 +656,6 @@ function colorAt(p: V3): THREE.Color {
 }
 
 // ---- Face features ------------------------------------------------------------
-
-/** The lip line's point at (x, y), lifted a hair off the surface. */
-function lipEdge(x: number, y: number) {
-  // On the pads' own (uncut) surface: smooth, where the full surface steps
-  // from pad to cheek. The pads reach past the line's end, so the whole
-  // line stays on their front.
-  const q = V(x, y, 2)
-  for (let i = 0; i < 300; i++) {
-    const d = padsRaw(q.x, q.y, q.z)
-    if (d < 2e-4) break
-    q.z -= Math.max(d * 0.8, 5e-4)
-    if (q.z < -1) return onFront(x, y).add(V(0, 0, 0.004))
-  }
-  const e = 0.002
-  const n = V(padsRaw(q.x + e, q.y, q.z) - padsRaw(q.x - e, q.y, q.z), padsRaw(q.x, q.y + e, q.z) - padsRaw(q.x, q.y - e, q.z), padsRaw(q.x, q.y, q.z + e) - padsRaw(q.x, q.y, q.z - e)).normalize()
-  return q.addScaledVector(n, 0.006)
-}
 
 /** The surface point at (x, y), marching in from the front. */
 function onFront(x: number, y: number) {
@@ -810,7 +860,7 @@ function eyeTexture(right: boolean) {
       g.fill()
       g.restore()
       g.save()
-      eyePath(g, W, H, 0.04)
+      eyePath(g, W, H)
       g.clip()
       g.strokeStyle = '#121216'
       g.lineWidth = W * 0.06 * k
@@ -833,34 +883,59 @@ function eyeTexture(right: boolean) {
  *  marks beside the nose, lash ticks, and the husky's open mouth. Covers
  *  x, y in [-0.8, 0.8]. */
 const PAINT = 0.8
+/** The mouth's patch: centred under the nose (y relative to the Shiba's
+ *  nose height), its width before the muzzle's. */
+const MOUTH = { y: -0.69, w: 1.1, h: 0.66 }
+
+/** A canvas texture that can be redrawn (for a new expression). */
+function redrawable(W: number, H: number, draw: (g: CanvasRenderingContext2D, pose: FacePose) => void) {
+  const c = document.createElement('canvas')
+  c.width = W
+  c.height = H
+  const g = c.getContext('2d')!
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 8
+  return {
+    tex,
+    draw(pose: FacePose) {
+      g.setTransform(1, 0, 0, 1, 0, 0)
+      g.clearRect(0, 0, W, H)
+      draw(g, pose)
+      tex.needsUpdate = true
+    },
+  }
+}
+
+/** The mouth, for the design being built. */
+function mouthTexture() {
+  const W = 768
+  const H = Math.round((W * MOUTH.h) / (MOUTH.w * D.muzzle.width))
+  const mw = D.muzzle.width
+  const k = W / (MOUTH.w * mw)
+  const X = (x: number) => (x * mw / (MOUTH.w * mw) + 0.5) * W
+  const Y = (y: number) => (0.5 - (y - MOUTH.y) / MOUTH.h) * H
+  return redrawable(W, H, (g, pose) => drawMouth(g, pose.mouth, X, Y, k))
+}
+
 function paintTexture() {
   const W = 512
   const px = (x: number) => ((x + PAINT) / (2 * PAINT)) * W
   const py = (y: number) => ((PAINT - y) / (2 * PAINT)) * W
   const k = W / (2 * PAINT)
-  return canvasTexture(W, W, (g) => {
+  return redrawable(W, W, (g, pose) => {
     const B = D.brow
-    if (D.mouth === 'open') {
-      // The open smile: dark, deepest at the back, between the lips.
-      const m = g.createLinearGradient(0, py(-0.64), 0, py(-0.76))
-      m.addColorStop(0, '#1c0d0d')
-      m.addColorStop(1, '#4a2024')
-      g.fillStyle = m
-      g.beginPath()
-      const [upper, lower] = openMouth()
-      const pts = [...upper.slice().reverse(), ...upper.map(([x, y]) => [-x, y] as [number, number]).slice(1), ...lower.slice().reverse()]
-      pts.forEach(([x, y], i) => (i ? g.lineTo(px(x * D.muzzle.width), py(y + D.nose.y + 0.38)) : g.moveTo(px(x * D.muzzle.width), py(y + D.nose.y + 0.38))))
-      g.closePath()
-      g.fill()
-    }
     for (const s of [-1, 1]) {
+      // The brow, raised and tilted for the expression about its middle.
+      const { raise, tilt } = pose.brow[s < 0 ? 0 : 1]
+      const bx = D.id === 'bear' ? s * 0.31 : s * B.x
+      const by = D.id === 'bear' ? 0.45 : B.y
+      g.save()
+      g.translate(px(bx), py(by + raise))
+      g.rotate(-s * tilt)
+      g.translate(-px(bx), -py(by))
       g.fillStyle = D.colors.brow
       g.beginPath()
-      if (D.id === 'alien') {
-        g.ellipse(px(s * B.x), py(B.y), B.rx * k, B.ry * k, -s * B.tilt, 0, Math.PI * 2)
-        g.fill()
-        continue
-      }
       if (D.id === 'bear') {
         // Raised inner ends and gently drooping outer ends: pleading 八字眉.
         g.strokeStyle = D.colors.brow
@@ -870,9 +945,14 @@ function paintTexture() {
         g.quadraticCurveTo(px(s * 0.29), py(0.45), px(s * 0.43), py(0.405))
         g.stroke()
       } else {
-        g.ellipse(px(s * B.x), py(B.y), B.rx * k, B.ry * k, -s * B.tilt, 0, Math.PI * 2)
+        // (round dot brows stretch into a slant when they tilt, or the
+        // tilt wouldn't show)
+        const st = Math.min(1, Math.abs(tilt) * 1.6)
+        g.ellipse(px(s * B.x), py(B.y), B.rx * (1 + 0.7 * st) * k, B.ry * (1 - 0.3 * st) * k, -s * B.tilt, 0, Math.PI * 2)
         g.fill()
       }
+      g.restore()
+      if (D.id === 'alien') continue
       g.lineCap = 'round'
       if (D.noseMarks) {
         // The brown marks beside the bridge of the nose, slanting out.
@@ -892,64 +972,6 @@ function paintTexture() {
       g.stroke()
     }
   })
-}
-
-/** The open mouth's lips: the upper lip's left half (from the middle out to
- *  its corner) and the lower lip (corner to corner). */
-/** The upper lip's line from the middle out to the corner (x >= 0), as
- *  drawn: the closed "ω" (to where it starts to hook up), or the open
- *  smile's upper lip. In the head's coordinates (muzzle width and nose
- *  height applied). */
-function upperLipStroke(): [number, number][] {
-  const half: [number, number][] =
-    D.mouth === 'open'
-      ? openMouth()[0].map(([x, y]) => [-x, y])
-      : // (curling up at the corner without turning back on itself)
-        [[0, -0.64], [0.06, -0.69], [0.16, -0.715], [0.26, -0.69], [0.33, -0.615], [0.365, -0.535], [0.375, -0.49]]
-  const dy = D.nose.y + 0.38
-  return smoothCurve(half.map(([x, y]) => [x * D.muzzle.width, y + dy]), 64)
-}
-
-/** A smooth curve through `pts` (centripetal-ish Catmull-Rom), `n` points:
- *  the cut and the drawn line both follow this, so neither has corners. */
-function smoothCurve(pts: [number, number][], n: number): [number, number][] {
-  const c = new THREE.CatmullRomCurve3(pts.map(([x, y]) => V(x, y, 0)), false, 'centripetal')
-  return c.getSpacedPoints(n - 1).map((p) => [p.x, p.y])
-}
-
-/** The upper lip's line from the middle out (as drawn), and its part the
- *  pads are cut along: up to where it turns back in at the corner. */
-let STROKE: [number, number][] = []
-let LIP: [number, number][] = []
-
-/** Height and slope of the upper lip line at |x| = `ax`. */
-function lipSegment(ax: number): { y: number; slope: number } | null {
-  // (LIP's x only grows, so start the walk near the right place)
-  if (!LIP.length || ax > LIP[LIP.length - 1][0] + 0.06) return null
-  let lo = 1
-  let hi = LIP.length - 1
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1
-    if (LIP[mid][0] < ax) lo = mid + 1
-    else hi = mid
-  }
-  for (let i = Math.max(1, lo - 1); i < LIP.length; i++) {
-    const [x0, y0] = LIP[i - 1]
-    const [x1, y1] = LIP[i]
-    // (the last segment carries on a little past the corner, so the pads'
-    // cut has no gap there)
-    if (ax <= x1 || (i === LIP.length - 1 && ax <= x1 + 0.06)) {
-      const slope = (y1 - y0) / Math.max(1e-6, x1 - x0)
-      return { y: y0 + slope * (ax - x0), slope }
-    }
-  }
-  return null
-}
-
-function openMouth(): [[number, number][], [number, number][]] {
-  const upper: [number, number][] = [[0, -0.645], [-0.07, -0.672], [-0.14, -0.682], [-0.21, -0.665], [-0.27, -0.62], [-0.3, -0.57]]
-  const lower: [number, number][] = [[-0.27, -0.62], [-0.22, -0.69], [-0.13, -0.735], [0, -0.75], [0.13, -0.735], [0.22, -0.69], [0.27, -0.62]]
-  return [upper, lower]
 }
 
 /** The surface point marching in from `from` along `dir`, or null if the
@@ -1028,10 +1050,11 @@ export interface MeshData {
 export interface HeadData {
   head: MeshData
   paint: MeshData
+  /** The patch over the muzzle the mouth is drawn on. */
+  mouth: MeshData
   eyes: { side: number; mesh: MeshData; lid: [number, number, number] }[]
-  /** The nose's tip, and the mouth's lines (flat x,y,z lists). */
+  /** The nose's tip. */
   tip: [number, number, number]
-  lines: Float32Array[]
   /** Where the holiday accessories sit on this head. */
   acc: AccessoryFit
 }
@@ -1047,35 +1070,18 @@ export function computeHead(id: HeadId): HeadData {
   selectDesign(DESIGNS[id])
   const head = headArrays()
   const paint = decalData(0, 0, 2 * PAINT, 2 * PAINT, 0.003, 40, true)
+  const mouth = decalData(0, MOUTH.y + D.nose.y + 0.38, MOUTH.w * D.muzzle.width, MOUTH.h, 0.0035, 44, true)
   const eyes = [-1, 1].map((s) => {
     const c = headColorAt(onFront(s * 0.48, 0.05))
     return { side: s, mesh: decalData(s * 0.48, D.id === 'alien' ? 0.005 : -0.02, (D.id === 'alien' ? 0.7 : 0.68) * D.eye.size, (D.id === 'alien' ? 0.53 : 0.76) * D.eye.size, 0.006), lid: [c.r, c.g, c.b] as [number, number, number] }
   })
   const tip = onFront(0, D.nose.y)
-  const dy = D.nose.y + 0.38
-  const mw = D.muzzle.width
-  const strokes: [number, number][][] = (
-    D.mouth === 'open'
-      ? [
-          // The upper lip over the open mouth, its corners curling up, and
-          // the lower lip round under it.
-          [[0, -0.5], [0, -0.645]],
-          openMouth()[1],
-        ]
-      : [[[0, -0.5], [0, -0.64]]]
-  ).map((st) => st.map(([x, y]): [number, number] => [x * mw, y + dy]))
-  const lines: V3[][] = strokes.map((st) => st.map(([x, y]) => onFront(x, y).add(V(0, 0, 0.004))))
-  // The upper lip, each half: traced along the pads' own surface just above
-  // the cut, densely, so it runs smoothly round the pads from every angle
-  // (projecting a few points straight in from the front made it wander
-  // where the surface turns away).
-  for (const side of [-1, 1]) lines.push(STROKE.map(([x, y]) => id==='alien'?onFront(side*x,y+0.005).add(V(0,0,0.006)):lipEdge(side*x,y+0.005)))
   const data: HeadData = {
     head,
     paint,
+    mouth,
     eyes,
     tip: [tip.x, tip.y, tip.z],
-    lines: lines.map((pts) => Float32Array.from(pts.flatMap((p) => [p.x, p.y, p.z]))),
     acc: fitAccessories({
       fur: furSdf,
       body: headBody,
@@ -1088,6 +1094,7 @@ export function computeHead(id: HeadId): HeadData {
       furLen: D.fur.len,
       // (Xeo's ears aren't part of the sculpt: they say where an earring goes)
       pierce: id === 'alien' ? earPiercing() : undefined,
+      earField: EARS.length ? (x, y, z) => Math.min(...EARS.map((e) => earSdf(e, x, y, z))) : undefined,
     }),
   }
   headCache.set(id, data)
@@ -1100,8 +1107,8 @@ export function transferablesOf(d: HeadData): ArrayBuffer[] {
   const add = (m: MeshData) => [m.pos, m.nrm, m.col, m.uv, m.index].forEach((a) => a && out.push(a.buffer as ArrayBuffer))
   add(d.head)
   add(d.paint)
+  add(d.mouth)
   d.eyes.forEach((e) => add(e.mesh))
-  d.lines.forEach((l) => out.push(l.buffer as ArrayBuffer))
   return out
 }
 
@@ -1122,10 +1129,6 @@ function geometryOf(m: MeshData) {
 /** Make `d` the design being built (the field, ears and fur follow it). */
 function selectDesign(d: Design) {
   D = d
-  STROKE = upperLipStroke()
-  let far = 0
-  STROKE.forEach(([x], i) => x > STROKE[far][0] && (far = i))
-  LIP = STROKE.slice(0, far + 1)
   EARS = d.id === 'alien' ? [] : [makeEar(-1), makeEar(1)]
   buildSpikes()
 }
@@ -1143,7 +1146,7 @@ function headColorAt(p: V3) {
 function headArrays(): MeshData {
   // Leave room behind the deeper skull and below its rounded cheek locks.
   const halfWidth = 1.45
-  const { pos, index } = surfaceNets(sdf, V(-halfWidth, -1.25, -1.9), V(halfWidth, 1.75, 0.95), 0.021)
+  const { pos, index } = surfaceNets(sdf, V(-halfWidth, -1.25, -1.9), V(halfWidth, 1.75, 0.95), 0.018)
   const n = pos.length / 3
   const nrm = new Float32Array(n * 3)
   const col = new Float32Array(n * 3)
@@ -1244,17 +1247,20 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   sculpt.add(head)
 
 
-  const paint = new THREE.MeshStandardMaterial({ map: paintTexture(), transparent: true, roughness: 0.65, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+  const paintCanvas = paintTexture()
+  const paint = new THREE.MeshStandardMaterial({ map: paintCanvas.tex, transparent: true, roughness: 0.65, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
   sculpt.add(new THREE.Mesh(geometryOf(data.paint), paint))
 
   // Eyes: big, a little inset under the brow; they blink with the wearer.
+  // (Their lids also rest lower or tilt for an expression.)
   const blink = { value: 0 }
+  const lids = { bias: { value: 0 }, tilt: { value: 0 } }
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
     const eyeMat = new THREE.MeshPhysicalMaterial({ map: eyeTexture(e.side < 0), transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
     // The lid is the head's own colour round this eye, shaded as the head
     // is there.
-    withEyelid(eyeMat, new THREE.Color(...e.lid), blink)
+    withEyelid(eyeMat, new THREE.Color(...e.lid), blink, lids, e.side < 0 ? 1 : -1)
     sculpt.add(new THREE.Mesh(geometryOf(e.mesh), eyeMat))
   }
   const blinker = new SynchronizedBlink()
@@ -1276,7 +1282,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   nose.rotation.x = -0.25
   sculpt.add(nose)
   if (id === 'alien') {
-    addAlienDetails(sculpt, onBareFront, (x)=>onFront(x,(lipSegment(Math.abs(x))?.y??-0.62)+0.005))
+    addAlienDetails(sculpt, onBareFront)
     for (const side of [-1, 1]) {
       const nostril = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: '#030508', roughness: 0.7 }))
       nostril.scale.set(0.045, 0.029, 0.012)
@@ -1286,42 +1292,23 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     }
   }
 
-  // The mouth: a line down from the nose into a wide, smiling "ω" whose
-  // ends hook up into the cheeks.
-  const line = new THREE.MeshStandardMaterial({ color: 0x24160f, roughness: 0.6 })
-  const lines = data.lines.map((a) => Array.from({ length: a.length / 3 }, (_, i) => V(a[i * 3], a[i * 3 + 1], a[i * 3 + 2])))
-  lines.forEach((pts, k) => {
-    // The lip lines (the last two) taper off to a point where they curl up
-    // into the cheek, like a brush stroke.
-    const taper = k >= lines.length - 2
-    // (and the open mouth's lower lip at both ends)
-    const both = D.mouth === 'open' && k === 1
-    const T = Math.max(16, pts.length * 2)
-    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
-    const g = new THREE.TubeGeometry(curve, T, 0.0085, 8, false)
-    if (taper || both) {
-      const pos = g.getAttribute('position') as THREE.BufferAttribute
-      const c = V(0, 0, 0)
-      const v = V(0, 0, 0)
-      for (let i = 0; i <= T; i++) {
-        curve.getPointAt(i / T, c)
-        const w = (1 - 0.75 * ss(i / T, 0.72, 1)) * (both ? 1 - 0.75 * ss(i / T, 0.28, 0) : 1)
-        for (let j = 0; j <= 8; j++) {
-          const n = i * 9 + j
-          v.fromBufferAttribute(pos, n).sub(c).multiplyScalar(w).add(c)
-          pos.setXYZ(n, v.x, v.y, v.z)
-        }
-      }
-      g.computeVertexNormals()
-    }
-    sculpt.add(new THREE.Mesh(g, line))
-    // Round caps (just the start of a tapered line: its end is a point).
-    for (const end of both ? [] : taper ? [pts[0]] : [pts[0], pts[pts.length - 1]]) {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 6), line)
-      cap.position.copy(end)
-      sculpt.add(cap)
-    }
-  })
+  // The mouth, drawn on its patch over the muzzle (mouth.ts), and the
+  // brows with it: both redrawn when the expression changes.
+  const mouthCanvas = mouthTexture()
+  const mouthMat = new THREE.MeshStandardMaterial({ map: mouthCanvas.tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 })
+  sculpt.add(new THREE.Mesh(geometryOf(data.mouth), mouthMat))
+  const design = D
+  let shown: ExpressionId | null = null
+  const show = (ex: ExpressionId) => {
+    if (ex === shown) return
+    shown = ex
+    D = design
+    const pose = poseOf(ex, D.mouth === 'open', D.id === 'alien')
+    mouthCanvas.draw(pose)
+    paintCanvas.draw(pose)
+    lids.bias.value = pose.lid
+    lids.tilt.value = pose.lidTilt
+  }
   // Holiday accessories (whichever the wearer picked for this head).
   const acc = buildAccessories(data.acc)
   sculpt.add(acc.root)
@@ -1330,6 +1317,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     root,
     fullHead: true,
     update(rig: Rig, t: number) {
+      show(rig.expression ?? 'neutral')
       acc.update(headAccessories(`${id}head`), t)
       if (!effectsBlink()) {
         blinker.reset()
@@ -1345,22 +1333,27 @@ function assembleHead(id: HeadId, data: HeadData): Model {
  *  colour there): at 0 it's up out of sight, and as it comes down it
  *  covers the eye with a dark lash line along its edge, until at 1 only
  *  a curved closed-eye line is left. Both eyes share one blink uniform. */
-function withEyelid(mat: THREE.MeshPhysicalMaterial, lid: THREE.Color, blink: { value: number }) {
+function withEyelid(mat: THREE.MeshPhysicalMaterial, lid: THREE.Color, blink: { value: number }, rest: { bias: { value: number }; tilt: { value: number } }, nose: number) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uBlink = blink
     sh.uniforms.uLid = { value: lid }
+    sh.uniforms.uLidRest = rest.bias
+    sh.uniforms.uLidTilt = rest.tilt
+    sh.uniforms.uNose = { value: nose }
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uBlink;\nuniform vec3 uLid;')
+      .replace('#include <common>', '#include <common>\nuniform float uBlink;\nuniform vec3 uLid;\nuniform float uLidRest;\nuniform float uLidTilt;\nuniform float uNose;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
         {
           // Eye texture space: the eye spans ${EYE_MARGIN} .. ${1 - EYE_MARGIN} (y up).
           float u = clamp((vMapUv.x - ${EYE_MARGIN}) / ${1 - 2 * EYE_MARGIN}, 0.0, 1.0);
-          float b = clamp(uBlink, 0.0, 1.0);
+          float b = clamp(max(uBlink, uLidRest), 0.0, 1.0);
           // The lid's edge: down from above the eye to just below its
-          // middle, bowing downward as it closes (a closed eye's smile).
-          float edge = mix(${1 - EYE_MARGIN + 0.04}, 0.5, b) - 0.1 * b * sin(3.14159 * u);
+          // middle, bowing downward as it closes (a closed eye's smile);
+          // for a glare, lower toward the nose (u = 1 there when uNose > 0).
+          float toNose = uNose > 0.0 ? u : 1.0 - u;
+          float edge = mix(${1 - EYE_MARGIN + 0.04}, 0.5, b) - 0.1 * b * sin(3.14159 * u) - uLidTilt * (toNose - 0.5) * 0.5 * smoothstep(0.0, 0.12, b);
           float above = smoothstep(edge - 0.006, edge + 0.006, vMapUv.y);
           // Fully shut: what's left under the lid goes too.
           float cover = max(above, smoothstep(0.85, 1.0, b));

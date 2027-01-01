@@ -49,6 +49,8 @@ export interface Rig {
   /** How shut each eye is, from the face model, when known. */
   eyes?: EyeClosure
   live: boolean
+  /** The face an animal head pulls (mouth.ts), if not its resting one. */
+  expression?: import('./mouth').ExpressionId
 }
 
 export interface Model {
