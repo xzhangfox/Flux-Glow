@@ -316,6 +316,14 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       const up = upper.geometry.getAttribute('position') as THREE.BufferAttribute
       const dn = lower.geometry.getAttribute('position') as THREE.BufferAttribute
       const mid = C >> 1
+      // The upper row's biting edge: level with the lowest of the upper
+      // lip's middle, and gently arched to the corners — not hung off the
+      // ω itself, which would cut the teeth into a W.
+      let bite = Infinity
+      for (let c = 0; c < C; c++) {
+        if (Math.sin((Math.PI * c) / (C - 1)) < 0.6) continue
+        bite = Math.min(bite, P[anchors.lipU[c] * 3 + 1])
+      }
       for (let c = 0; c < C; c++) {
         U.fromArray(P, anchors.lipU[c] * 3)
         L.fromArray(P, anchors.lipL[c] * 3)
@@ -332,7 +340,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
         // lips are closer than the two rows are tall, the rows meet at the
         // bite (clenched, grinning) instead of overlapping.
         down.set(0, -1, 0).applyAxisAngle(axis, a)
-        let th = TOOTH_U * tk
+        let th = Math.max(0, U.y - (bite - TOOTH_U * tk))
         let thL = TOOTH_L * tk
         if (th + thL > gap * 0.96) {
           const k = (gap * 0.96) / Math.max(1e-6, th + thL)
