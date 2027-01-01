@@ -440,6 +440,34 @@ function crownLocks() {
   }
 }
 
+/** Flowing locks on the sides and out of the ears (Xi liked the crown's);
+ *  the soft pale fur round the face keeps its plain cones. */
+const FLOW = true
+
+/** One flowing lock as two capsule chains: up out of the coat along
+ *  `out`, then bending over toward `curl`, fat at the root and drawn down
+ *  to `tip`. */
+function lockStrands(a: V3, out: V3, curl: V3, len: number, ra: number, tip: number): Strand[] {
+  const root = a.clone().addScaledVector(out, -0.05)
+  const m1 = a.clone().addScaledVector(out, len * 0.42)
+  const b1 = m1.clone().addScaledVector(out.clone().lerp(curl, 0.4).normalize(), len * 0.3)
+  const m2 = b1.clone().addScaledVector(out.clone().lerp(curl, 0.8).normalize(), len * 0.22)
+  const b2 = m2.clone().addScaledVector(curl, len * 0.18)
+  return [
+    { a: root, m: m1, b: b1, ra, rm: ra * 0.72, rb: ra * 0.45 },
+    { a: b1, m: m2, b: b2, ra: ra * 0.45, rm: Math.max(tip, ra * 0.25), rb: tip },
+  ]
+}
+
+/** A flowing lock pushed as a spike (any colour). */
+function pushLock(a: V3, out: V3, curl: V3, len: number, ra: number, cream: boolean, tip = 0.012) {
+  const strands = lockStrands(a, out, curl, len, ra, tip)
+  const c = a.clone().addScaledVector(out, len * 0.4)
+  let reach = 0
+  for (const st of strands) reach = Math.max(reach, c.distanceTo(st.a) + st.ra, c.distanceTo(st.m) + st.rm, c.distanceTo(st.b) + st.rb)
+  spikes.push({ strands, c, reach: reach + 0.08, cream })
+}
+
 function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb = 0.012, nrm?: V3) {
   // (none round the corners of a mouth that opens: it would stick through
   // the lips, and leave the mouth's own mesh ragged there)
@@ -459,7 +487,14 @@ function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb =
   const strands: Strand[] = []
   // One bold lock, sweeping out of the coat and back along it, full at
   // the root and tapering to its point...
-  {
+  if (FLOW && !soft && !cream) {
+    // A flowing lock, as on the crown: rising out of the coat, then
+    // curling over along the lie of the coat to a fine point (a little to
+    // one side or the other, so neighbours don't march in step).
+    const k = sr() < 0.5 ? -1 : 1
+    const curl = lean.clone().addScaledVector(side, k * 0.3 * sr()).normalize()
+    strands.push(...lockStrands(a, out.clone().lerp(lean, 0.25).normalize(), curl, len * 1.3, ra * 0.95, 0.01))
+  } else {
     const root = a.clone().addScaledVector(out, -0.05)
     const m = a.clone().addScaledVector(out, len * 0.5)
     // (the pale, soft locks round the face stay straight: bent, they read
@@ -612,7 +647,10 @@ function buildSpikes() {
     if (!e) continue // The alien has separately sculpted ears.
     const out = e.r.clone().multiplyScalar(Math.sign(e.r.x * s))
     const a = e.base.clone().addScaledVector(e.u, 0.08).addScaledVector(out, e.w * 0.55).addScaledVector(e.f, 0.12)
-    pushSpike(a, out.clone().addScaledVector(e.u, 0.05).addScaledVector(e.f, 0.45).normalize(), 0.26, 0.1, true)
+    const tuftOut = out.clone().addScaledVector(e.u, 0.05).addScaledVector(e.f, 0.45).normalize()
+    // (flowing: out of the hollow, then curling up along the ear)
+    if (FLOW) pushLock(a, tuftOut, out.clone().multiplyScalar(0.5).addScaledVector(e.u, 1).normalize(), 0.3, 0.1, true, 0.015)
+    else pushSpike(a, tuftOut, 0.26, 0.1, true)
     // The husky's white fluff round the outside of each ear's root.
     if (F.earRootTufts)
       for (const [du, len, ra, up] of [
@@ -621,7 +659,9 @@ function buildSpikes() {
         [0.2, 0.17, 0.08, 0.5],
       ]) {
         const at = e.base.clone().addScaledVector(e.u, du).addScaledVector(out, e.w * 0.85)
-        pushSpike(at, out.clone().addScaledVector(e.u, up).addScaledVector(e.f, 0.2).normalize(), len, ra, true, 0.03)
+        const o = out.clone().addScaledVector(e.u, up).addScaledVector(e.f, 0.2).normalize()
+        if (FLOW) pushLock(at, o, out.clone().addScaledVector(e.u, -0.6).normalize(), len * 1.1, ra, true, 0.018)
+        else pushSpike(at, o, len, ra, true, 0.03)
       }
   }
 }
