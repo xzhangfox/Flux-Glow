@@ -378,12 +378,18 @@ function surfaceNormal(p: V3) {
   return V(headBody(p.x + e, p.y, p.z) - headBody(p.x - e, p.y, p.z), headBody(p.x, p.y + e, p.z) - headBody(p.x, p.y - e, p.z), headBody(p.x, p.y, p.z + e) - headBody(p.x, p.y, p.z - e)).normalize()
 }
 
-const CROWN_STYLE: 'flame' | 'ahoge' | 'swirl' = 'flame'
+/** Each head's hair on the crown (Xi's picks): Phos a small swirl, Depay
+ *  a cowlick, Xeo a little flame, Kuma two small soft tufts, Mugi none. */
+const CROWN: Record<string, 'flame' | 'ahoge' | 'swirl' | 'tufts' | 'none'> = { fox: 'swirl', husky: 'ahoge', alien: 'flame', bear: 'tufts', shiba: 'none' }
 
 /** Two or three proper locks of hair on the crown, each rising out of the
  *  coat and curling over at the tip (one capsule chain per lock, fat at
  *  the root, drawn to a point), in place of two little stubs. */
 function crownLocks() {
+  const CROWN_STYLE = CROWN[D.id] ?? 'none'
+  if (CROWN_STYLE === 'none') return
+  // (Phos's swirl a touch smaller)
+  const k = D.id === 'fox' ? 0.8 : 1
   const at = (x: number, z: number) => surfaceDir(V(x, 0.96, z).sub(CENTRE).normalize())
   // [x, z on the crown, lean (x, z), length, root radius, curl (x, z)]
   const locks: [number, number, number, number, number, number, number, number][] =
@@ -398,12 +404,22 @@ function crownLocks() {
             [0.02, -0.18, 0.1, 0.35, 0.46, 0.13, -0.35, 0.85],
             [-0.15, -0.26, -0.45, -0.05, 0.26, 0.11, -0.7, -0.1],
           ]
-        : [
+        : CROWN_STYLE === 'tufts'
+          ? [
+              // (two short, soft, rounded tufts leaning apart a little)
+              [-0.08, -0.24, -0.3, 0.1, 0.15, 0.085, -0.6, 0.3],
+              [0.08, -0.24, 0.3, 0.1, 0.13, 0.08, 0.6, 0.3],
+            ]
+          : [
             [0.02, -0.2, 0.35, 0.3, 0.32, 0.13, 0.8, 0.35],
             [-0.13, -0.14, -0.4, 0.35, 0.3, 0.12, -0.35, 0.8],
             [0.1, -0.32, -0.1, -0.5, 0.28, 0.11, -0.8, -0.35],
           ]
-  for (const [x, z, lx, lz, len, ra, cx, cz] of locks) {
+  for (const [x0, z, lx, lz, len0, ra0, cx, cz] of locks) {
+    const x = x0 * k
+    const len = len0 * k
+    const ra = ra0 * k
+    const soft = CROWN_STYLE === 'tufts'
     const a = at(x, z)
     const n = surfaceNormal(a)
     const up = n.clone().addScaledVector(V(lx, 0, lz), 0.7).normalize()
@@ -415,7 +431,7 @@ function crownLocks() {
     const b2 = m2.clone().addScaledVector(curl, len * 0.2)
     const strands: Strand[] = [
       { a: root, m: m1, b: b1, ra, rm: ra * 0.72, rb: ra * 0.45 },
-      { a: b1, m: m2, b: b2, ra: ra * 0.45, rm: ra * 0.25, rb: 0.012 },
+      { a: b1, m: m2, b: b2, ra: ra * 0.45, rm: ra * (soft ? 0.38 : 0.25), rb: soft ? ra * 0.3 : 0.012 },
     ]
     const c = a.clone().addScaledVector(up, len * 0.4)
     let reach = 0
@@ -575,7 +591,9 @@ function buildSpikes() {
     pushSpike(surfaceDir(V(x, -0.9, z - CENTRE.z).normalize()), V(x * 0.4, -0.5, -1).normalize(), len, 0.12, true)
   // A small tuft on the crown, and a ridge of it running back down the head.
   crownLocks()
-  for (const [x, y, z, ox, oy, oz, len, ra] of [
+  // (and a ridge running back down the head; none on Mugi, whose head is
+  // left smooth on top)
+  if (D.id !== 'shiba') for (const [x, y, z, ox, oy, oz, len, ra] of [
     [0, 0.93, -0.55, 0, 0.6, -1, 0.2, 0.07],
     [0, 0.78, -0.9, 0, 0.4, -1, 0.18, 0.07],
   ])
