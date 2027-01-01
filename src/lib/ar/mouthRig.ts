@@ -337,28 +337,49 @@ function toothTexture() {
 }
 
 
-/** Manga teeth: square, white, each inked round. */
+/** Manga teeth: a row of square teeth, each with softly rounded biting
+ *  corners, a fine ink outline and a little shading toward the gum. */
 function mangaTeeth() {
+  const W = 1024
+  const H = 128
+  const n = 10
   const c = document.createElement('canvas')
-  c.width = 512
-  c.height = 64
+  c.width = W
+  c.height = H
   const g = c.getContext('2d')!
-  g.fillStyle = '#fffdf8'
-  g.fillRect(0, 0, 512, 64)
-  g.strokeStyle = '#2a1a14'
-  g.lineWidth = 9
-  for (let i = 1; i < 10; i++) {
+  g.fillStyle = '#4a1a1f'
+  g.fillRect(0, 0, W, H)
+  const tw = W / n
+  for (let i = 0; i < n; i++) {
+    const x0 = i * tw + 2.5
+    const x1 = (i + 1) * tw - 2.5
+    const y1 = H - 5
+    const r = 16
     g.beginPath()
-    g.moveTo((i * 512) / 10, 0)
-    g.lineTo((i * 512) / 10, 64)
+    g.moveTo(x0, -4)
+    g.lineTo(x0, y1 - r)
+    g.quadraticCurveTo(x0, y1, x0 + r, y1)
+    g.lineTo(x1 - r, y1)
+    g.quadraticCurveTo(x1, y1, x1, y1 - r)
+    g.lineTo(x1, -4)
+    g.closePath()
+    const sh = g.createLinearGradient(0, 0, 0, H)
+    sh.addColorStop(0, '#e6dccd')
+    sh.addColorStop(0.35, '#fbf8f1')
+    sh.addColorStop(1, '#ffffff')
+    g.fillStyle = sh
+    g.fill()
+    // (a soft shade down one side, so each reads as a block)
+    const side = g.createLinearGradient(x0, 0, x1, 0)
+    side.addColorStop(0, 'rgba(120,100,90,0)')
+    side.addColorStop(0.8, 'rgba(120,100,90,0)')
+    side.addColorStop(1, 'rgba(120,100,90,0.18)')
+    g.fillStyle = side
+    g.fill()
+    g.lineWidth = 3.5
+    g.strokeStyle = '#3a2420'
     g.stroke()
   }
-  // (the biting edge, inked)
-  g.lineWidth = 12
-  g.beginPath()
-  g.moveTo(0, 61)
-  g.lineTo(512, 61)
-  g.stroke()
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8

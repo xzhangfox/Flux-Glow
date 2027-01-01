@@ -736,11 +736,35 @@ function eyePath(g: CanvasRenderingContext2D, W: number, H: number, grow = 0, dx
   g.closePath()
 }
 
+/** The eye's outline (as eyePath draws it) as points in the unit box. */
+function eyeRing() {
+  const pts = EYE_PTS
+  const n = pts.length
+  const mid = (i: number): [number, number] => [(pts[i % n][0] + pts[(i + 1) % n][0]) / 2, (pts[i % n][1] + pts[(i + 1) % n][1]) / 2]
+  const out: [number, number][] = []
+  for (let i = 0; i < n; i++) {
+    const a = mid(i)
+    const c = pts[(i + 1) % n]
+    const b = mid(i + 1)
+    for (let j = 0; j < 16; j++) {
+      const t = j / 16
+      out.push([(1 - t) ** 2 * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]])
+    }
+  }
+  return out
+}
+
+/** A small repeatable random stream. */
+function seeded(seed: number) {
+  let x = seed * 9301 + 49297
+  return () => ((x = (x * 9301 + 49297) % 233280) / 233280)
+}
+
 /** A manga eye for a big reaction: the eye a blank white round ringed in
  *  heavy ink, with (`dot`) only a tiny black pupil left in it. */
 function mangaEyeTexture(right: boolean, dot: boolean) {
-  const W = 256
-  const H = 256
+  const W = 512
+  const H = 512
   const k = 1 - 2 * EYE_MARGIN
   return canvasTexture(W, H, (g) => {
     if (!right) {
@@ -750,12 +774,34 @@ function mangaEyeTexture(right: boolean, dot: boolean) {
     g.translate(W / 2, H / 2)
     g.rotate(D.eye.tilt)
     g.translate(-W / 2, -H / 2)
-    g.fillStyle = '#121216'
-    eyePath(g, W, H, 0.02)
-    g.fill()
     g.fillStyle = '#fdfdfb'
-    eyePath(g, W, H, -0.2)
+    eyePath(g, W, H, -0.04)
     g.fill()
+    // The rim, scribbled: one pen line looping the eye three times and a
+    // bit, drifting in and out and swelling and thinning as it goes.
+    const ring = eyeRing()
+    const loops = 3.3
+    const N = Math.round(ring.length * loops)
+    const rnd = seeded(right ? 7 : 11)
+    const ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28]
+    g.strokeStyle = '#141418'
+    g.lineCap = 'round'
+    let prev: [number, number] | null = null
+    for (let i = 0; i <= N; i++) {
+      const t = i / N
+      const p = ring[i % ring.length]
+      const grow = -0.045 + 0.05 * Math.sin(2 * Math.PI * t * 1.3 + ph[0]) + 0.022 * Math.sin(2 * Math.PI * t * 4.1 + ph[1])
+      const q: [number, number] = [W * (EYE_MARGIN + (0.5 + (p[0] - 0.5) * (1 + grow)) * k), H * (EYE_MARGIN + (0.5 + (p[1] - 0.5) * (1 + grow)) * k)]
+      if (prev) {
+        const taper = Math.min(1, t * 12, (1 - t) * 12)
+        g.lineWidth = W * (0.012 + 0.022 * Math.sin(2 * Math.PI * t * 2.6 + ph[2]) ** 2) * taper + 1
+        g.beginPath()
+        g.moveTo(...prev)
+        g.lineTo(...q)
+        g.stroke()
+      }
+      prev = q
+    }
     if (dot) {
       g.fillStyle = '#121216'
       g.beginPath()
