@@ -637,7 +637,11 @@ function spikeSdf(px: number, py: number, pz: number, s: Spike) {
 let srnd = 11
 const sr = () => (srnd = (srnd * 16807) % 2147483647) / 2147483647
 
+/** Farther off the bare head than any lock reaches (set by buildSpikes). */
+let spikeOut = Infinity
+
 function buildSpikes() {
+  spikeOut = Infinity
   spikes = []
   srnd = 11
   const F = D.fur
@@ -735,6 +739,8 @@ function buildSpikes() {
         else pushSpike(at, o, len, ra, true, 0.03)
       }
   }
+  spikeOut = 0.1
+  for (const s of spikes) spikeOut = Math.max(spikeOut, headBody(s.c.x, s.c.y, s.c.z) + s.reach + 0.1)
 }
 
 function sdf(x: number, y: number, z: number) {
@@ -748,7 +754,9 @@ const furSdf = (x: number, y: number, z: number) => sdfOf(x, y, z, false)
 function sdfOf(x: number, y: number, z: number, ears: boolean) {
   let d = headBody(x, y, z)
   if (ears) for (const e of EARS) d = smin(d, earSdf(e, x, y, z), 0.18)
-  for (const s of spikes) {
+  // (no lock reaches this far out, and deep inside none can matter: skip
+  // the lot, which is most of the grid)
+  if (d < spikeOut && d > -0.2) for (const s of spikes) {
     const dx = x - s.c.x
     const dy = y - s.c.y
     const dz = z - s.c.z
@@ -770,6 +778,7 @@ function nearSpike(p: V3) {
   let best: Spike | null = null
   let bd = 0.02
   for (const s of spikes) {
+    if (p.distanceToSquared(s.c) > s.reach * s.reach) continue
     const d = spikeSdf(p.x, p.y, p.z, s)
     if (d < bd) {
       bd = d
