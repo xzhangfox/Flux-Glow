@@ -62,12 +62,17 @@ export interface MouthAnchors {
 /** How the mouth is drawn: 'ink' lines over the modelled lips, or 'solid'
  *  (no lines: the lips' own parting, a sliver of the dark mouth even at
  *  rest, is what draws the mouth). */
-export const MOUTH_STYLE: { v: 'ink' | 'solid' | 'hybrid' } = { v: 'ink' }
-// (to try the others on a phone: ?mouth=solid or ?mouth=hybrid)
+export const MOUTH_STYLE: { v: 'ink' | 'solid' | 'hybrid' } = { v: 'hybrid' }
+// (Xi picked 'hybrid': the upper lip's ω line only. ?mouth=ink or
+// ?mouth=solid still shows the others.)
 {
   const m = new URLSearchParams(globalThis.location?.search ?? '').get('mouth')
-  if (m === 'solid' || m === 'hybrid') MOUTH_STYLE.v = m
+  if (m === 'solid' || m === 'ink') MOUTH_STYLE.v = m
 }
+
+/** The teeth's height (head units), upper row and lower, in every face. */
+const TOOTH_U = 0.068
+const TOOTH_L = 0.054
 
 export interface MouthParts {
   root: THREE.Group
@@ -308,7 +313,6 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       const P = patch.geometry.getAttribute('position').array as Float32Array
       dir.set(0, 0, -1).applyAxisAngle(axis, a * 0.5)
       const D = 0.2 + 0.1 * a
-      const h = 0.034
       const up = upper.geometry.getAttribute('position') as THREE.BufferAttribute
       const dn = lower.geometry.getAttribute('position') as THREE.BufferAttribute
       const mid = C >> 1
@@ -322,13 +326,19 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
         const gap = U.distanceTo(L)
         across.copy(L).sub(U).normalize()
         const tk = Math.sin((Math.PI * c) / (C - 1)) ** 0.7
-        const hh = m.clench > 0 ? 0.5 * gap : Math.min(m.box > 0.5 ? 0.075 : h, (m.box > 0.5 ? 0.3 : 0.42) * gap) * tk
-        // (teeth hang straight down from the upper lip and stand straight up
-        // off the jaw, never more than half the gap)
+        // One rule for the teeth in every face and every word: two rows of a
+        // fixed size, the upper hanging from the upper lip and the lower
+        // standing on the jaw, shown as far as the lips part. Where the
+        // lips are closer than the two rows are tall, the rows meet at the
+        // bite (clenched, grinning) instead of overlapping.
         down.set(0, -1, 0).applyAxisAngle(axis, a)
-        const th = Math.min(hh, 0.5 * gap)
-        // (the lower row, when the mouth hangs open, a little shorter)
-        const thL = m.clench > 0 ? th : th * 0.7
+        let th = TOOTH_U * tk
+        let thL = TOOTH_L * tk
+        if (th + thL > gap * 0.96) {
+          const k = (gap * 0.96) / Math.max(1e-6, th + thL)
+          th *= k
+          thL *= k
+        }
         v.copy(U).addScaledVector(dir, 0.016).toArray(up.array as Float32Array, c * 6)
         v.y -= th
         v.toArray(up.array as Float32Array, c * 6 + 3)
@@ -342,7 +352,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
         if (c === mid) {
           // (the tongue: lying on the lower jaw behind the lip, its top
           // showing; behind the lower teeth, it rises to peek over them)
-          const lift = m.teeth >= 2 && m.clench <= 0 ? hh * 0.5 : 0
+          const lift = thL * 0.5
           tongue.position.copy(L).addScaledVector(dir, 0.14).addScaledVector(down, -0.004 - lift)
         }
       }
@@ -360,8 +370,8 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       tongue.scale.set(0.14 * g.mw * (0.7 + 0.3 * m.wide), 0.04 * tk + 1e-4, 0.09)
       tongue.visible = tk > 0 && a > 0.02
       toothMat.map = squareTeeth
-      upper.visible = m.teeth >= 1 && a > 0.02
-      lower.visible = m.teeth >= 2 && a > 0.02
+      upper.visible = a > 0.02
+      lower.visible = a > 0.02
       const place = (o: THREE.Object3D, at: THREE.Vector3) => {
         v.copy(at)
         shape(g, v, m)
