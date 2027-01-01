@@ -1136,7 +1136,7 @@ export function transferablesOf(d: HeadData): ArrayBuffer[] {
   d.eyes.forEach((e) => add(e.mesh))
   if (d.jaw) {
     add(d.jaw.patch)
-    out.push(d.jaw.below.buffer as ArrayBuffer)
+    out.push(d.jaw.below.buffer as ArrayBuffer, d.jaw.lipU.buffer as ArrayBuffer, d.jaw.lipL.buffer as ArrayBuffer)
   }
   return out
 }
@@ -1194,7 +1194,7 @@ function lipSegment(ax: number): { y: number; slope: number } | null {
 /** Which of the patch's cells were laid (see covered). */
 const COVER = new Set<string>()
 const PATCH = { x: 0.43, top: 0.19, bottom: 0.2, nx: 64, nu: 16, nl: 16 }
-function mouthPatch(): { mesh: MeshData; below: Float32Array } {
+function mouthPatch(): { mesh: MeshData; below: Float32Array; lipU: Uint32Array; lipL: Uint32Array } {
   COVER.clear()
   const mw = D.muzzle.width
   const X0 = PATCH.x * mw
@@ -1243,7 +1243,9 @@ function mouthPatch(): { mesh: MeshData; below: Float32Array } {
     for (let i = 0; i <= NX; i++) {
       const x = -X0 + (2 * X0 * i) / NX
       const y = line(x) + t * (top - line(x))
-      row.push(add(x, y, j === 0 && Math.abs(x) < GEOM.cx ? 0 : ss(line(x) - y, -0.03, 0.03)))
+      // (the upper lip stays put between the corners; past them the split
+      // closes, and the cheek eases from the jaw to the head)
+      row.push(add(x, y, Math.abs(x) < GEOM.cx ? 0 : ss(line(x) - y, -0.03, 0.03) * ss(Math.abs(x), GEOM.cx, GEOM.cx + 0.04)))
     }
     upRows.push(row)
   }
@@ -1292,7 +1294,19 @@ function mouthPatch(): { mesh: MeshData; below: Float32Array } {
   }
   quads(upRows, false)
   quads(dnRows, true)
-  return { mesh: { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), col: Float32Array.from(col), uv: Float32Array.from(uv), index: Uint32Array.from(idx) }, below: Float32Array.from(below) }
+  // The lips' two edges, corner to corner (the shared corner at each end).
+  const lipU: number[] = []
+  const lipL: number[] = []
+  for (let i = 0; i <= NX; i++) {
+    const x = -X0 + (2 * X0 * i) / NX
+    const xn = -X0 + (2 * X0 * (i + 1)) / NX
+    const xp = -X0 + (2 * X0 * (i - 1)) / NX
+    if (Math.abs(x) < GEOM.cx || Math.abs(xn) < GEOM.cx || Math.abs(xp) < GEOM.cx) {
+      lipU.push(upRows[0][i])
+      lipL.push(dnRows[0][i])
+    }
+  }
+  return { mesh: { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), col: Float32Array.from(col), uv: Float32Array.from(uv), index: Uint32Array.from(idx) }, below: Float32Array.from(below), lipU: Uint32Array.from(lipU), lipL: Uint32Array.from(lipL) }
 }
 
 /** Whether (x, y) is well inside the laid patch: its cell and the cells
@@ -1324,7 +1338,11 @@ function cutForMouth(m: MeshData) {
       z += P[v + 2] / 3
     }
     // (only the front: the patch is laid from straight ahead)
-    const inside = Math.abs(x) < X0 && y < top && y > bottom && z > onFrontZ(x, y) - 0.02 && covered(x, y)
+    // (deeper along the lip, where the pads' cut leaves a groove that would
+    // show through the open mouth)
+    const dy = y - slitY(GEOM, Math.abs(x))
+    const depth = Math.abs(x) < GEOM.cx + 0.06 && dy < 0.04 && dy > -0.14 ? 0.2 : 0.02
+    const inside = Math.abs(x) < X0 && y < top && y > bottom && z > onFrontZ(x, y) - depth && covered(x, y)
     if (!inside) keep.push(m.index[t], m.index[t + 1], m.index[t + 2])
   }
   m.index = Uint32Array.from(keep)
@@ -1349,7 +1367,7 @@ function mouthAnchors(): MouthAnchors {
     lower.push(x, ys - 0.006, l.z - 0.03)
   }
   const patch = mouthPatch()
-  return { upper, lower, patch: patch.mesh, below: patch.below }
+  return { upper, lower, patch: patch.mesh, below: patch.below, lipU: patch.lipU, lipL: patch.lipL }
 }
 
 /** The resting lip line, in the head's coordinates, up to where it turns

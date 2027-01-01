@@ -54,6 +54,9 @@ export interface MouthAnchors {
   /** The mouth's own mesh, and which side of the lip each vertex is on. */
   patch: { pos: Float32Array; nrm?: Float32Array; col?: Float32Array; uv?: Float32Array; index: Uint32Array }
   below: Float32Array
+  /** The lips' edges in the mouth's mesh, corner to corner: upper, lower. */
+  lipU: Uint32Array
+  lipL: Uint32Array
 }
 
 export interface MouthParts {
@@ -85,59 +88,65 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   }
   const jaw = [weights(rest[0]), weights(rest[1], anchors.below)]
 
-  // The inside of the mouth is the inside of the head's own shell, seen
-  // through the parted lips: drawn dark red (see insideDark).
-  // (only the mouth's own mesh: the head's creases would show their backs)
-  patch.material = (patch.material as THREE.Material).clone()
-  insideDark(patch.material as THREE.Material)
+  // The inside of the mouth: one smooth pocket hung between the lips'
+  // two edges and swept back (as a face rig's "mouth bag" is), so whatever
+  // the lips do it fills the opening exactly. Teeth and tongue sit in it.
   const root = new THREE.Group()
-  // Behind the lips, a dark round hollow to look into.
-  const bag = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), new THREE.MeshBasicMaterial({ color: '#2a0a10', side: THREE.BackSide }))
-  bag.scale.set(0.24 * g.mw, 0.1, 0.18)
-  const bagAt = new THREE.Vector3(0, g.y0 - 0.01, g.front - 0.24)
-  root.add(bag)
+  const C = anchors.lipU.length
+  const K = 14
+  const pocketGeo = new THREE.BufferGeometry()
+  const pocketPos = new Float32Array(C * (K + 1) * 3)
+  const pocketCol = new Float32Array(C * (K + 1) * 3)
+  const pIdx: number[] = []
+  const lipC = new THREE.Color('#7a2a36')
+  const deepC = new THREE.Color('#1e0609')
+  const depthK = (c: number, k: number) => Math.sin((Math.PI * k) / K) ** 0.6 * Math.sin((Math.PI * c) / (C - 1)) ** 0.5
+  for (let c = 0; c < C; c++)
+    for (let k = 0; k <= K; k++) {
+      const t = depthK(c, k)
+      const col = lipC.clone().lerp(deepC, Math.min(1, t * 1.6))
+      pocketCol.set([col.r, col.g, col.b], (c * (K + 1) + k) * 3)
+      if (c && k) {
+        const A = (c - 1) * (K + 1) + k - 1
+        const B = c * (K + 1) + k - 1
+        pIdx.push(A, B, A + 1, B, B + 1, A + 1)
+      }
+    }
+  pocketGeo.setAttribute('position', new THREE.BufferAttribute(pocketPos, 3))
+  pocketGeo.setAttribute('color', new THREE.BufferAttribute(pocketCol, 3))
+  pocketGeo.setIndex(pIdx)
+  const pocket = new THREE.Mesh(pocketGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+  pocket.frustumCulled = false
+  root.add(pocket)
+
   const tongueMat = new THREE.MeshStandardMaterial({ color: '#e27583', roughness: 0.55 })
-  const toothMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.35 })
+  const toothMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.35, side: THREE.DoubleSide, map: toothTexture() })
   const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), tongueMat)
-  const tongueAt = new THREE.Vector3(0, g.y0 - 0.03, g.front - 0.2)
   root.add(tongue)
-  // Teeth: a white band along the inside of each lip, round at the ends,
-  // with a hint of the gaps between them.
-  const band = (pts: number[], up: boolean) => {
-    const n = pts.length / 3
-    const N = 40
-    const curve = new THREE.CatmullRomCurve3(Array.from({ length: n }, (_, i) => new THREE.Vector3(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2])))
-    const P = curve.getSpacedPoints(N)
-    const pos: number[] = []
+  // Teeth: a white band just inside each lip, shorter toward the corners.
+  const band = () => {
+    const geo = new THREE.BufferGeometry()
     const uv: number[] = []
     const idx: number[] = []
-    const h = 0.036
-    P.forEach((p, i) => {
-      const t = i / N
-      // (shorter toward the corners, rounded off)
-      const k = Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 8)) * (1 - 0.35 * (2 * t - 1) ** 2)
-      pos.push(p.x, p.y + (up ? 0.006 : -0.006), p.z, p.x, p.y + (up ? -h * k : h * k), p.z)
-      uv.push(t, up ? 1 : 0, t, up ? 0 : 1)
-      if (i) {
-        const a = (i - 1) * 2
-        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+    for (let c = 0; c < C; c++) {
+      const t = c / (C - 1)
+      uv.push(t, 1, t, 0)
+      if (c) {
+        const A = (c - 1) * 2
+        idx.push(A, A + 2, A + 1, A + 1, A + 2, A + 3)
       }
-    })
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(C * 6), 3))
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
     geo.setIndex(idx)
-    geo.computeVertexNormals()
     const mesh = new THREE.Mesh(geo, toothMat)
+    mesh.frustumCulled = false
     root.add(mesh)
     return mesh
   }
-  toothMat.side = THREE.DoubleSide
-  toothMat.map = toothTexture()
-  const upper = band(anchors.upper, true)
-  const lower = band(anchors.lower, false)
-  const upperRest = (upper.geometry.getAttribute('position').array as Float32Array).slice()
-  const lowerRest = (lower.geometry.getAttribute('position').array as Float32Array).slice()
+  const upper = band()
+  const lower = band()
+  void anchors.upper
   const fangs = [-1, 1].map((s) => {
     const f = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 16), toothMat)
     f.rotation.x = Math.PI
@@ -146,17 +155,23 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
     root.add(f)
     return f
   })
+  const U = new THREE.Vector3()
+  const L = new THREE.Vector3()
+  const dir = new THREE.Vector3()
+  const across = new THREE.Vector3()
 
   const q = new THREE.Quaternion()
-  void fangs
   const v = new THREE.Vector3()
   const axis = new THREE.Vector3(1, 0, 0)
+  const yCorner = slitY(g, g.cx)
+  const yLow = slitY(g, 0.16 * g.mw) - 0.01
   const rotAbout = (p: THREE.Vector3, a: number) => p.sub(hinge).applyAxisAngle(axis, a).add(hinge)
 
   return {
     root,
     pose(m) {
-      const a = 0.55 * Math.max(0, Math.min(1, m.open))
+      const a = 0.3 * Math.max(0, Math.min(1, m.open))
+      const uLip = Math.min(1, m.open * 3)
       meshes.forEach((mesh, k) => {
         const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute
         const nrm = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute | undefined
@@ -167,6 +182,15 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
         for (let i = 0; i < w.length; i++) {
           v.set(r[i * 3], r[i * 3 + 1], r[i * 3 + 2])
           shape(g, v, m)
+          // (the lower lip opens as one round curve, not the upper's ω)
+          if (k === 1 && anchors.below[i] > 0.5 && uLip > 0) {
+            const ax = Math.abs(r[i * 3])
+            if (ax < g.cx) {
+              const ly = slitY(g, ax)
+              const u = yCorner + (yLow - yCorner) * (1 - (ax / g.cx) ** 2)
+              v.y += uLip * Math.min(0, u - ly) * Math.exp(-(((ly - r[i * 3 + 1]) / 0.06) ** 2))
+            }
+          }
           if (w[i] > 0) rotAbout(v, a * w[i])
           out[i * 3] = v.x
           out[i * 3 + 1] = v.y
@@ -181,40 +205,54 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
         if (nrm) nrm.needsUpdate = true
         mesh.geometry.computeBoundingSphere()
       })
-      // The tongue lies on the jaw; the teeth show only when asked for.
-      const place = (o: THREE.Object3D, at: THREE.Vector3, onJaw: boolean) => {
-        v.copy(at)
-        shape(g, v, m)
-        if (onJaw) rotAbout(v, a)
-        o.position.copy(v)
+      // The pocket, teeth and tongue, hung off the lips as they now are.
+      const P = patch.geometry.getAttribute('position').array as Float32Array
+      dir.set(0, 0, -1).applyAxisAngle(axis, a * 0.5)
+      const D = 0.2 + 0.1 * a
+      const h = 0.034
+      const up = upper.geometry.getAttribute('position') as THREE.BufferAttribute
+      const dn = lower.geometry.getAttribute('position') as THREE.BufferAttribute
+      const mid = C >> 1
+      for (let c = 0; c < C; c++) {
+        U.fromArray(P, anchors.lipU[c] * 3)
+        L.fromArray(P, anchors.lipL[c] * 3)
+        for (let k = 0; k <= K; k++) {
+          v.copy(U).lerp(L, k / K).addScaledVector(dir, D * depthK(c, k))
+          v.toArray(pocketPos, (c * (K + 1) + k) * 3)
+        }
+        const gap = U.distanceTo(L)
+        across.copy(L).sub(U).normalize()
+        const tk = Math.sin((Math.PI * c) / (C - 1)) ** 0.7
+        const hh = Math.min(h, 0.42 * gap) * tk
+        v.copy(U).addScaledVector(dir, 0.012).toArray(up.array as Float32Array, c * 6)
+        v.addScaledVector(across, hh).toArray(up.array as Float32Array, c * 6 + 3)
+        v.copy(L).addScaledVector(dir, 0.012).toArray(dn.array as Float32Array, c * 6)
+        v.addScaledVector(across, -hh).toArray(dn.array as Float32Array, c * 6 + 3)
+        if (c === mid) {
+          // (the tongue: lying on the lower jaw, just behind the lip)
+          tongue.position.copy(L).addScaledVector(dir, 0.085).addScaledVector(across, -0.018)
+        }
       }
-      place(bag, bagAt, false)
-      rotAbout(bag.position, a * 0.5)
-      bag.rotation.x = a * 0.5
-      place(tongue, tongueAt, true)
+      ;(pocketGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true
+      up.needsUpdate = true
+      dn.needsUpdate = true
+      upper.geometry.computeVertexNormals()
+      lower.geometry.computeVertexNormals()
+      pocket.visible = a > 0.005
       tongue.rotation.x = a
       const tk = Math.max(0, Math.min(1, m.tongue))
-      tongue.scale.set(0.13 * g.mw * (0.6 + 0.4 * m.wide), 0.03 * tk + 1e-4, 0.085)
+      tongue.scale.set(0.12 * g.mw * (0.6 + 0.4 * m.wide), 0.03 * tk + 1e-4, 0.08)
       tongue.visible = tk > 0 && a > 0.02
-      const bend = (mesh: THREE.Mesh, r: Float32Array, onJaw: boolean) => {
-        const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute
-        const o = p.array as Float32Array
-        for (let i = 0; i < r.length / 3; i++) {
-          v.set(r[i * 3], r[i * 3 + 1], r[i * 3 + 2])
-          shape(g, v, m)
-          if (onJaw) rotAbout(v, a)
-          o.set([v.x, v.y, v.z], i * 3)
-        }
-        p.needsUpdate = true
-        mesh.geometry.computeBoundingSphere()
-      }
-      bend(upper, upperRest, false)
-      bend(lower, lowerRest, true)
       upper.visible = m.teeth >= 1 && a > 0.02
       lower.visible = m.teeth >= 2 && a > 0.02
+      const place = (o: THREE.Object3D, at: THREE.Vector3) => {
+        v.copy(at)
+        shape(g, v, m)
+        o.position.copy(v)
+      }
       fangs.forEach((f, i) => {
         const s = Math.max(0, m.fang[i])
-        place(f, f.userData.at, false)
+        place(f, f.userData.at)
         f.position.y -= 0.028 * s
         f.rotation.set(Math.PI, 0, 0)
         f.scale.set(0.018 * s, 0.056 * s, 0.014 * s)
@@ -286,14 +324,3 @@ function toothTexture() {
   return t
 }
 
-/** Draws the back of `mat`'s faces (the inside of the shell) a deep,
- *  warm red, lit dimly: the mouth's inside. */
-function insideDark(mat: THREE.Material) {
-  mat.side = THREE.DoubleSide
-  const prev = mat.onBeforeCompile
-  mat.onBeforeCompile = (sh, r) => {
-    prev?.call(mat, sh, r)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (!gl_FrontFacing) gl_FragColor.rgb = vec3(0.16, 0.035, 0.05);')
-  }
-  mat.needsUpdate = true
-}
