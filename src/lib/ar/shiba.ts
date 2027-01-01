@@ -8,7 +8,8 @@ import { earRootRuffSdf } from './clapperHoop'
 import { SynchronizedBlink } from './blink'
 import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
 import { headAccessories } from '../effectPrefs'
-import { drawMouth, poseOf, restLip, type ExpressionId, type FacePose } from './mouth'
+import { drawLip, drawMouth, poseOf, restLip, restingPose, type ExpressionId, type FacePose } from './mouth'
+import { mouthGeom, mouthRig, slitY, type MouthGeom, type MouthAnchors } from './mouthRig'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): a round, deep head with full cheeks
@@ -220,7 +221,9 @@ function headBody(x: number, y: number, z: number) {
   // (a line's width under it, so the drawn line lies wholly on the pads'
   // front and the cut's edge shades just beneath it)
   if (lip) pads = smax(pads, (lip.y - 0.014 - y) / Math.sqrt(1 + lip.slope * lip.slope), 0.02)
-  pads = smax(pads, ax - cx - 0.03, 0.09)
+  // (a jaw that opens has its lines on its own mesh, straight on the
+  // surface: there the side is rounded right off, or the curl would smear)
+  pads = RIGGED.has(D.id) ? smax(pads, ax - cx + 0.02, 0.2) : smax(pads, ax - cx - 0.03, 0.09)
   d = smin(d, pads, 0.03)
   return finishBody(d, x, y, z)
 }
@@ -571,8 +574,13 @@ function sdfOf(x: number, y: number, z: number, ears: boolean) {
     if (dx * dx + dy * dy + dz * dz > s.reach * s.reach) continue
     d = smin(d, spikeSdf(x, y, z, s), 0.035)
   }
-  return D.id === 'alien' ? smin(d, earRootRuffSdf(x, y, z), 0.065) : d
+  if (D.id === 'alien') d = smin(d, earRootRuffSdf(x, y, z), 0.065)
+  return d
 }
+
+/** The heads whose jaw opens (the rest still draw their mouths). */
+/** The heads whose jaw really opens (mouthRig.ts); the rest draw theirs. */
+const RIGGED = new Set<string>(['shiba'])
 
 // ---- Colour ---------------------------------------------------------------------
 
@@ -916,7 +924,7 @@ function redrawable(W: number, H: number, draw: (g: CanvasRenderingContext2D, po
 }
 
 /** The mouth, for the design being built. */
-function mouthTexture() {
+function mouthTexture(custom?: (g: CanvasRenderingContext2D, X: (x: number) => number, Y: (y: number) => number, k: number) => void) {
   const W = 768
   const H = Math.round((W * MOUTH.h) / (MOUTH.w * D.muzzle.width))
   const mw = D.muzzle.width
@@ -924,7 +932,7 @@ function mouthTexture() {
   const X = (x: number) => (x * mw / (MOUTH.w * mw) + 0.5) * W
   const Y = (y: number) => (0.5 - (y - MOUTH.y) / MOUTH.h) * H
   const rest = restLip(D.mouth === 'open')
-  return redrawable(W, H, (g, pose) => drawMouth(g, pose.mouth, X, Y, k, rest))
+  return redrawable(W, H, (g, pose) => (custom ? custom(g, X, Y, k) : drawMouth(g, pose.mouth, X, Y, k, rest)))
 }
 
 function paintTexture() {
@@ -1066,6 +1074,8 @@ export interface HeadData {
   tip: [number, number, number]
   /** Where the holiday accessories sit on this head. */
   acc: AccessoryFit
+  /** Where the teeth and tongue sit, for a head whose jaw opens. */
+  jaw?: MouthAnchors
 }
 
 export type HeadId = 'shiba' | 'fox' | 'husky' | 'alien' | 'bear'
@@ -1085,7 +1095,13 @@ export function computeHead(id: HeadId): HeadData {
     return { side: s, mesh: decalData(s * 0.48, D.id === 'alien' ? 0.005 : -0.02, (D.id === 'alien' ? 0.7 : 0.68) * D.eye.size, (D.id === 'alien' ? 0.53 : 0.76) * D.eye.size, 0.006), lid: [c.r, c.g, c.b] as [number, number, number] }
   })
   const tip = onFront(0, D.nose.y)
+  const jaw = RIGGED.has(D.id) ? mouthAnchors() : undefined
+  if (jaw) {
+    cutForMouth(head)
+    frontZ.clear()
+  }
   const data: HeadData = {
+    jaw,
     head,
     paint,
     mouth,
@@ -1118,6 +1134,10 @@ export function transferablesOf(d: HeadData): ArrayBuffer[] {
   add(d.paint)
   add(d.mouth)
   d.eyes.forEach((e) => add(e.mesh))
+  if (d.jaw) {
+    add(d.jaw.patch)
+    out.push(d.jaw.below.buffer as ArrayBuffer)
+  }
   return out
 }
 
@@ -1162,17 +1182,194 @@ function lipSegment(ax: number): { y: number; slope: number } | null {
   return null
 }
 
-/** Make `d` the design being built (the field, ears and fur follow it). */
-function selectDesign(d: Design) {
-  D = d
-  // The resting lip line, in the head's coordinates, up to where it turns
-  // back in at the corner: the pads are cut along it.
+/** Where the teeth sit: along the inside of each lip, just in from its
+ *  front (see mouthRig.ts). */
+/** The mouth's own mesh, for a head whose jaw opens: a grid laid over the
+ *  muzzle from under the nose to the chin, its rows following the lip line,
+ *  split along the line between the corners (the vertices there doubled),
+ *  so the lips part along a clean edge. It replaces the head's own mesh
+ *  there (see cutForMouth), reaching a little past the cut so the seam is
+ *  hidden. `below`: 1 for the lower lip's side of the split, 0 for the
+ *  upper's, smooth elsewhere. */
+/** Which of the patch's cells were laid (see covered). */
+const COVER = new Set<string>()
+const PATCH = { x: 0.43, top: 0.19, bottom: 0.2, nx: 64, nu: 16, nl: 16 }
+function mouthPatch(): { mesh: MeshData; below: Float32Array } {
+  COVER.clear()
+  const mw = D.muzzle.width
+  const X0 = PATCH.x * mw
+  const y0 = slitY(GEOM, 0) + 0.004
+  const top = y0 + PATCH.top
+  const bottom = y0 - PATCH.bottom
+  const pos: number[] = []
+  const nrm: number[] = []
+  const col: number[] = []
+  const uv: number[] = []
+  const below: number[] = []
+  const missed = new Set<number>()
+  const e = 0.003
+  const dy = D.nose.y + 0.38
+  // (the upper lip on the pads' own round, uncut surface, as the original
+  // lines were: the cut's side wall under the curl would smear them)
+  const uncut = (x: number, y: number, z: number) => Math.min(sdf(x, y, z), padsRaw(x, y, z) + 0.003)
+  const add = (x: number, y: number, b: number, up = false) => {
+    const p = up ? march(V(x, y, 2), V(0, 0, -1), uncut) ?? V(x, y, -9) : onFront(x, y)
+    // (a ray that misses the head: parked, and its cells dropped)
+    // (or lands on a lock of fur: the patch is for the bare muzzle)
+    const miss = !(p.z > GEOM.front - 0.42) || nearSpike(p) !== null
+    if (miss) p.set(x, y, 0)
+    const f = up ? uncut : sdf
+    const g = V(f(p.x + e, p.y, p.z) - f(p.x - e, p.y, p.z), f(p.x, p.y + e, p.z) - f(p.x, p.y - e, p.z), f(p.x, p.y, p.z + e) - f(p.x, p.y, p.z - e))
+    if (!(g.lengthSq() > 1e-12) || !isFinite(g.lengthSq())) g.set(0, 0, 1)
+    g.normalize()
+    const c = headColorAt(p)
+    if (!isFinite(c.r + c.g + c.b)) c.setRGB(1, 1, 1)
+    // (a hair proud of the head, so where the two overlap this one shows)
+    pos.push(p.x + g.x * 0.003, p.y + g.y * 0.003, p.z + g.z * 0.003)
+    nrm.push(g.x, g.y, g.z)
+    col.push(c.r, c.g, c.b)
+    uv.push(x / (MOUTH.w * mw) + 0.5, (y - (MOUTH.y + dy)) / MOUTH.h + 0.5)
+    below.push(b)
+    if (miss) missed.add(pos.length / 3 - 1)
+    return pos.length / 3 - 1
+  }
+  const NX = PATCH.nx
+  const line = (x: number) => slitY(GEOM, Math.abs(x)) + 0.004
+  const upRows: number[][] = []
+  const dnRows: number[][] = []
+  for (let j = 0; j <= PATCH.nu; j++) {
+    const t = (j / PATCH.nu) ** 1.6
+    const row: number[] = []
+    for (let i = 0; i <= NX; i++) {
+      const x = -X0 + (2 * X0 * i) / NX
+      const y = line(x) + t * (top - line(x))
+      row.push(add(x, y, j === 0 && Math.abs(x) < GEOM.cx ? 0 : ss(line(x) - y, -0.03, 0.03)))
+    }
+    upRows.push(row)
+  }
+  for (let j = 0; j <= PATCH.nl; j++) {
+    const t = (j / PATCH.nl) ** 1.6
+    const row: number[] = []
+    for (let i = 0; i <= NX; i++) {
+      const x = -X0 + (2 * X0 * i) / NX
+      const y = line(x) - t * (line(x) - bottom)
+      // (the line itself: its own vertices between the corners, shared past)
+      if (j === 0 && Math.abs(x) >= GEOM.cx) row.push(upRows[0][i])
+      else row.push(add(x, y, j === 0 ? 1 : Math.max(ss(line(x) - y, -0.03, 0.03), Math.abs(x) < GEOM.cx ? 1 : 0)))
+    }
+    dnRows.push(row)
+  }
+  const idx: number[] = []
+  // (the laid cells, rasterised on a fine grid: see covered)
+  const fill = (a: number, b: number, c: number) => {
+    const P = [a, b, c].map((q) => [pos[q * 3] / 0.01, pos[q * 3 + 1] / 0.01])
+    const [x0, x1] = [Math.min(...P.map((p) => p[0])), Math.max(...P.map((p) => p[0]))]
+    const [y0, y1] = [Math.min(...P.map((p) => p[1])), Math.max(...P.map((p) => p[1]))]
+    const cross = (o: number[], u: number[], v: number[]) => (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
+    const area = cross(P[0], P[1], P[2])
+    if (Math.abs(area) < 1e-9) return
+    for (let gx = Math.floor(x0); gx <= Math.ceil(x1); gx++)
+      for (let gy = Math.floor(y0); gy <= Math.ceil(y1); gy++) {
+        const q = [gx, gy]
+        const w0 = cross(P[1], P[2], q) / area
+        const w1 = cross(P[2], P[0], q) / area
+        if (w0 >= -0.01 && w1 >= -0.01 && 1 - w0 - w1 >= -0.01) COVER.add(`${gx},${gy}`)
+      }
+  }
+  const quads = (rows: number[][], flip: boolean) => {
+    for (let j = 0; j < rows.length - 1; j++)
+      for (let i = 0; i < NX; i++) {
+        const a = rows[j][i]
+        const b = rows[j][i + 1]
+        const c = rows[j + 1][i]
+        const d = rows[j + 1][i + 1]
+        if (missed.has(a) || missed.has(b) || missed.has(c) || missed.has(d)) continue
+        fill(a, b, c)
+        fill(b, d, c)
+        if (flip) idx.push(a, c, b, b, c, d)
+        else idx.push(a, b, c, b, d, c)
+      }
+  }
+  quads(upRows, false)
+  quads(dnRows, true)
+  return { mesh: { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), col: Float32Array.from(col), uv: Float32Array.from(uv), index: Uint32Array.from(idx) }, below: Float32Array.from(below) }
+}
+
+/** Whether (x, y) is well inside the laid patch: its cell and the cells
+ *  round it were all laid. */
+function covered(x: number, y: number) {
+  const gx = Math.round(x / 0.01)
+  const gy = Math.round(y / 0.01)
+  for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) if (!COVER.has(`${gx + dx},${gy + dy}`)) return false
+  return true
+}
+
+/** Drops the head's triangles under the mouth's own mesh (a margin in from
+ *  its edge, so the two overlap there). */
+function cutForMouth(m: MeshData) {
+  const X0 = PATCH.x * D.muzzle.width - 0.035
+  const y0 = slitY(GEOM, 0) + 0.004
+  const top = y0 + PATCH.top - 0.035
+  const bottom = y0 - PATCH.bottom + 0.035
+  const P = m.pos
+  const keep: number[] = []
+  for (let t = 0; t < m.index.length; t += 3) {
+    let x = 0
+    let y = 0
+    let z = 0
+    for (let j = 0; j < 3; j++) {
+      const v = m.index[t + j] * 3
+      x += P[v] / 3
+      y += P[v + 1] / 3
+      z += P[v + 2] / 3
+    }
+    // (only the front: the patch is laid from straight ahead)
+    const inside = Math.abs(x) < X0 && y < top && y > bottom && z > onFrontZ(x, y) - 0.02 && covered(x, y)
+    if (!inside) keep.push(m.index[t], m.index[t + 1], m.index[t + 2])
+  }
+  m.index = Uint32Array.from(keep)
+}
+const frontZ = new Map<string, number>()
+function onFrontZ(x: number, y: number) {
+  const k = `${Math.round(x * 100)},${Math.round(y * 100)}`
+  let z = frontZ.get(k)
+  if (z === undefined) frontZ.set(k, (z = onFront(Math.round(x * 100) / 100, Math.round(y * 100) / 100).z))
+  return z
+}
+
+function mouthAnchors(): MouthAnchors {
+  const upper: number[] = []
+  const lower: number[] = []
+  for (let i = -3; i <= 3; i++) {
+    const x = i * 0.065 * D.muzzle.width
+    const ys = slitY(GEOM, Math.abs(x))
+    const u = onFront(x, ys + 0.03)
+    const l = onFront(x, ys - 0.035)
+    upper.push(x, ys + 0.004, u.z - 0.03)
+    lower.push(x, ys - 0.006, l.z - 0.03)
+  }
+  const patch = mouthPatch()
+  return { upper, lower, patch: patch.mesh, below: patch.below }
+}
+
+/** The resting lip line, in the head's coordinates, up to where it turns
+ *  back in at the corner (the pads are cut along it), and the mouth's
+ *  slit under it (see mouth.ts MouthGeom). */
+function setLip() {
   const dy = D.nose.y + 0.38
   const c = new THREE.CatmullRomCurve3(restLip(D.mouth === 'open').map(([x, y]) => V(x * D.muzzle.width, y + dy, 0)), false, 'centripetal')
   const stroke = c.getSpacedPoints(63).map((p): [number, number] => [p.x, p.y])
   let far = 0
   stroke.forEach(([x], i) => x > stroke[far][0] && (far = i))
   LIP = stroke.slice(0, far + 1)
+  GEOM = mouthGeom(LIP, D.muzzle.width, D.muzzle.len)
+}
+let GEOM: MouthGeom
+
+/** Make `d` the design being built (the field, ears and fur follow it). */
+function selectDesign(d: Design) {
+  D = d
+  setLip()
   EARS = d.id === 'alien' ? [] : [makeEar(-1), makeEar(1)]
   buildSpikes()
 }
@@ -1340,7 +1537,29 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   // brows with it: both redrawn when the expression changes.
   const mouthCanvas = mouthTexture()
   const mouthMat = new THREE.MeshStandardMaterial({ map: mouthCanvas.tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 })
-  sculpt.add(new THREE.Mesh(geometryOf(data.mouth), mouthMat))
+  const mouthMesh = new THREE.Mesh(geometryOf(data.mouth), mouthMat)
+  sculpt.add(mouthMesh)
+  // A jaw that opens (mouthRig.ts): the head comes apart along the lip, the
+  // upper lip's line stays and the lower lip's goes down with the jaw, with
+  // a tongue and teeth inside.
+  let jaw: ReturnType<typeof mouthRig> | null = null
+  if (data.jaw) {
+    setLip()
+    const rest = restLip(D.mouth === 'open')
+    // The mouth's own mesh, in the head's material, and its lines drawn on
+    // the very same mesh (so they can't come adrift from it).
+    const patchGeo = geometryOf(data.jaw.patch)
+    const patch = new THREE.Mesh(patchGeo, skin)
+    patch.castShadow = true
+    patch.receiveShadow = true
+    const t = mouthTexture((g, X, Y, k) => drawLip(g, X, Y, k, rest, 'upper'))
+    t.draw(restingPose(false))
+    const lines = new THREE.Mesh(patchGeo, new THREE.MeshStandardMaterial({ map: t.tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 }))
+    mouthMesh.visible = false
+    sculpt.add(patch, lines)
+    jaw = mouthRig(GEOM, data.jaw, head, patch)
+    sculpt.add(jaw.root)
+  }
   const design = D
   let shown: ExpressionId | null = null
   const show = (ex: ExpressionId) => {
@@ -1348,7 +1567,8 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     shown = ex
     D = design
     const pose = poseOf(ex, D.mouth === 'open', D.id === 'alien')
-    mouthCanvas.draw(pose)
+    if (jaw) jaw.pose(pose.mouth)
+    else mouthCanvas.draw(pose)
     paintCanvas.draw(pose)
     lids.bias.value = pose.lid
     lids.tilt.value = pose.lidTilt

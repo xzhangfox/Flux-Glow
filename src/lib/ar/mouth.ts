@@ -60,8 +60,8 @@ const still = { raise: 0, tilt: 0 }
 /** The expressions, as poses. The resting mouth is the head's own (the
  *  husky's is open): see restingPose. */
 export const POSES: Record<Exclude<ExpressionId, 'neutral'>, FacePose> = {
-  smile: { mouth: M({ open: 0.6, smile: 1.2, tongue: 1 }), brow: [{ raise: 0.02, tilt: -0.1 }, { raise: 0.02, tilt: -0.1 }], lid: 0.12, lidTilt: -0.1 },
-  surprised: { mouth: M({ open: 1, round: 1, smile: 0, wide: 0.5, tongue: 0.5 }), brow: [{ raise: 0.12, tilt: -0.25 }, { raise: 0.12, tilt: -0.25 }], lid: 0, lidTilt: 0 },
+  smile: { mouth: M({ open: 0.55, smile: 1.2, tongue: 1 }), brow: [{ raise: 0.02, tilt: -0.1 }, { raise: 0.02, tilt: -0.1 }], lid: 0.12, lidTilt: -0.1 },
+  surprised: { mouth: M({ open: 1, round: 0.35, smile: 0.2, wide: 0.9, tongue: 0.6 }), brow: [{ raise: 0.12, tilt: -0.25 }, { raise: 0.12, tilt: -0.25 }], lid: 0, lidTilt: 0 },
   smirk: { mouth: M({ smile: 0.3, skew: 1, fang: [0, 1] }), brow: [{ raise: -0.02, tilt: 0.25 }, { raise: 0.06, tilt: -0.05 }], lid: 0.32, lidTilt: 0.12 },
   speechless: { mouth: M({ line: 1 }), brow: [{ raise: 0, tilt: 0 }, { raise: 0, tilt: 0 }], lid: 0.48, lidTilt: -0.06 },
   grin: { mouth: M({ open: 0.75, smile: 1.2, wide: 1.25, teeth: 2 }), brow: [{ raise: 0.03, tilt: -0.05 }, { raise: 0.03, tilt: -0.05 }], lid: 0.18, lidTilt: 0 },
@@ -128,7 +128,7 @@ export function drawMouth(g: CanvasRenderingContext2D, m: MouthPose, X: (x: numb
   // smile), or tucked down a little.
   const curl = (s: number) => m.smile * (1 - m.line) + s * m.skew
   const rx = half[far][0]
-  const O = m.round > 0.5
+  const O = m.round > 0.3
 
   // ---- the open mouth ----
   const c = Math.min(rx * 0.98, 0.27 * m.wide)
@@ -329,4 +329,25 @@ function even(g: CanvasRenderingContext2D, pts: P[], w: number, taper: number, c
     g.lineTo(pts[i + 1][0], pts[i + 1][1])
     g.stroke()
   }
+}
+
+/** For a head whose jaw really opens (mouthRig.ts): the lines as they rest,
+ *  on the upper lip (the philtrum and the ω, curls and all) or on the
+ *  lower (the ω between the corners, which the jaw carries down). */
+export function drawLip(g: CanvasRenderingContext2D, X: (x: number) => number, Y: (y: number) => number, k: number, rest: P[], part: 'upper' | 'lower') {
+  const half = smooth(rest, 12)
+  let far = 0
+  half.forEach(([x], i) => x > half[far][0] && (far = i))
+  const line = (pts: P[], taper = 0) => even(g, pts.map(([x, y]) => [X(x), Y(y)]), LINE * k, taper, INK)
+  g.lineJoin = 'round'
+  g.lineCap = 'round'
+  if (part === 'upper') {
+    line([[0, -0.5], half[0]])
+    for (const s of [-1, 1]) line(half.map(([x, y]) => [s * x, y] as P), 0.3)
+    return
+  }
+  // (to the corner, where the ω turns up: the lower lip ends there)
+  const cx = 0.27
+  const pts = half.filter(([x], i) => i <= far && x <= cx)
+  line([...pts.slice().reverse().map(([x, y]) => [-x, y] as P), ...pts.slice(1)])
 }
