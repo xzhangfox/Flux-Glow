@@ -16,6 +16,9 @@ export { closureFrom }
 export interface EyeClosure {
   r: number
   l: number
+  /** The face model's expression scores, when it gave them (what an
+   *  animal head's face follows: faceDrive.ts). */
+  face?: import('./landmarkerConfig').FaceShapes
 }
 
 export function eyeClosureOf(lm: readonly unknown[] | null | undefined): EyeClosure | undefined {

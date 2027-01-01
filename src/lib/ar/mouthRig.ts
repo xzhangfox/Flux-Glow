@@ -59,6 +59,16 @@ export interface MouthAnchors {
   lipL: Uint32Array
 }
 
+/** How the mouth is drawn: 'ink' lines over the modelled lips, or 'solid'
+ *  (no lines: the lips' own parting, a sliver of the dark mouth even at
+ *  rest, is what draws the mouth). */
+export const MOUTH_STYLE: { v: 'ink' | 'solid' | 'hybrid' } = { v: 'ink' }
+// (to try the others on a phone: ?mouth=solid or ?mouth=hybrid)
+{
+  const m = new URLSearchParams(globalThis.location?.search ?? '').get('mouth')
+  if (m === 'solid' || m === 'hybrid') MOUTH_STYLE.v = m
+}
+
 export interface MouthParts {
   root: THREE.Group
   /** Moves the meshes for pose `m` (and their rest, at open 0). */
@@ -230,7 +240,9 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   return {
     root,
     pose(m) {
-      const a = 0.3 * (1 + 0.1 * m.box * (1 - m.clench)) * Math.max(0, Math.min(1, m.open))
+      const solid = MOUTH_STYLE.v !== 'ink'
+      // (solid: never quite shut, so the parting shows as a dark line)
+      const a = 0.3 * (1 + 0.1 * m.box * (1 - m.clench)) * Math.max(MOUTH_STYLE.v === 'solid' ? 0.06 : MOUTH_STYLE.v === 'hybrid' ? 0.035 : 0, Math.min(1, m.open))
       const uLip = Math.min(1, m.open * 3)
       meshes.forEach((mesh, k) => {
         const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute
@@ -341,7 +353,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       lower.geometry.computeVertexNormals()
       pocket.visible = a > 0.005
       shows.visible = pocket.visible
-      ink.visible = a > 0.01
+      ink.visible = a > 0.01 && !solid
       ;(inkGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true
       tongue.rotation.x = a
       const tk = Math.max(0, Math.min(1, m.tongue))

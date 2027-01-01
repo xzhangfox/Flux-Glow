@@ -9,8 +9,9 @@ import { SynchronizedBlink } from './blink'
 import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
 import { headAccessories } from '../effectPrefs'
 import { faceMarks } from './faceMarks'
-import { drawLip, drawMouth, poseOf, restLip, restingPose, type ExpressionId, type FacePose } from './mouth'
-import { mouthGeom, mouthRig, slitY, type MouthGeom, type MouthAnchors } from './mouthRig'
+import { drawLip, drawMouth, poseOf, restLip, restingPose, type ExpressionId, type FacePose, type MouthPose } from './mouth'
+import { MOUTH_STYLE, mouthGeom, mouthRig, slitY, type MouthGeom, type MouthAnchors } from './mouthRig'
+import { FaceDriver, liveMouth } from './faceDrive'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): a round, deep head with full cheeks
@@ -658,7 +659,8 @@ function buildSpikes() {
     [0.04, 92, 150],
     [-0.24, 88, 155],
     [-0.5, 82, 165],
-    [-0.7, 74, 180],
+    // (nothing lower: fur under the head pokes into the wearer's neck and
+    // collar)
   ]
   for (const s of [-1, 1])
     rows.forEach(([y, from, to], row) => {
@@ -689,16 +691,11 @@ function buildSpikes() {
         [-0.08, -0.12, 0.24, 0.11, -0.1],
         [-0.26, -0.02, 0.32, 0.13, -0.3],
         [-0.44, -0.06, 0.34, 0.13, -0.5],
-        [-0.6, -0.16, 0.3, 0.12, -0.7],
         [-0.18, -0.3, 0.26, 0.12, -0.2],
         [-0.38, -0.3, 0.3, 0.12, -0.45],
       ])
         pushSpike(surfaceDir(V(s * 0.95, y, z - CENTRE.z).normalize()), V(s, oy, -0.3).normalize(), len, ra, true, 0.045)
-  // The nape: a point hanging down at the back, and cream fluff in a V
-  // down the throat.
-  pushSpike(surfaceDir(V(0, -0.8, -0.75).normalize()), V(0, -1, -0.45).normalize(), 0.32, 0.16, false)
-  for (const [x, z, len] of [[0, -0.55, 0.22], [0.2, -0.42, 0.18], [-0.2, -0.42, 0.18], [0.1, -0.75, 0.2], [-0.1, -0.75, 0.2]] as const)
-    pushSpike(surfaceDir(V(x, -0.9, z - CENTRE.z).normalize()), V(x * 0.4, -0.5, -1).normalize(), len, 0.12, true)
+  // (no nape point or throat fluff: the underside stays clean)
   // A small tuft on the crown, and a ridge of it running back down the head.
   crownLocks()
   // (and a ridge running back down the head; none on Mugi, whose head is
@@ -1812,7 +1809,9 @@ function headArrays(): MeshData {
 /** Reference units to rig units, and where the sculpt sits on the wearer:
  *  big enough to swallow their head, its eyes a little below theirs. */
 export const SHIBA_SCALE = 2.15
-export const SHIBA_OFFSET = new THREE.Vector3(0, -0.3, 0.3)
+// (z: set back over the wearer's skull rather than out in front of their
+// face, where the head's weight made them look as if they leaned forward)
+export const SHIBA_OFFSET = new THREE.Vector3(0, -0.3, -0.15)
 
 export const shibaHead = () => assembleHead('shiba', computeHead('shiba'))
 export const foxHead = () => assembleHead('fox', computeHead('fox'))
@@ -1934,6 +1933,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   // upper lip's line stays and the lower lip's goes down with the jaw, with
   // a tongue and teeth inside.
   let jaw: ReturnType<typeof mouthRig> | null = null
+  const lipLines: THREE.Mesh[] = []
   if (data.jaw) {
     setLip()
     const rest = restLip(D.mouth === 'open')
@@ -1948,6 +1948,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     const lines = new THREE.Mesh(patchGeo, new THREE.MeshStandardMaterial({ map: t.tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 }))
     mouthMesh.visible = false
     sculpt.add(patch, lines)
+    lipLines.push(lines)
     jaw = mouthRig(GEOM, data.jaw, head, patch)
     sculpt.add(jaw.root)
   }
@@ -1956,19 +1957,25 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   sculpt.add(marks.root)
   const design = D
   let shown: ExpressionId | null = null
-  const show = (ex: ExpressionId) => {
+  let shownPose = poseOf('neutral', D.mouth === 'open', D.id === 'alien')
+  const show = (ex: ExpressionId, live: boolean) => {
     if (ex === shown) return
     shown = ex
     D = design
-    const pose = poseOf(ex, D.mouth === 'open', D.id === 'alien')
-    if (jaw) jaw.pose(pose.mouth)
-    else mouthCanvas.draw(pose)
+    const pose = (shownPose = poseOf(ex, D.mouth === 'open', D.id === 'alien'))
+    if (jaw) {
+      if (!live) jaw.pose(pose.mouth)
+    } else mouthCanvas.draw(pose)
     paintCanvas.draw(pose)
     eyeLooks.forEach((f) => f(pose))
     marks.set(pose)
     lids.bias.value = pose.lid
     lids.tilt.value = pose.lidTilt
   }
+  const driver = new FaceDriver()
+  let lastMouth: MouthPose | null = null
+  const changed = (a: MouthPose, b: MouthPose) =>
+    (['open', 'smile', 'skew', 'wide', 'round', 'line', 'teeth', 'tongue', 'box', 'clench'] as const).some((k) => Math.abs(a[k] - b[k]) > 0.008)
   // Holiday accessories (whichever the wearer picked for this head).
   const acc = buildAccessories(data.acc)
   sculpt.add(acc.root)
@@ -1977,7 +1984,22 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     root,
     fullHead: true,
     update(rig: Rig, t: number) {
-      show(rig.expression ?? 'neutral')
+      // A look picked for it (the expression picker) holds still; otherwise
+      // the head's face follows the wearer's (faceDrive.ts).
+      if (rig.expression) show(rig.expression, false)
+      else {
+        const { look, s } = driver.update(rig, t)
+        show(look, true)
+        if (import.meta.env.DEV) (globalThis as Record<string, unknown>).__look = look
+        if (jaw) {
+          lipLines.forEach((l) => (l.visible = MOUTH_STYLE.v !== 'solid'))
+          const m = liveMouth(shownPose, look, s)
+          if (!lastMouth || changed(m, lastMouth)) {
+            jaw.pose(m)
+            lastMouth = m
+          }
+        }
+      }
       marks.update(t)
       acc.update(headAccessories(`${id}head`), t)
       if (!effectsBlink()) {
