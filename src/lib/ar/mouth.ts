@@ -29,6 +29,11 @@ export interface MouthPose {
   fang: [number, number]
   /** Tongue, 0..1. */
   tongue: number
+  /** 0 the round lips .. 1 squared off, manga style: a straight top and a
+   *  flat bottom, with square, inked teeth. */
+  box: number
+  /** Teeth clenched: the two rows meet and fill the opening. */
+  clench: number
 }
 
 export interface FacePose {
@@ -40,6 +45,11 @@ export interface FacePose {
    *  lower they sit toward the nose (a glare) or away from it (-). */
   lid: number
   lidTilt: number
+  /** Manga eyes: blank white rounds, or white with a tiny dot pupil. */
+  eyes?: 'blank' | 'dot'
+  /** Manga marks: sweat drops (how many), a cross-shaped vein. */
+  sweat?: number
+  vein?: boolean
 }
 
 export type ExpressionId = 'neutral' | 'smile' | 'surprised' | 'smirk' | 'speechless' | 'grin' | 'angry'
@@ -54,18 +64,21 @@ export const EXPRESSION_NAMES: Record<ExpressionId, string> = {
   angry: '生气',
 }
 
-const M = (m: Partial<MouthPose>): MouthPose => ({ open: 0, smile: 0.6, wide: 1, skew: 0, round: 0, line: 0, teeth: 0, fang: [0, 0], tongue: 0, ...m })
+const M = (m: Partial<MouthPose>): MouthPose => ({ open: 0, smile: 0.6, wide: 1, skew: 0, round: 0, line: 0, teeth: 0, fang: [0, 0], tongue: 0, box: 0, clench: 0, ...m })
 const still = { raise: 0, tilt: 0 }
 
 /** The expressions, as poses. The resting mouth is the head's own (the
  *  husky's is open): see restingPose. */
 export const POSES: Record<Exclude<ExpressionId, 'neutral'>, FacePose> = {
   smile: { mouth: M({ open: 0.55, smile: 1.2, tongue: 1 }), brow: [{ raise: 0.02, tilt: -0.1 }, { raise: 0.02, tilt: -0.1 }], lid: 0.12, lidTilt: -0.1 },
-  surprised: { mouth: M({ open: 1, round: 0.35, smile: 0.2, wide: 0.9, tongue: 0.6 }), brow: [{ raise: 0.12, tilt: -0.25 }, { raise: 0.12, tilt: -0.25 }], lid: 0, lidTilt: 0 },
-  smirk: { mouth: M({ smile: 0.3, skew: 1, fang: [0, 1] }), brow: [{ raise: -0.02, tilt: 0.25 }, { raise: 0.06, tilt: -0.05 }], lid: 0.32, lidTilt: 0.12 },
+  // (manga: blank eyes, a squared mouth hung open on two rows of teeth)
+  surprised: { mouth: M({ open: 1, smile: 0.3, wide: 1.05, teeth: 2, tongue: 0.8, box: 1 }), brow: [{ raise: 0.14, tilt: -0.2 }, { raise: 0.14, tilt: -0.2 }], lid: 0, lidTilt: 0, eyes: 'blank', sweat: 3 },
+  smirk: { mouth: M({ smile: 0.5, skew: 1.5 }), brow: [{ raise: -0.03, tilt: 0.3 }, { raise: 0.07, tilt: -0.08 }], lid: 0.3, lidTilt: 0.1 },
   speechless: { mouth: M({ line: 1 }), brow: [{ raise: 0, tilt: 0 }, { raise: 0, tilt: 0 }], lid: 0.48, lidTilt: -0.06 },
-  grin: { mouth: M({ open: 0.75, smile: 1.2, wide: 1.25, teeth: 2 }), brow: [{ raise: 0.03, tilt: -0.05 }, { raise: 0.03, tilt: -0.05 }], lid: 0.18, lidTilt: 0 },
-  angry: { mouth: M({ open: 0.5, smile: -1, teeth: 1, fang: [1, 1] }), brow: [{ raise: -0.04, tilt: 0.55 }, { raise: -0.04, tilt: 0.55 }], lid: 0.2, lidTilt: 0.35 },
+  // (a big toothy grin: teeth together, corners up)
+  grin: { mouth: M({ open: 0.4, smile: 1.35, wide: 1.2, teeth: 2, clench: 1 }), brow: [{ raise: 0.04, tilt: -0.1 }, { raise: 0.04, tilt: -0.1 }], lid: 0.16, lidTilt: -0.08 },
+  // (manga: dot pupils, V brows, a vein; teeth clenched in a flat box)
+  angry: { mouth: M({ open: 0.42, smile: -0.5, wide: 1.15, teeth: 2, box: 1, clench: 1 }), brow: [{ raise: -0.06, tilt: 0.7 }, { raise: -0.06, tilt: 0.7 }], lid: 0, lidTilt: 0, eyes: 'dot', vein: true },
 }
 
 /** The head's own resting face: the ω, open for the husky, and Xeo's

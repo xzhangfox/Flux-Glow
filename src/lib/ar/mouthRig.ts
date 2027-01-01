@@ -121,6 +121,8 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
 
   const tongueMat = new THREE.MeshStandardMaterial({ color: '#e27583', roughness: 0.55 })
   const toothMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.35, side: THREE.DoubleSide, map: toothTexture() })
+  const softTeeth = toothMat.map!
+  const squareTeeth = mangaTeeth()
   const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), tongueMat)
   root.add(tongue)
   // Teeth: a white band just inside each lip, shorter toward the corners.
@@ -165,12 +167,13 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   const axis = new THREE.Vector3(1, 0, 0)
   const yCorner = slitY(g, g.cx)
   const yLow = slitY(g, 0.16 * g.mw) - 0.01
+  const yTop = slitY(g, g.cx) + 0.012
   const rotAbout = (p: THREE.Vector3, a: number) => p.sub(hinge).applyAxisAngle(axis, a).add(hinge)
 
   return {
     root,
     pose(m) {
-      const a = 0.3 * Math.max(0, Math.min(1, m.open))
+      const a = 0.3 * (1 + 0.1 * m.box * (1 - m.clench)) * Math.max(0, Math.min(1, m.open))
       const uLip = Math.min(1, m.open * 3)
       meshes.forEach((mesh, k) => {
         const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute
@@ -183,13 +186,19 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
           v.set(r[i * 3], r[i * 3 + 1], r[i * 3 + 2])
           shape(g, v, m)
           // (the lower lip opens as one round curve, not the upper's ω)
-          if (k === 1 && anchors.below[i] > 0.5 && uLip > 0) {
+          // (squared off, manga style: the top straight, the bottom flat and
+          // a little wider)
+          if (k === 1 && Math.abs(r[i * 3]) < g.cx) {
             const ax = Math.abs(r[i * 3])
-            if (ax < g.cx) {
-              const ly = slitY(g, ax)
-              const u = yCorner + (yLow - yCorner) * (1 - (ax / g.cx) ** 2)
-              v.y += uLip * Math.min(0, u - ly) * Math.exp(-(((ly - r[i * 3 + 1]) / 0.06) ** 2))
-            }
+            const ly = slitY(g, ax)
+            const near = Math.exp(-(((ly - r[i * 3 + 1]) / 0.06) ** 2))
+            if (anchors.below[i] > 0.5) {
+              if (uLip > 0) {
+                const u = yCorner + (yLow - yCorner) * (1 - (ax / g.cx) ** (2 + 8 * m.box))
+                v.y += uLip * Math.min(0, u - ly) * near
+                v.x += 0.12 * m.box * uLip * r[i * 3] * near
+              }
+            } else if (m.box > 0) v.y += m.box * (yTop - ly) * Math.exp(-(((ly - r[i * 3 + 1]) / 0.05) ** 2))
           }
           if (w[i] > 0) rotAbout(v, a * w[i])
           out[i * 3] = v.x
@@ -223,7 +232,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
         const gap = U.distanceTo(L)
         across.copy(L).sub(U).normalize()
         const tk = Math.sin((Math.PI * c) / (C - 1)) ** 0.7
-        const hh = Math.min(h, 0.42 * gap) * tk
+        const hh = m.clench > 0 ? 0.5 * gap * Math.min(1, tk * 3) : Math.min(m.box > 0.5 ? 0.075 : h, (m.box > 0.5 ? 0.3 : 0.42) * gap) * tk
         v.copy(U).addScaledVector(dir, 0.012).toArray(up.array as Float32Array, c * 6)
         v.addScaledVector(across, hh).toArray(up.array as Float32Array, c * 6 + 3)
         v.copy(L).addScaledVector(dir, 0.012).toArray(dn.array as Float32Array, c * 6)
@@ -243,6 +252,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       const tk = Math.max(0, Math.min(1, m.tongue))
       tongue.scale.set(0.12 * g.mw * (0.6 + 0.4 * m.wide), 0.03 * tk + 1e-4, 0.08)
       tongue.visible = tk > 0 && a > 0.02
+      toothMat.map = m.box > 0.5 || m.clench > 0 ? squareTeeth : softTeeth
       upper.visible = m.teeth >= 1 && a > 0.02
       lower.visible = m.teeth >= 2 && a > 0.02
       const place = (o: THREE.Object3D, at: THREE.Vector3) => {
@@ -286,7 +296,9 @@ function shape(g: MouthGeom, v: THREE.Vector3, m: MouthPose) {
   let dx = v.x * widen * near
   let dz = 0.03 * m.round * near
   // Each corner: lifted and drawn back for a smile, pulled down for a frown.
-  const ex = (m.smile - 0.6) * (1 - m.line) + s * m.skew * 0.8 - 0.25 * m.line
+  // (a smirk lifts one corner; the other only settles a little)
+  const sk = s * m.skew
+  const ex = (m.smile - 0.6) * (1 - m.line) + (sk > 0 ? 0.8 * sk : 0.12 * sk) - 0.25 * m.line
   if (ex !== 0) {
     const cy = slitY(g, g.cx)
     const c = Math.exp(-(((ax - g.cx) / 0.13) ** 2) - ((v.y - cy) / 0.12) ** 2) * front
@@ -324,3 +336,31 @@ function toothTexture() {
   return t
 }
 
+
+/** Manga teeth: square, white, each inked round. */
+function mangaTeeth() {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 64
+  const g = c.getContext('2d')!
+  g.fillStyle = '#fffdf8'
+  g.fillRect(0, 0, 512, 64)
+  g.strokeStyle = '#2a1a14'
+  g.lineWidth = 9
+  for (let i = 1; i < 10; i++) {
+    g.beginPath()
+    g.moveTo((i * 512) / 10, 0)
+    g.lineTo((i * 512) / 10, 64)
+    g.stroke()
+  }
+  // (the biting edge, inked)
+  g.lineWidth = 12
+  g.beginPath()
+  g.moveTo(0, 61)
+  g.lineTo(512, 61)
+  g.stroke()
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 8
+  return t
+}

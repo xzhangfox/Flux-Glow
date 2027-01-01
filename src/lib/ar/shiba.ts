@@ -736,6 +736,35 @@ function eyePath(g: CanvasRenderingContext2D, W: number, H: number, grow = 0, dx
   g.closePath()
 }
 
+/** A manga eye for a big reaction: the eye a blank white round ringed in
+ *  heavy ink, with (`dot`) only a tiny black pupil left in it. */
+function mangaEyeTexture(right: boolean, dot: boolean) {
+  const W = 256
+  const H = 256
+  const k = 1 - 2 * EYE_MARGIN
+  return canvasTexture(W, H, (g) => {
+    if (!right) {
+      g.translate(W, 0)
+      g.scale(-1, 1)
+    }
+    g.translate(W / 2, H / 2)
+    g.rotate(D.eye.tilt)
+    g.translate(-W / 2, -H / 2)
+    g.fillStyle = '#121216'
+    eyePath(g, W, H, 0.02)
+    g.fill()
+    g.fillStyle = '#fdfdfb'
+    eyePath(g, W, H, -0.2)
+    g.fill()
+    if (dot) {
+      g.fillStyle = '#121216'
+      g.beginPath()
+      g.arc(W * (EYE_MARGIN + 0.52 * k), H * (EYE_MARGIN + 0.5 * k), W * k * 0.065, 0, Math.PI * 2)
+      g.fill()
+    }
+  })
+}
+
 /** A cartoon eye after the sheet: white on the outer side; a big blue iris
  *  and a big navy pupil set toward the nose, cut off by the eye's inner
  *  edge; a heavy lid line over the top and down the outer side, thickest
@@ -988,7 +1017,54 @@ function paintTexture() {
       g.lineTo(px(s * 0.38), py(0.265))
       g.stroke()
     }
+    if (pose.vein) veinMark(g, px(0.46), py(0.64), 0.15 * k)
+    const drops: [number, number, number][] = [[-0.6, 0.62, 1], [0.66, 0.5, 0.85], [-0.7, 0.3, 0.7]]
+    drops.slice(0, pose.sweat ?? 0).forEach(([x, y, r]) => sweatDrop(g, px(x), py(y), 0.075 * r * k))
   })
+}
+
+/** A manga anger vein: four bulging arcs in a cross. */
+function veinMark(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  g.save()
+  g.translate(x, y)
+  g.rotate(0.25)
+  g.lineCap = 'round'
+  for (const [w, c] of [[0.5, '#5a0d12'], [0.28, '#e0303a']] as const) {
+    g.strokeStyle = c
+    g.lineWidth = r * w
+    for (let i = 0; i < 4; i++) {
+      g.save()
+      g.rotate((i * Math.PI) / 2)
+      g.beginPath()
+      g.moveTo(r * 0.25, -r * 0.95)
+      g.quadraticCurveTo(r * 0.2, -r * 0.2, r * 0.95, -r * 0.25)
+      g.stroke()
+      g.restore()
+    }
+  }
+  g.restore()
+}
+
+/** A manga sweat drop: pointed at the top, inked, with a shine. */
+function sweatDrop(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  g.save()
+  g.translate(x, y)
+  g.beginPath()
+  g.moveTo(0, -r * 1.9)
+  g.bezierCurveTo(r * 0.5, -r * 0.9, r, -r * 0.3, r, r * 0.2)
+  g.arc(0, r * 0.2, r, 0, Math.PI)
+  g.bezierCurveTo(-r, -r * 0.3, -r * 0.5, -r * 0.9, 0, -r * 1.9)
+  g.closePath()
+  g.fillStyle = '#bfe6ff'
+  g.fill()
+  g.lineWidth = r * 0.22
+  g.strokeStyle = '#1d3f66'
+  g.stroke()
+  g.fillStyle = '#ffffff'
+  g.beginPath()
+  g.ellipse(-r * 0.35, r * 0.1, r * 0.18, r * 0.35, 0.3, 0, Math.PI * 2)
+  g.fill()
+  g.restore()
 }
 
 /** The surface point marching in from `from` along `dir`, or null if the
@@ -1514,13 +1590,18 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   // (Their lids also rest lower or tilt for an expression.)
   const blink = { value: 0 }
   const lids = { bias: { value: 0 }, tilt: { value: 0 } }
+  const eyeLooks: ((pose: FacePose) => void)[] = []
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
-    const eyeMat = new THREE.MeshPhysicalMaterial({ map: eyeTexture(e.side < 0), transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
+    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true) }
+    const eyeMat = new THREE.MeshPhysicalMaterial({ map: looks.normal, transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
     // The lid is the head's own colour round this eye, shaded as the head
     // is there.
     withEyelid(eyeMat, new THREE.Color(...e.lid), blink, lids, e.side < 0 ? 1 : -1)
     sculpt.add(new THREE.Mesh(geometryOf(e.mesh), eyeMat))
+    eyeLooks.push((pose) => {
+      eyeMat.map = looks[pose.eyes ?? 'normal']
+    })
   }
   const blinker = new SynchronizedBlink()
 
@@ -1588,6 +1669,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     if (jaw) jaw.pose(pose.mouth)
     else mouthCanvas.draw(pose)
     paintCanvas.draw(pose)
+    eyeLooks.forEach((f) => f(pose))
     lids.bias.value = pose.lid
     lids.tilt.value = pose.lidTilt
   }
