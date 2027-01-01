@@ -345,6 +345,10 @@ interface Strand {
   ra: number
   rm: number
   rb: number
+  /** A flattened lock: thin along this axis (the coat's normal), by `flat`
+   *  of its width. */
+  nrm?: V3
+  flat?: number
 }
 
 interface Spike {
@@ -357,6 +361,8 @@ interface Spike {
   c: V3
   reach: number
   cream: boolean
+  /** How far its root melts into the coat (smooth-union radius). */
+  k?: number
 }
 let spikes: Spike[] = []
 const CENTRE = V(0, -0.05, -0.4)
@@ -443,6 +449,9 @@ function crownLocks() {
 /** Flowing locks on the sides and out of the ears (Xi liked the crown's);
  *  the soft pale fur round the face keeps its plain cones. */
 const FLOW = true
+/** Flattened, S-curved clumps melted into the coat (Xi: the cones read as
+ *  bamboo shoots, the pale fluff neither soft nor furry). */
+const CLUMPS = true
 
 /** One flowing lock as two capsule chains: up out of the coat along
  *  `out`, then bending over toward `curl`, fat at the root and drawn down
@@ -459,8 +468,49 @@ function lockStrands(a: V3, out: V3, curl: V3, len: number, ra: number, tip: num
   ]
 }
 
+/** A clump of fur as a stylised sculpt has it: a flattened, leaf-shaped
+ *  lock (wide across the coat, thin off it) that leaves the coat low,
+ *  lies along it in an S and lifts its tip off at the end. Its root melts
+ *  into the coat, so the coat reads as one mass breaking into points at
+ *  its edge rather than separate cones stuck on. Soft (pale) ones are
+ *  broader, fuller and end in a rounded point. */
+function pushClump(a: V3, n: V3, lean: V3, len: number, w: number, cream: boolean, soft: boolean) {
+  const side = new THREE.Vector3().crossVectors(n, lean).normalize()
+  const k = sr() - 0.5
+  // the lie, with a little sideways swing so neighbours don't march in step
+  const l1 = lean.clone().addScaledVector(side, k * 0.35).normalize()
+  const l2 = lean.clone().addScaledVector(side, -k * 0.25).normalize()
+  // leaves the coat at a low angle, runs along it, and flicks its tip
+  // up and out past the silhouette
+  const d1 = l1.clone().multiplyScalar(0.8).addScaledVector(n, soft ? 0.6 : 0.5).normalize()
+  const d2 = l1.clone().multiplyScalar(0.9).addScaledVector(n, 0.18).normalize()
+  const d3 = l2.clone().multiplyScalar(0.75).addScaledVector(n, soft ? 0.55 : 0.6).normalize()
+  const p0 = a.clone().addScaledVector(n, -0.05)
+  const p1 = a.clone().addScaledVector(d1, len * 0.3)
+  const p2 = p1.clone().addScaledVector(d2, len * 0.32)
+  const p3 = p2.clone().addScaledVector(d2.clone().lerp(d3, 0.5).normalize(), len * 0.2)
+  const p4 = p3.clone().addScaledVector(d3, len * 0.18)
+  const f = soft ? 0.6 : 0.5
+  const tip = soft ? w * 0.16 : 0.008
+  const strands: Strand[] = [
+    { a: p0, m: p1, b: p2, ra: w, rm: w * 0.86, rb: w * 0.66, nrm: n, flat: f },
+    { a: p2, m: p3, b: p4, ra: w * 0.66, rm: w * (soft ? 0.44 : 0.34), rb: tip, nrm: n, flat: f },
+  ]
+  const c = p2.clone()
+  let reach = 0
+  for (const st of strands) reach = Math.max(reach, c.distanceTo(st.a) + st.ra, c.distanceTo(st.m) + st.rm, c.distanceTo(st.b) + st.rb)
+  spikes.push({ strands, c, reach: reach + 0.1, cream, k: soft ? 0.05 : 0.04 })
+}
+
 /** A flowing lock pushed as a spike (any colour). */
 function pushLock(a: V3, out: V3, curl: V3, len: number, ra: number, cream: boolean, tip = 0.012) {
+  if (CLUMPS) {
+    const n = surfaceNormal(a)
+    const lean = curl.clone().addScaledVector(n, -curl.dot(n))
+    if (lean.lengthSq() < 1e-6) lean.copy(out)
+    pushClump(a, out.clone().lerp(n, 0.5).normalize(), lean.normalize(), len * 1.1, ra, cream, true)
+    return
+  }
   const strands = lockStrands(a, out, curl, len, ra, tip)
   const c = a.clone().addScaledVector(out, len * 0.4)
   let reach = 0
@@ -487,6 +537,22 @@ function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb =
   const strands: Strand[] = []
   // One bold lock, sweeping out of the coat and back along it, full at
   // the root and tapering to its point...
+  if (CLUMPS) {
+    // (soft/pale ones broader and shorter; the coat's longer and slimmer)
+    if (soft || cream) pushClump(a, n, lean, len * 1.7, ra * 0.95, cream, true)
+    else {
+      // (short-coated heads too: a stubby lock reads as a lump, so no lock
+      // is shorter than about four and a half times its width)
+      const L = Math.max(len * 2.1, 0.44)
+      pushClump(a, n, lean, L, Math.min(ra * 0.8, L / 4.5), cream, false)
+      // ...and a shorter one tucked in beside it, so the locks overlap and
+      // hide each other's roots
+      const side = new THREE.Vector3().crossVectors(n, lean).normalize()
+      const a2 = surfaceDir(a.clone().addScaledVector(side, ra * 1.2).addScaledVector(lean, len * 0.35).sub(CENTRE).normalize())
+      pushClump(a2, surfaceNormal(a2), lean, L * 0.67, Math.min(ra * 0.65, L / 6), cream, false)
+    }
+    return
+  }
   if (FLOW && !soft && !cream) {
     // A flowing lock, as on the crown: rising out of the coat, then
     // curling over along the lie of the coat to a fine point (a little to
@@ -526,7 +592,7 @@ function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb =
 }
 
 /** A tapering capsule from p (radius r0) to q (r1). */
-function seg(px: number, py: number, pz: number, p: V3, q: V3, r0: number, r1: number) {
+function seg(px: number, py: number, pz: number, p: V3, q: V3, r0: number, r1: number, n?: V3, f = 1) {
   const abx = q.x - p.x
   const aby = q.y - p.y
   const abz = q.z - p.z
@@ -536,7 +602,12 @@ function seg(px: number, py: number, pz: number, p: V3, q: V3, r0: number, r1: n
   const dx = px - (p.x + abx * t)
   const dy = py - (p.y + aby * t)
   const dz = pz - (p.z + abz * t)
-  return Math.sqrt(dx * dx + dy * dy + dz * dz) - (r0 + (r1 - r0) * t)
+  const r = r0 + (r1 - r0) * t
+  if (!n || f >= 1) return Math.sqrt(dx * dx + dy * dy + dz * dz) - r
+  // Flattened: squash the cross-section along n to f of its width.
+  const dn = dx * n.x + dy * n.y + dz * n.z
+  const d2 = dx * dx + dy * dy + dz * dz - dn * dn
+  return (Math.sqrt(d2 + (dn * dn) / (f * f)) - r) * f
 }
 
 /** A fur lock: its strands, softly merged where they share a root. */
@@ -557,7 +628,7 @@ function spikeSdf(px: number, py: number, pz: number, s: Spike) {
   }
   let d = Infinity
   for (const st of s.strands) {
-    const e = smin(seg(px, py, pz, st.a, st.m, st.ra, st.rm), seg(px, py, pz, st.m, st.b, st.rm, st.rb), 0.03)
+    const e = smin(seg(px, py, pz, st.a, st.m, st.ra, st.rm, st.nrm, st.flat), seg(px, py, pz, st.m, st.b, st.rm, st.rb, st.nrm, st.flat), 0.03)
     d = smin(d, e, 0.05)
   }
   return d * 0.9
@@ -682,7 +753,7 @@ function sdfOf(x: number, y: number, z: number, ears: boolean) {
     const dy = y - s.c.y
     const dz = z - s.c.z
     if (dx * dx + dy * dy + dz * dz > s.reach * s.reach) continue
-    d = smin(d, spikeSdf(x, y, z, s), 0.035)
+    d = smin(d, spikeSdf(x, y, z, s), s.k ?? 0.035)
   }
   if (D.id === 'alien') d = smin(d, earRootRuffSdf(x, y, z), 0.065)
   return d
