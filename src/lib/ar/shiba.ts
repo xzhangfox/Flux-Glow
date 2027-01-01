@@ -1941,6 +1941,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     // the very same mesh (so they can't come adrift from it).
     const patchGeo = geometryOf(data.jaw.patch)
     const patch = new THREE.Mesh(patchGeo, skin)
+    patch.name = 'mouthPatch'
     patch.castShadow = true
     patch.receiveShadow = true
     const t = mouthTexture((g, X, Y, k) => drawLip(g, X, Y, k, rest, 'upper'))
