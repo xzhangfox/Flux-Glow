@@ -378,6 +378,52 @@ function surfaceNormal(p: V3) {
   return V(headBody(p.x + e, p.y, p.z) - headBody(p.x - e, p.y, p.z), headBody(p.x, p.y + e, p.z) - headBody(p.x, p.y - e, p.z), headBody(p.x, p.y, p.z + e) - headBody(p.x, p.y, p.z - e)).normalize()
 }
 
+const CROWN_STYLE: 'flame' | 'ahoge' | 'swirl' = 'flame'
+
+/** Two or three proper locks of hair on the crown, each rising out of the
+ *  coat and curling over at the tip (one capsule chain per lock, fat at
+ *  the root, drawn to a point), in place of two little stubs. */
+function crownLocks() {
+  const at = (x: number, z: number) => surfaceDir(V(x, 0.96, z).sub(CENTRE).normalize())
+  // [x, z on the crown, lean (x, z), length, root radius, curl (x, z)]
+  const locks: [number, number, number, number, number, number, number, number][] =
+    CROWN_STYLE === 'flame'
+      ? [
+          [0, -0.18, 0, 0.3, 0.36, 0.15, 0, 0.6],
+          [-0.16, -0.22, -0.6, 0.1, 0.27, 0.12, -0.75, 0.25],
+          [0.16, -0.22, 0.6, 0.1, 0.27, 0.12, 0.75, 0.25],
+        ]
+      : CROWN_STYLE === 'ahoge'
+        ? [
+            [0.02, -0.18, 0.1, 0.35, 0.46, 0.13, -0.35, 0.85],
+            [-0.15, -0.26, -0.45, -0.05, 0.26, 0.11, -0.7, -0.1],
+          ]
+        : [
+            [0.02, -0.2, 0.35, 0.3, 0.32, 0.13, 0.8, 0.35],
+            [-0.13, -0.14, -0.4, 0.35, 0.3, 0.12, -0.35, 0.8],
+            [0.1, -0.32, -0.1, -0.5, 0.28, 0.11, -0.8, -0.35],
+          ]
+  for (const [x, z, lx, lz, len, ra, cx, cz] of locks) {
+    const a = at(x, z)
+    const n = surfaceNormal(a)
+    const up = n.clone().addScaledVector(V(lx, 0, lz), 0.7).normalize()
+    const curl = V(cx, -0.35, cz).normalize()
+    const root = a.clone().addScaledVector(n, -0.05)
+    const m1 = a.clone().addScaledVector(up, len * 0.45)
+    const b1 = m1.clone().addScaledVector(up.clone().lerp(curl, 0.35).normalize(), len * 0.3)
+    const m2 = b1.clone().addScaledVector(up.clone().lerp(curl, 0.75).normalize(), len * 0.22)
+    const b2 = m2.clone().addScaledVector(curl, len * 0.2)
+    const strands: Strand[] = [
+      { a: root, m: m1, b: b1, ra, rm: ra * 0.72, rb: ra * 0.45 },
+      { a: b1, m: m2, b: b2, ra: ra * 0.45, rm: ra * 0.25, rb: 0.012 },
+    ]
+    const c = a.clone().addScaledVector(up, len * 0.4)
+    let reach = 0
+    for (const st of strands) reach = Math.max(reach, c.distanceTo(st.a) + st.ra, c.distanceTo(st.m) + st.rm, c.distanceTo(st.b) + st.rb)
+    spikes.push({ strands, c, reach: reach + 0.08, cream: false })
+  }
+}
+
 function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb = 0.012, nrm?: V3) {
   // (none round the corners of a mouth that opens: it would stick through
   // the lips, and leave the mouth's own mesh ragged there)
@@ -528,9 +574,8 @@ function buildSpikes() {
   for (const [x, z, len] of [[0, -0.55, 0.22], [0.2, -0.42, 0.18], [-0.2, -0.42, 0.18], [0.1, -0.75, 0.2], [-0.1, -0.75, 0.2]] as const)
     pushSpike(surfaceDir(V(x, -0.9, z - CENTRE.z).normalize()), V(x * 0.4, -0.5, -1).normalize(), len, 0.12, true)
   // A small tuft on the crown, and a ridge of it running back down the head.
+  crownLocks()
   for (const [x, y, z, ox, oy, oz, len, ra] of [
-    [-0.07, 0.96, -0.25, -0.15, 1, 0.1, 0.13, 0.06],
-    [0.07, 0.96, -0.25, 0.15, 1, 0.1, 0.11, 0.055],
     [0, 0.93, -0.55, 0, 0.6, -1, 0.2, 0.07],
     [0, 0.78, -0.9, 0, 0.4, -1, 0.18, 0.07],
   ])
