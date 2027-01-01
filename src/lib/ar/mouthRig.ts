@@ -363,7 +363,20 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
               }
             } else if (m.box > 0) v.y += m.box * (yTop - ly) * Math.exp(-(((ly - r[i * 3 + 1]) / 0.05) ** 2))
           }
-          if (w[i] > 0) jawMove(v, a * w[i])
+          if (w[i] > 0) {
+            const y0 = v.y
+            jawMove(v, a * w[i])
+            // (rounded, as a chatting anime mouth: the lower lip drops in
+            // the middle and hardly at all by the corners, so the opening
+            // is a soft U instead of a box with straight sides)
+            if (k === 1 && m.round > 0 && anchors.below[i] > 0.5) {
+              const ax = Math.abs(r[i * 3])
+              const ly = slitY(g, Math.min(ax, g.cx))
+              const near = Math.exp(-(((ly - r[i * 3 + 1]) / 0.09) ** 2))
+              const t = Math.min(1, ax / g.cx)
+              v.y += (y0 - v.y) * Math.min(1, m.round * 1.3) * (1 - m.box) * t ** 2.4 * near
+            }
+          }
           out[i * 3] = v.x
           out[i * 3 + 1] = v.y
           out[i * 3 + 2] = v.z
@@ -433,6 +446,9 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       tongue.position.y = bite - 0.035 - 0.05 * m.clench
       lowerJaw.position.y = hinge.y - TD * ta
       upperJaw.visible = lowerJaw.visible = a > 0.02
+      // (the rows the pose bares: none while talking, anime style)
+      upperTeeth.visible = upperGum.visible = m.teeth >= 0.5
+      lowerTeeth.visible = lowerGum.visible = m.teeth >= 1.5
       const place = (o: THREE.Object3D, at: THREE.Vector3) => {
         v.copy(at)
         shape(g, v, m)

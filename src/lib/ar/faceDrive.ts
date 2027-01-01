@@ -148,19 +148,27 @@ export class FaceDriver {
 /** The mouth for look `pose`, moved as the wearer's is. */
 export function liveMouth(pose: FacePose, look: ExpressionId, s: Signals): MouthPose {
   const b = pose.mouth
-  const open = s.open
   const cross = look === 'angry' || look === 'huff'
+  // Talking (any look that keeps its teeth hidden): anime style, no teeth,
+  // just a small soft mouth with the tongue low inside. It opens a little
+  // less, rounds as it opens and draws in at the sides, and its corners
+  // stay turned up, so a chatting head looks sweet rather than chomping.
+  // Teeth show only for the looks that bare them (surprised, grin, angry),
+  // or when the wearer plainly bares theirs.
+  const talk = b.teeth === 0
+  const open = talk ? s.open * 0.8 : s.open
+  const baring = s.teeth > 0.6
   return {
     ...b,
     open,
     // (a cross face keeps its turned-down mouth; a smile can't go below
     // its own)
-    smile: cross ? Math.min(b.smile, s.smile) : look === 'smile' || look === 'grin' ? Math.max(b.smile * 0.8, s.smile * 1.3) : s.smile * 1.2,
+    smile: cross ? Math.min(b.smile, s.smile) : look === 'smile' || look === 'grin' ? Math.max(b.smile * 0.8, s.smile * 1.3) : Math.max(talk ? 0.45 : 0, s.smile * 1.2),
     skew: look === 'smirk' ? b.skew : s.skew * 0.5,
-    wide: b.wide * (1 + 0.25 * s.stretch - 0.3 * s.round),
-    round: Math.max(s.round, look === 'surprised' ? 0.3 * open : 0),
+    wide: b.wide * (1 + 0.25 * s.stretch - 0.3 * s.round) * (talk ? 1 - 0.22 * ramp(open, 0.05, 0.5) : 1),
+    round: Math.max(s.round, look === 'surprised' ? 0.3 * open : talk ? 0.55 * ramp(open, 0.05, 0.45) : 0),
     line: b.line * (1 - ramp(open, 0.05, 0.2)),
-    teeth: Math.max(b.teeth, open > 0.12 ? 1 : 0, s.teeth > 0.5 ? 2 : 0),
+    teeth: talk ? (baring ? 2 : 0) : Math.max(b.teeth, baring ? 2 : 0),
     tongue: b.tongue || 0.6,
     box: b.box,
     // (teeth together only while the mouth's nearly shut)
