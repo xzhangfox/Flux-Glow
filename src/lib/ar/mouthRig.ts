@@ -82,11 +82,27 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       const x = r[i * 3]
       const y = r[i * 3 + 1]
       const z = r[i * 3 + 2]
-      w[i] = (below ? below[i] : ss(slitY(g, Math.abs(x)) - y, -0.03, 0.03)) * jawFade(g, x, y, z)
+      const ax = Math.abs(x)
+      // (past the corners, as the mouth's mesh does: eased and fading out,
+      // so the cheek never shears along the line's extension)
+      const own = ax < g.cx ? ss(slitY(g, ax) - y, -0.03, 0.03) : ss(slitY(g, ax) - y, 0, 0.1) * (1 - ss(ax, g.cx, g.cx + 0.14))
+      w[i] = (below ? below[i] : own) * jawFade(g, x, y, z)
     }
     return w
   }
   const jaw = [weights(rest[0]), weights(rest[1], anchors.below)]
+  // (only the vertices the jaw or the shape keys can move are touched each
+  // pose: a small part of the head, so it's cheap enough to run per frame)
+  const active = rest.map((r, k) => {
+    const out: number[] = []
+    for (let i = 0; i < r.length / 3; i++) {
+      const x = r[i * 3]
+      const y = r[i * 3 + 1]
+      const z = r[i * 3 + 2]
+      if (jaw[k][i] > 0 || (z > g.front - 0.36 && Math.abs(x) < g.cx + 0.6 && Math.abs(y - g.y0) < 0.65)) out.push(i)
+    }
+    return Uint32Array.from(out)
+  })
 
   // The inside of the mouth: one smooth pocket hung between the lips'
   // two edges and swept back (as a face rig's "mouth bag" is), so whatever
@@ -118,8 +134,22 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   // (the pocket marks where the opening shows, in the stencil; the tongue
   // and teeth draw only there, over it, so nothing of them ever shows
   // outside the lips however they sit)
+  // Drawn first, it marks its whole outline (1) so no stray bit of the
+  // head's own shell can show inside it; the lips, their own mesh, still
+  // draw over it. Then a second, invisible pass marks just the part that
+  // shows between the lips (2), where the tongue and teeth may draw.
   const pocket = new THREE.Mesh(pocketGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp }))
-  pocket.renderOrder = 1
+  pocket.renderOrder = -1
+  const shows = new THREE.Mesh(pocketGeo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 2, stencilZPass: THREE.ReplaceStencilOp }))
+  shows.renderOrder = 1
+  shows.frustumCulled = false
+  root.add(shows)
+  const headMat = (head.material as THREE.Material).clone()
+  headMat.stencilWrite = true
+  headMat.stencilRef = 1
+  headMat.stencilFunc = THREE.NotEqualStencilFunc
+  headMat.stencilZPass = THREE.KeepStencilOp
+  head.material = headMat
   pocket.frustumCulled = false
   root.add(pocket)
 
@@ -145,7 +175,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   for (const mat of [tongueMat, toothMat]) {
     mat.depthTest = false
     mat.stencilWrite = true
-    mat.stencilRef = 1
+    mat.stencilRef = 2
     mat.stencilFunc = THREE.EqualStencilFunc
     mat.stencilZPass = THREE.KeepStencilOp
   }
@@ -190,7 +220,6 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   const dir = new THREE.Vector3()
   const across = new THREE.Vector3()
 
-  const q = new THREE.Quaternion()
   const v = new THREE.Vector3()
   const axis = new THREE.Vector3(1, 0, 0)
   const yCorner = slitY(g, g.cx)
@@ -210,7 +239,10 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
         const rn = restN[k]
         const w = jaw[k]
         const out = pos.array as Float32Array
-        for (let i = 0; i < w.length; i++) {
+        const N = nrm ? (nrm.array as Float32Array) : null
+        const act = active[k]
+        for (let j = 0; j < act.length; j++) {
+          const i = act[j]
           v.set(r[i * 3], r[i * 3 + 1], r[i * 3 + 2])
           shape(g, v, m)
           // (the lower lip opens as one round curve, not the upper's ω)
@@ -232,15 +264,33 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
           out[i * 3] = v.x
           out[i * 3 + 1] = v.y
           out[i * 3 + 2] = v.z
-          if (nrm && rn && w[i] > 0) {
-            q.setFromAxisAngle(axis, a * w[i])
-            v.set(rn[i * 3], rn[i * 3 + 1], rn[i * 3 + 2]).applyQuaternion(q)
-            ;(nrm.array as Float32Array).set([v.x, v.y, v.z], i * 3)
-          } else if (nrm && rn) (nrm.array as Float32Array).set(rn.subarray(i * 3, i * 3 + 3), i * 3)
+          if (N && rn) {
+            if (w[i] > 0) {
+              // (the normal turned with the jaw: about x)
+              const c = Math.cos(a * w[i])
+              const sn = Math.sin(a * w[i])
+              const ny = rn[i * 3 + 1]
+              const nz = rn[i * 3 + 2]
+              N[i * 3] = rn[i * 3]
+              N[i * 3 + 1] = ny * c - nz * sn
+              N[i * 3 + 2] = ny * sn + nz * c
+            } else {
+              N[i * 3] = rn[i * 3]
+              N[i * 3 + 1] = rn[i * 3 + 1]
+              N[i * 3 + 2] = rn[i * 3 + 2]
+            }
+          }
         }
-        pos.needsUpdate = true
-        if (nrm) nrm.needsUpdate = true
-        mesh.geometry.computeBoundingSphere()
+        // (only the span of the buffers that changed goes to the GPU)
+        const lo = act.length ? act[0] * 3 : 0
+        const n = act.length ? (act[act.length - 1] + 1) * 3 - lo : 0
+        for (const at of nrm ? [pos, nrm] : [pos]) {
+          at.clearUpdateRanges()
+          at.addUpdateRange(lo, n)
+          at.needsUpdate = true
+        }
+        // (the head's bounds barely change; the mouth's own mesh is small)
+        if (k === 1) mesh.geometry.computeBoundingSphere()
       })
       // The pocket, teeth and tongue, hung off the lips as they now are.
       const P = patch.geometry.getAttribute('position').array as Float32Array
@@ -290,6 +340,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       upper.geometry.computeVertexNormals()
       lower.geometry.computeVertexNormals()
       pocket.visible = a > 0.005
+      shows.visible = pocket.visible
       ink.visible = a > 0.01
       ;(inkGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true
       tongue.rotation.x = a

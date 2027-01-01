@@ -379,6 +379,12 @@ function surfaceNormal(p: V3) {
 }
 
 function pushSpike(a: V3, out: V3, len: number, ra: number, cream: boolean, rb = 0.012, nrm?: V3) {
+  // (none round the corners of a mouth that opens: it would stick through
+  // the lips, and leave the mouth's own mesh ragged there)
+  if (RIGGED.has(D.id) && Math.abs(a.x) < GEOM.cx + 0.16 && a.z > GEOM.front - 0.5) {
+    const ly = slitY(GEOM, Math.abs(a.x))
+    if (a.y < ly + 0.12 && a.y > ly - 0.32) return
+  }
   const n = nrm ?? surfaceNormal(a)
   // Which way it sweeps along the coat.
   const lean = out.clone().addScaledVector(n, -out.dot(n))
@@ -1392,7 +1398,7 @@ function mouthPatch(): { mesh: MeshData; below: Float32Array; lipU: Uint32Array;
     const p = up ? march(V(x, y, 2), V(0, 0, -1), uncut) ?? V(x, y, -9) : onFront(x, y)
     // (a ray that misses the head: parked, and its cells dropped)
     // (or lands on a lock of fur: the patch is for the bare muzzle)
-    const miss = !(p.z > GEOM.front - 0.42) || nearSpike(p) !== null
+    const miss = !(p.z > GEOM.front - 0.75)
     if (miss) p.set(x, y, 0)
     const f = up ? uncut : sdf
     const g = V(f(p.x + e, p.y, p.z) - f(p.x - e, p.y, p.z), f(p.x, p.y + e, p.z) - f(p.x, p.y - e, p.z), f(p.x, p.y, p.z + e) - f(p.x, p.y, p.z - e))
@@ -1411,6 +1417,9 @@ function mouthPatch(): { mesh: MeshData; below: Float32Array; lipU: Uint32Array;
   }
   const NX = PATCH.nx
   const line = (x: number) => slitY(GEOM, Math.abs(x)) + 0.004
+  // (past the corners the lips are one: the same easing either side of
+  // the line's extension, fading out along the cheek, so nothing shears)
+  const beyond = (x: number, y: number) => ss(line(x) - y, 0, 0.1) * (1 - ss(Math.abs(x), GEOM.cx, GEOM.cx + 0.14))
   const upRows: number[][] = []
   const dnRows: number[][] = []
   for (let j = 0; j <= PATCH.nu; j++) {
@@ -1421,7 +1430,7 @@ function mouthPatch(): { mesh: MeshData; below: Float32Array; lipU: Uint32Array;
       const y = line(x) + t * (top - line(x))
       // (the upper lip stays put between the corners; past them the split
       // closes, and the cheek eases from the jaw to the head)
-      row.push(add(x, y, Math.abs(x) < GEOM.cx ? 0 : ss(line(x) - y, -0.03, 0.03) * ss(Math.abs(x), GEOM.cx, GEOM.cx + 0.04)))
+      row.push(add(x, y, Math.abs(x) < GEOM.cx ? 0 : beyond(x, y)))
     }
     upRows.push(row)
   }
@@ -1433,7 +1442,7 @@ function mouthPatch(): { mesh: MeshData; below: Float32Array; lipU: Uint32Array;
       const y = line(x) - t * (line(x) - bottom)
       // (the line itself: its own vertices between the corners, shared past)
       if (j === 0 && Math.abs(x) >= GEOM.cx) row.push(upRows[0][i])
-      else row.push(add(x, y, j === 0 ? 1 : Math.max(ss(line(x) - y, -0.03, 0.03), Math.abs(x) < GEOM.cx ? 1 : 0)))
+      else row.push(add(x, y, Math.abs(x) < GEOM.cx ? 1 : beyond(x, y)))
     }
     dnRows.push(row)
   }
