@@ -46,14 +46,22 @@ export interface FacePose {
   lid: number
   lidTilt: number
   /** Manga eyes: blank white rounds, or white with a tiny dot pupil. */
-  eyes?: 'blank' | 'dot'
-  /** Manga marks: sweat drops (how many), a cross-shaped vein. */
+  eyes?: 'blank' | 'dot' | 'shut' | 'roll'
+  /** Manga marks: sweat drops (how many), one big drop at the temple, a
+   *  cross-shaped vein, steam puffs off the head, frown creases between
+   *  the brows, hatching on the cheeks (angry ink, or a pink blush), and
+   *  heavy dark brows drawn down into a V. */
   sweat?: number
+  bigDrop?: boolean
   vein?: boolean
+  steam?: boolean
+  creases?: boolean
+  cheeks?: 'angry' | 'blush'
+  vBrows?: boolean
 }
 
-export type ExpressionId = 'neutral' | 'smile' | 'surprised' | 'smirk' | 'speechless' | 'grin' | 'angry'
-export const EXPRESSIONS: ExpressionId[] = ['neutral', 'smile', 'surprised', 'smirk', 'speechless', 'grin', 'angry']
+export type ExpressionId = 'neutral' | 'smile' | 'surprised' | 'smirk' | 'speechless' | 'grin' | 'huff' | 'angry' | 'awkward' | 'eyeroll'
+export const EXPRESSIONS: ExpressionId[] = ['neutral', 'smile', 'surprised', 'smirk', 'speechless', 'grin', 'huff', 'angry', 'awkward', 'eyeroll']
 export const EXPRESSION_NAMES: Record<ExpressionId, string> = {
   neutral: '平常',
   smile: '微笑',
@@ -61,7 +69,10 @@ export const EXPRESSION_NAMES: Record<ExpressionId, string> = {
   smirk: '邪魅笑',
   speechless: '无语',
   grin: '呲牙',
-  angry: '生气',
+  huff: '气鼓鼓',
+  angry: '暴怒',
+  awkward: '尴尬',
+  eyeroll: '白眼',
 }
 
 const M = (m: Partial<MouthPose>): MouthPose => ({ open: 0, smile: 0.6, wide: 1, skew: 0, round: 0, line: 0, teeth: 0, fang: [0, 0], tongue: 0, box: 0, clench: 0, ...m })
@@ -77,8 +88,16 @@ export const POSES: Record<Exclude<ExpressionId, 'neutral'>, FacePose> = {
   speechless: { mouth: M({ line: 1 }), brow: [{ raise: 0, tilt: 0 }, { raise: 0, tilt: 0 }], lid: 0.48, lidTilt: -0.06 },
   // (a big toothy grin: teeth together, corners up)
   grin: { mouth: M({ open: 0.4, smile: 1.35, wide: 1.2, teeth: 2, clench: 1 }), brow: [{ raise: 0.04, tilt: -0.1 }, { raise: 0.04, tilt: -0.1 }], lid: 0.16, lidTilt: -0.08 },
-  // (manga: dot pupils, V brows, a vein; teeth clenched in a flat box)
-  angry: { mouth: M({ open: 0.42, smile: -0.5, wide: 1.15, teeth: 2, box: 1, clench: 1 }), brow: [{ raise: -0.06, tilt: 0.7 }, { raise: -0.06, tilt: 0.7 }], lid: 0, lidTilt: 0, eyes: 'dot', vein: true },
+  // (manga: eyes squeezed shut into two slanting strokes, creases between
+  // the brows, hatched cheeks, a pouting frown, steam off the head)
+  huff: { mouth: M({ smile: -0.7 }), brow: [{ raise: -0.03, tilt: 0.4 }, { raise: -0.03, tilt: 0.4 }], lid: 0, lidTilt: 0, eyes: 'shut', creases: true, cheeks: 'angry', steam: true },
+  // (manga rage: heavy V brows pressing the eyes into a glare, a vein, a
+  // wide down-turned mouth on clenched teeth)
+  angry: { mouth: M({ open: 0.32, smile: -1.1, wide: 1.2, teeth: 2, box: 1, clench: 1 }), brow: [{ raise: -0.06, tilt: 0.7 }, { raise: -0.06, tilt: 0.7 }], lid: 0.36, lidTilt: 0.55, vBrows: true, vein: true },
+  // (a forced little smile, worried brows, a big drop of sweat, a blush)
+  awkward: { mouth: M({ smile: 0.75, line: 0.55, skew: 0.35 }), brow: [{ raise: 0.06, tilt: -0.35 }, { raise: 0.06, tilt: -0.35 }], lid: 0.22, lidTilt: -0.12, bigDrop: true, cheeks: 'blush' },
+  // (eyes rolled up into the lids, a flat, unimpressed mouth)
+  eyeroll: { mouth: M({ smile: 0.15, line: 0.7, skew: -0.4 }), brow: [{ raise: 0.05, tilt: -0.05 }, { raise: 0.02, tilt: 0.1 }], lid: 0.18, lidTilt: 0, eyes: 'roll' },
 }
 
 /** The head's own resting face: the ω, open for the husky, and Xeo's

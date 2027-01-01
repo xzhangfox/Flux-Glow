@@ -121,7 +121,6 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
 
   const tongueMat = new THREE.MeshStandardMaterial({ color: '#e27583', roughness: 0.55 })
   const toothMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.35, side: THREE.DoubleSide, map: toothTexture() })
-  const softTeeth = toothMat.map!
   const squareTeeth = mangaTeeth()
   const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), tongueMat)
   root.add(tongue)
@@ -252,7 +251,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       const tk = Math.max(0, Math.min(1, m.tongue))
       tongue.scale.set(0.12 * g.mw * (0.6 + 0.4 * m.wide), 0.03 * tk + 1e-4, 0.08)
       tongue.visible = tk > 0 && a > 0.02
-      toothMat.map = m.box > 0.5 || m.clench > 0 ? squareTeeth : softTeeth
+      toothMat.map = squareTeeth
       upper.visible = m.teeth >= 1 && a > 0.02
       lower.visible = m.teeth >= 2 && a > 0.02
       const place = (o: THREE.Object3D, at: THREE.Vector3) => {
@@ -337,49 +336,44 @@ function toothTexture() {
 }
 
 
-/** Manga teeth: a row of square teeth, each with softly rounded biting
- *  corners, a fine ink outline and a little shading toward the gum. */
+/** Manga teeth: one clean white band, no gums, with only a few short
+ *  ink ticks for the gaps toward each end (the middle left blank, as a
+ *  manga panel would) and a hairline along the biting edge. */
 function mangaTeeth() {
   const W = 1024
   const H = 128
-  const n = 10
   const c = document.createElement('canvas')
   c.width = W
   c.height = H
   const g = c.getContext('2d')!
-  g.fillStyle = '#4a1a1f'
+  const sh = g.createLinearGradient(0, 0, 0, H)
+  sh.addColorStop(0, '#efe9e0')
+  sh.addColorStop(0.3, '#fffdf9')
+  sh.addColorStop(1, '#ffffff')
+  g.fillStyle = sh
   g.fillRect(0, 0, W, H)
-  const tw = W / n
-  for (let i = 0; i < n; i++) {
-    const x0 = i * tw + 2.5
-    const x1 = (i + 1) * tw - 2.5
-    const y1 = H - 5
-    const r = 16
-    g.beginPath()
-    g.moveTo(x0, -4)
-    g.lineTo(x0, y1 - r)
-    g.quadraticCurveTo(x0, y1, x0 + r, y1)
-    g.lineTo(x1 - r, y1)
-    g.quadraticCurveTo(x1, y1, x1, y1 - r)
-    g.lineTo(x1, -4)
-    g.closePath()
-    const sh = g.createLinearGradient(0, 0, 0, H)
-    sh.addColorStop(0, '#e6dccd')
-    sh.addColorStop(0.35, '#fbf8f1')
-    sh.addColorStop(1, '#ffffff')
-    g.fillStyle = sh
-    g.fill()
-    // (a soft shade down one side, so each reads as a block)
-    const side = g.createLinearGradient(x0, 0, x1, 0)
-    side.addColorStop(0, 'rgba(120,100,90,0)')
-    side.addColorStop(0.8, 'rgba(120,100,90,0)')
-    side.addColorStop(1, 'rgba(120,100,90,0.18)')
-    g.fillStyle = side
-    g.fill()
-    g.lineWidth = 3.5
-    g.strokeStyle = '#3a2420'
-    g.stroke()
+  g.strokeStyle = '#2b1c18'
+  g.lineCap = 'round'
+  // (ticks: from the biting edge up, tapering)
+  for (const u of [0.13, 0.22, 0.31, 0.69, 0.78, 0.87]) {
+    const len = u < 0.5 ? 0.5 + u : 1.5 - u
+    const x = u * W
+    for (let i = 0; i < 6; i++) {
+      const t0 = i / 6
+      const t1 = (i + 1) / 6
+      g.lineWidth = 5 * (1 - t0 * 0.8)
+      g.beginPath()
+      g.moveTo(x, H - 4 - t0 * H * 0.75 * len)
+      g.lineTo(x, H - 4 - t1 * H * 0.75 * len)
+      g.stroke()
+    }
   }
+  g.lineWidth = 2.5
+  g.strokeStyle = 'rgba(43,28,24,0.75)'
+  g.beginPath()
+  g.moveTo(0, H - 2)
+  g.lineTo(W, H - 2)
+  g.stroke()
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8
