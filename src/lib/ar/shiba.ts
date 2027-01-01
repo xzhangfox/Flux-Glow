@@ -581,7 +581,7 @@ function sdfOf(x: number, y: number, z: number, ears: boolean) {
 
 /** The heads whose jaw opens (the rest still draw their mouths). */
 /** The heads whose jaw really opens (mouthRig.ts); the rest draw theirs. */
-const RIGGED = new Set<string>(['shiba'])
+const RIGGED = new Set<string>(['shiba', 'fox', 'husky', 'alien', 'bear'])
 
 // ---- Colour ---------------------------------------------------------------------
 
@@ -899,6 +899,7 @@ function eyeTexture(right: boolean, roll = 0) {
       g.fillStyle = '#fff8eb'
       g.fillRect(0, 0, W, H)
       g.save()
+      g.translate(0, -roll * H * k)
       g.beginPath()
       g.ellipse(X(0.65), Y(0.54), W * k * 0.39, H * k * 0.56, 0, 0, Math.PI * 2)
       g.clip()

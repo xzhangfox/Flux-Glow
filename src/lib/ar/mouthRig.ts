@@ -98,13 +98,13 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   const pocketPos = new Float32Array(C * (K + 1) * 3)
   const pocketCol = new Float32Array(C * (K + 1) * 3)
   const pIdx: number[] = []
-  const lipC = new THREE.Color('#7a2a36')
-  const deepC = new THREE.Color('#1e0609')
+  const lipC = new THREE.Color('#44111a')
+  const deepC = new THREE.Color('#160408')
   const depthK = (c: number, k: number) => Math.sin((Math.PI * k) / K) ** 0.6 * Math.sin((Math.PI * c) / (C - 1)) ** 0.5
   for (let c = 0; c < C; c++)
     for (let k = 0; k <= K; k++) {
       const t = depthK(c, k)
-      const col = lipC.clone().lerp(deepC, Math.min(1, t * 1.6))
+      const col = lipC.clone().lerp(deepC, Math.min(1, t * 1.3))
       pocketCol.set([col.r, col.g, col.b], (c * (K + 1) + k) * 3)
       if (c && k) {
         const A = (c - 1) * (K + 1) + k - 1
@@ -115,14 +115,42 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   pocketGeo.setAttribute('position', new THREE.BufferAttribute(pocketPos, 3))
   pocketGeo.setAttribute('color', new THREE.BufferAttribute(pocketCol, 3))
   pocketGeo.setIndex(pIdx)
-  const pocket = new THREE.Mesh(pocketGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+  // (the pocket marks where the opening shows, in the stencil; the tongue
+  // and teeth draw only there, over it, so nothing of them ever shows
+  // outside the lips however they sit)
+  const pocket = new THREE.Mesh(pocketGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 1, stencilZPass: THREE.ReplaceStencilOp }))
+  pocket.renderOrder = 1
   pocket.frustumCulled = false
   root.add(pocket)
 
-  const tongueMat = new THREE.MeshStandardMaterial({ color: '#e27583', roughness: 0.55 })
+  const tongueMat = new THREE.MeshStandardMaterial({ map: tongueTexture(), roughness: 0.5 })
+  // The lower lip's line, as the upper's: drawn along its edge while open.
+  const inkGeo = new THREE.BufferGeometry()
+  const inkPos = new Float32Array(C * 6)
+  const inkIdx: number[] = []
+  for (let c = 1; c < C; c++) {
+    const A = (c - 1) * 2
+    inkIdx.push(A, A + 2, A + 1, A + 1, A + 2, A + 3)
+  }
+  inkGeo.setAttribute('position', new THREE.BufferAttribute(inkPos, 3))
+  inkGeo.setIndex(inkIdx)
+  const ink = new THREE.Mesh(inkGeo, new THREE.MeshBasicMaterial({ color: '#27170f', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))
+  ink.frustumCulled = false
+  ink.renderOrder = 4
+  root.add(ink)
+  const down = new THREE.Vector3()
   const toothMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.35, side: THREE.DoubleSide, map: toothTexture() })
   const squareTeeth = mangaTeeth()
+  const fangMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.35 })
+  for (const mat of [tongueMat, toothMat]) {
+    mat.depthTest = false
+    mat.stencilWrite = true
+    mat.stencilRef = 1
+    mat.stencilFunc = THREE.EqualStencilFunc
+    mat.stencilZPass = THREE.KeepStencilOp
+  }
   const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), tongueMat)
+  tongue.renderOrder = 2
   root.add(tongue)
   // Teeth: a white band just inside each lip, shorter toward the corners.
   const band = () => {
@@ -141,6 +169,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
     geo.setIndex(idx)
     const mesh = new THREE.Mesh(geo, toothMat)
+    mesh.renderOrder = 3
     mesh.frustumCulled = false
     root.add(mesh)
     return mesh
@@ -149,7 +178,7 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
   const lower = band()
   void anchors.upper
   const fangs = [-1, 1].map((s) => {
-    const f = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 16), toothMat)
+    const f = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 16), fangMat)
     f.rotation.x = Math.PI
     const x = s * 0.19 * g.mw
     f.userData = { at: new THREE.Vector3(x, slitY(g, Math.abs(x)) + 0.002, g.front - 0.035) }
@@ -231,14 +260,28 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
         const gap = U.distanceTo(L)
         across.copy(L).sub(U).normalize()
         const tk = Math.sin((Math.PI * c) / (C - 1)) ** 0.7
-        const hh = m.clench > 0 ? 0.5 * gap * Math.min(1, tk * 3) : Math.min(m.box > 0.5 ? 0.075 : h, (m.box > 0.5 ? 0.3 : 0.42) * gap) * tk
-        v.copy(U).addScaledVector(dir, 0.012).toArray(up.array as Float32Array, c * 6)
-        v.addScaledVector(across, hh).toArray(up.array as Float32Array, c * 6 + 3)
-        v.copy(L).addScaledVector(dir, 0.012).toArray(dn.array as Float32Array, c * 6)
-        v.addScaledVector(across, -hh).toArray(dn.array as Float32Array, c * 6 + 3)
+        const hh = m.clench > 0 ? 0.5 * gap : Math.min(m.box > 0.5 ? 0.075 : h, (m.box > 0.5 ? 0.3 : 0.42) * gap) * tk
+        // (teeth hang straight down from the upper lip and stand straight up
+        // off the jaw, never more than half the gap)
+        down.set(0, -1, 0).applyAxisAngle(axis, a)
+        const th = Math.min(hh, 0.5 * gap)
+        // (the lower row, when the mouth hangs open, a little shorter)
+        const thL = m.clench > 0 ? th : th * 0.7
+        v.copy(U).addScaledVector(dir, 0.016).toArray(up.array as Float32Array, c * 6)
+        v.y -= th
+        v.toArray(up.array as Float32Array, c * 6 + 3)
+        v.copy(L).addScaledVector(dir, 0.016).toArray(dn.array as Float32Array, c * 6)
+        v.addScaledVector(down, -thL).toArray(dn.array as Float32Array, c * 6 + 3)
+        // (the lower lip's line: from the edge down onto the lip, tapering
+        // off at the corners)
+        const lw = 0.017 * Math.min(1, Math.sin((Math.PI * c) / (C - 1)) * 2.2)
+        v.copy(L).addScaledVector(dir, -0.002).addScaledVector(down, -0.002).toArray(inkPos, c * 6)
+        v.addScaledVector(down, lw).toArray(inkPos, c * 6 + 3)
         if (c === mid) {
-          // (the tongue: lying on the lower jaw, just behind the lip)
-          tongue.position.copy(L).addScaledVector(dir, 0.085).addScaledVector(across, -0.018)
+          // (the tongue: lying on the lower jaw behind the lip, its top
+          // showing; behind the lower teeth, it rises to peek over them)
+          const lift = m.teeth >= 2 && m.clench <= 0 ? hh * 0.5 : 0
+          tongue.position.copy(L).addScaledVector(dir, 0.14).addScaledVector(down, -0.004 - lift)
         }
       }
       ;(pocketGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true
@@ -247,9 +290,11 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       upper.geometry.computeVertexNormals()
       lower.geometry.computeVertexNormals()
       pocket.visible = a > 0.005
+      ink.visible = a > 0.01
+      ;(inkGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true
       tongue.rotation.x = a
       const tk = Math.max(0, Math.min(1, m.tongue))
-      tongue.scale.set(0.12 * g.mw * (0.6 + 0.4 * m.wide), 0.03 * tk + 1e-4, 0.08)
+      tongue.scale.set(0.14 * g.mw * (0.7 + 0.3 * m.wide), 0.04 * tk + 1e-4, 0.09)
       tongue.visible = tk > 0 && a > 0.02
       toothMat.map = squareTeeth
       upper.visible = m.teeth >= 1 && a > 0.02
@@ -377,5 +422,34 @@ function mangaTeeth() {
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8
+  return t
+}
+
+/** The tongue: pink, deeper toward its edges, a soft shine on top and the
+ *  groove down its middle. (On the sphere it's drawn on, x = 0 front to
+ *  back over the top runs down u = 0.25 and u = 0.75.) */
+function tongueTexture() {
+  const W = 512
+  const H = 256
+  const c = document.createElement('canvas')
+  c.width = W
+  c.height = H
+  const g = c.getContext('2d')!
+  const base = g.createLinearGradient(0, 0, 0, H)
+  base.addColorStop(0, '#f59aa6')
+  base.addColorStop(0.45, '#e5788a')
+  base.addColorStop(1, '#b84a5e')
+  g.fillStyle = base
+  g.fillRect(0, 0, W, H)
+  for (const x of [0.25, 0.75]) {
+    const gr = g.createLinearGradient(x * W - 14, 0, x * W + 14, 0)
+    gr.addColorStop(0, 'rgba(160,50,70,0)')
+    gr.addColorStop(0.5, 'rgba(160,50,70,0.4)')
+    gr.addColorStop(1, 'rgba(160,50,70,0)')
+    g.fillStyle = gr
+    g.fillRect(x * W - 14, H * 0.12, 28, H * 0.3)
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
   return t
 }
