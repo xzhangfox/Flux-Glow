@@ -132,6 +132,9 @@ export interface Overlay {
   caption?: boolean
   /** Which caption line it's (part of): its bursts change speaker together. */
   line?: number
+  /** What the speech model heard in that line's voice: a mood (HAPPY) and a
+   *  sound (Laughter). The animal heads' faces are checked against it. */
+  heard?: { mood?: string; event?: string }
   /** Made by the show's auto edit (cleared together when it runs again). */
   auto?: boolean
   /** Shown only in the cold open (its title), not when that part plays again. */

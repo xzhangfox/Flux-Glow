@@ -75,3 +75,31 @@ test('laughing, crying and raging are told apart', () => {
   const rage = run(2, () => [0.25, { jawOpen: 0.25, browDownLeft: 0.6, browDownRight: 0.6, eyeSquintLeft: 0.7, eyeSquintRight: 0.7 }])
   assert.equal(at(rage, 1), 'angry')
 })
+
+test('small feelings show, and soon', () => {
+  const from1 = (gap, face) => run(3, (t) => (t < 1 ? [0, {}] : [gap, face]))
+  const when = (f, look) => f.find((x) => x.look === look)?.t - 1
+  assert.ok(when(from1(0, { mouthSmileLeft: 0.38, mouthSmileRight: 0.38 }), 'smile') < 0.25)
+  assert.ok(when(from1(0, SMILE), 'smile') < 0.15)
+  assert.ok(when(from1(0.35, OH), 'surprised') < 0.2)
+  assert.ok(when(from1(0, { browDownLeft: 0.4, browDownRight: 0.4, eyeSquintLeft: 0.6, eyeSquintRight: 0.6, mouthPressLeft: 0.3, mouthPressRight: 0.3 }), 'huff') < 0.6)
+  assert.ok(when(from1(0, { browInnerUp: 0.45, browOuterUpLeft: 0.1, browOuterUpRight: 0.1 }), 'sad') < 0.6)
+})
+
+// Scores as the model gave them on real footage: it calls these smiles.
+const SOB = { mouthSmileLeft: 0.65, mouthSmileRight: 0.65, mouthLowerDownLeft: 0.55, mouthLowerDownRight: 0.55, mouthUpperUpLeft: 0.6, mouthUpperUpRight: 0.6, browInnerUp: 0.18, mouthFrownLeft: 0.1, mouthFrownRight: 0.1, jawOpen: 0.4, eyeSquintLeft: 0.4, eyeSquintRight: 0.4 }
+const ROAR = { mouthSmileLeft: 0.85, mouthSmileRight: 0.8, jawOpen: 0.88, mouthUpperUpLeft: 0.03, mouthUpperUpRight: 0.03, browDownLeft: 0.45, browDownRight: 0.4, eyeSquintLeft: 0.5, eyeSquintRight: 0.5 }
+const LAUGH = { mouthSmileLeft: 0.85, mouthSmileRight: 0.85, jawOpen: 0.4, mouthUpperUpLeft: 0.7, mouthUpperUpRight: 0.7, browDownLeft: 0.4, browDownRight: 0.4, eyeSquintLeft: 0.55, eyeSquintRight: 0.55 }
+
+test('a sob or a roar is not a smile', () => {
+  assert.equal(at(run(2, () => [0.55, SOB]), 1.5), 'cry')
+  assert.equal(at(run(2, () => [0.78, ROAR]), 1.5), 'angry')
+  assert.equal(at(run(2, () => [0.45, LAUGH]), 1.5), 'laugh')
+})
+
+test('a face played backwards still changes smoothly', () => {
+  const d = new FaceDriver((id) => poseOf(id, false))
+  const f = Array.from({ length: 60 }, (_, i) => d.update({ mouthOpen: i < 30 ? 0 : 0.35, eyes: { l: 0, r: 0, face: i < 30 ? {} : OH } }, 10 - i / FPS))
+  assert.equal(f.at(-1).look, 'surprised')
+  for (let i = 1; i < 60; i++) assert.ok(Math.abs(f[i].brow[0].raise - f[i - 1].brow[0].raise) < 0.06)
+})

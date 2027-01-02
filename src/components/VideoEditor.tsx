@@ -21,6 +21,7 @@ import { MIN_SPEED_LEN, REVERSE_MAX, TimeMap, newTimeId, reserveTimeIds, tidySpe
 import SpeedPanel from './video/SpeedPanel'
 import JoinSheet from './video/JoinSheet'
 import CaptionPanel, { type CaptionStatus } from './video/CaptionPanel'
+import { Dialogue, saidOf } from '../lib/show/dialogue'
 import { SPEAKER_EMOJI, moodOf, speakersOf } from '../lib/show/speakers'
 import { captionLines, handedCaptions, isFiller, popPhrases, speechAudio, transcribe, type CaptionLine } from '../lib/video/captions'
 import { isDesktop } from '../lib/device'
@@ -408,6 +409,14 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
   const hostsRef = useRef<Host[]>([])
   const state = useRef({ all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace, refs, hidden })
   state.current = { all, per, off, showBefore, overlays, trim, selOv, cuts, placed, sounds, volume, danmaku, scenes, music, timeMap, speeds, freezes, pace, refs, hidden }
+  // What's said and by whom, for the animal heads' faces to be checked
+  // against (the captions as they now stand, shown or hidden).
+  const dialogue = useMemo(() => {
+    const lines = saidOf(overlays)
+    return lines.length ? new Dialogue(lines, people.length) : undefined
+  }, [overlays, people.length])
+  const dialogueRef = useRef(dialogue)
+  dialogueRef.current = dialogue
   // Where a person's face is at a time (text and stickers that follow one).
   const faceAt: FaceAt = useCallback((id, t) => analysisRef.current?.boxesAt(t).find((b) => b.id === id)?.box ?? null, [])
 
@@ -716,7 +725,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         const faces: FaceEdit[] = []
         for (const f of shown?.faces ?? []) {
           const params = paramsFor(f.id, s)
-          if (params) faces.push({ landmarks: unpack(f.lm), params, slot: `p${f.id}` })
+          if (params) faces.push({ landmarks: unpack(f.lm, dialogueRef.current?.at(time, hostOfEffect(params.effectId))), params, slot: `p${f.id}` })
         }
         result = processFaces(work, faces, s.all, false, time)
       }
@@ -1307,10 +1316,11 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         if (isFiller(l.text)) continue
         const mood = whos[line] ? moodOf(l) : null
         const who = whos[line] ? { who: whos[line], ...(mood ? { mood } : {}) } : {}
+        const heard = l.mood || l.event ? { heard: { ...(l.mood ? { mood: l.mood } : {}), ...(l.event ? { event: l.event } : {}) } } : {}
         if (!capPop) {
           const src: OverlaySource = { type: 'text', text: l.text, style: 'subtitle', ...who }
           const im = await overlayImage(src)
-          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true, line })
+          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.86, w: Math.min(0.92, 0.045 / (im.ratio * aspect)), rot: 0, start: l.start, end: Math.min(end, l.end), animIn: 'none', animOut: 'none', loop: 'none', caption: true, line, ...heard })
           continue
         }
         // a few words at a time, popping in; key words (what the show's
@@ -1320,7 +1330,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
           const src: OverlaySource = { type: 'text', text: p.text, style: hot ? 'punch-hot' : 'punch', ...who }
           const im = await overlayImage(src)
           const h = hot ? 0.095 : 0.08
-          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.8, w: Math.min(0.92, h / (im.ratio * aspect)), rot: 0, start: p.start, end: Math.min(end, p.end), animIn: 'pop', animOut: 'none', loop: 'none', caption: true, line })
+          made.push({ id: newOverlayId(), src, ...im, x: 0.5, y: 0.8, w: Math.min(0.92, h / (im.ratio * aspect)), rot: 0, start: p.start, end: Math.min(end, p.end), animIn: 'pop', animOut: 'none', loop: 'none', caption: true, line, ...heard })
         }
       }
       dirty.current = true
@@ -2213,6 +2223,7 @@ export default function VideoEditor({ file, startParams, onClose, onReplace }: {
         refs: snapshot.refs,
         scenes: snapshot.scenes,
         hosts: castHosts,
+        dialogue: dialogueRef.current,
         speeds: snapshot.speeds,
         freezes: snapshot.freezes,
         intro: !short && snapshot.timeMap.intro ? [snapshot.timeMap.intro.s0, snapshot.timeMap.intro.s1] : null,

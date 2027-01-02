@@ -1,5 +1,6 @@
 import { FaceLandmarker, FilesetResolver, type NormalizedLandmark } from '@mediapipe/tasks-vision'
 import { closureFrom, LIVE_OPTIONS, MODEL_URL, WASM_BASE_URL, type FaceShapes } from './landmarkerConfig'
+import type { MoodHint } from './show/dialogue'
 
 export { closureFrom }
 
@@ -19,6 +20,9 @@ export interface EyeClosure {
   /** The face model's expression scores, when it gave them (what an
    *  animal head's face follows: faceDrive.ts). */
   face?: FaceShapes
+  /** What's being said at that moment, in a video whose words are known
+   *  (show/dialogue.ts). */
+  said?: MoodHint
 }
 
 export function eyeClosureOf(lm: readonly unknown[] | null | undefined): EyeClosure | undefined {

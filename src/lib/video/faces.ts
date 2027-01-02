@@ -1,5 +1,7 @@
 import type { ImageSegmenter, NormalizedLandmark } from '@mediapipe/tasks-vision'
 import { withEyeClosure, type EyeClosure } from '../faceLandmarker'
+import { FACE_SHAPES, type FaceShapes } from '../landmarkerConfig'
+import type { MoodHint } from '../show/dialogue'
 import { onBody } from './worn'
 
 // What the video analysis, the preview and the export share about faces in
@@ -31,8 +33,14 @@ export async function jpegUrl(c: HTMLCanvasElement, quality: number): Promise<st
 export const N_LM = 478
 export const STRIDE = N_LM * 3
 /** Per face per frame: the landmarks (x, y in fractions of the frame, z),
- *  then how shut each eye is (r, l). */
-export const FRAME = STRIDE + 2
+ *  then how shut each eye is (r, l), then the expression scores an animal
+ *  head's face follows (FACE_SHAPES; all 0 when not known). */
+export const FRAME = STRIDE + 2 + FACE_SHAPES.length
+/** Copies what rides along after the landmarks (eyes, expressions). */
+export function copyFace(from: Float32Array, to: Float32Array) {
+  for (let c = STRIDE; c < FRAME; c++) to[c] = from[c]
+  return to
+}
 
 export interface Box {
   x0: number
@@ -97,6 +105,7 @@ export function pack(lm: NormalizedLandmark[], eyes: EyeClosure | undefined, roi
   const out = new Float32Array(FRAME)
   out[STRIDE] = eyes?.r ?? 0
   out[STRIDE + 1] = eyes?.l ?? 0
+  if (eyes?.face) FACE_SHAPES.forEach((k, i) => (out[STRIDE + 2 + i] = eyes.face![k] ?? 0))
   const n = Math.min(N_LM, lm.length)
   for (let i = 0; i < n; i++) {
     const p = lm[i]
@@ -107,10 +116,18 @@ export function pack(lm: NormalizedLandmark[], eyes: EyeClosure | undefined, roi
   return out
 }
 
-export function unpack(a: Float32Array): NormalizedLandmark[] {
+/** `said`: what's being said at that moment, which an animal head's face
+ *  is checked against. */
+export function unpack(a: Float32Array, said?: MoodHint): NormalizedLandmark[] {
   const out: NormalizedLandmark[] = new Array(N_LM)
   for (let i = 0; i < N_LM; i++) out[i] = { x: a[i * 3], y: a[i * 3 + 1], z: a[i * 3 + 2], visibility: 1 }
-  return withEyeClosure(out, { r: a[STRIDE], l: a[STRIDE + 1] })
+  const face: FaceShapes = {}
+  let known = false
+  FACE_SHAPES.forEach((k, i) => {
+    face[k] = a[STRIDE + 2 + i]
+    if (face[k]! > 0) known = true
+  })
+  return withEyeClosure(out, { r: a[STRIDE], l: a[STRIDE + 1], ...(known ? { face } : {}), ...(said ? { said } : {}) })
 }
 
 /** A square region (fractions of the frame) of `side` px round (cx, cy),
@@ -550,7 +567,8 @@ export function stamp(landmarker: object, t: number) {
 // Heavy smoothing while a face is still, light while it moves fast — so a
 // still face doesn't shimmer and a turning one doesn't lag. z is noisier
 // and matters less, so it's held harder. Eye closure isn't smoothed at all:
-// a blink is over in a few frames and smoothing would wash it out.
+// a blink is over in a few frames and smoothing would wash it out. (Nor the
+// expressions: the head eases into them itself.)
 
 const MIN_CUTOFF_XY = 1.4
 const BETA_XY = 9
@@ -598,8 +616,6 @@ export class EuroState {
       const a = alpha((isZ ? MIN_CUTOFF_Z : MIN_CUTOFF_XY) * this.rest + (isZ ? BETA_Z : BETA_XY) * Math.abs(d), dt)
       v[c] += a * (x[c] - v[c])
     }
-    v[STRIDE] = x[STRIDE]
-    v[STRIDE + 1] = x[STRIDE + 1]
-    return v
+    return copyFace(x, v)
   }
 }

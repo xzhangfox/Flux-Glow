@@ -62,8 +62,8 @@ export interface FacePose {
   gloom?: boolean
 }
 
-export type ExpressionId = 'neutral' | 'smile' | 'surprised' | 'smirk' | 'speechless' | 'grin' | 'huff' | 'angry' | 'awkward' | 'eyeroll' | 'laugh' | 'cry'
-export const EXPRESSIONS: ExpressionId[] = ['neutral', 'smile', 'surprised', 'smirk', 'speechless', 'grin', 'huff', 'angry', 'awkward', 'eyeroll', 'laugh', 'cry']
+export type ExpressionId = 'neutral' | 'smile' | 'surprised' | 'smirk' | 'speechless' | 'grin' | 'huff' | 'angry' | 'awkward' | 'eyeroll' | 'laugh' | 'cry' | 'sad'
+export const EXPRESSIONS: ExpressionId[] = ['neutral', 'smile', 'surprised', 'smirk', 'speechless', 'grin', 'huff', 'angry', 'awkward', 'eyeroll', 'laugh', 'cry', 'sad']
 export const EXPRESSION_NAMES: Record<ExpressionId, string> = {
   neutral: '平常',
   smile: '微笑',
@@ -77,6 +77,7 @@ export const EXPRESSION_NAMES: Record<ExpressionId, string> = {
   eyeroll: '白眼',
   laugh: '大笑',
   cry: '大哭',
+  sad: '难过',
 }
 
 const M = (m: Partial<MouthPose>): MouthPose => ({ open: 0, smile: 0.6, wide: 1, skew: 0, round: 0, line: 0, teeth: 0, fang: [0, 0], tongue: 0, box: 0, clench: 0, ...m })
@@ -108,6 +109,9 @@ export const POSES: Record<Exclude<ExpressionId, 'neutral'>, FacePose> = {
   // (big wet puppy eyes, brows up in the middle, fat drops rolling down
   // the cheeks, a small round wailing mouth)
   cry: { mouth: M({ open: 0.7, smile: -0.5, wide: 0.85, round: 0.9, tongue: 1 }), brow: [{ raise: 0.06, tilt: -0.42 }, { raise: 0.06, tilt: -0.42 }], lid: 0, lidTilt: 0, eyes: 'weep', tears: true, cheeks: 'blush' },
+  // (sorry for itself, short of tears: the same wet eyes under pleading
+  // brows, lids a little heavy, a small turned-down mouth)
+  sad: { mouth: M({ smile: -0.45, wide: 0.85 }), brow: [{ raise: 0.05, tilt: -0.36 }, { raise: 0.05, tilt: -0.36 }], lid: 0.14, lidTilt: -0.2, eyes: 'weep' },
 }
 
 /** The head's own resting face: the ω, open for the husky, and Xeo's
