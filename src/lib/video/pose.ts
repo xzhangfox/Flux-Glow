@@ -1,4 +1,4 @@
-import { FRAME, N_LM, STRIDE } from './faces'
+import { FRAME, N_LM, STRIDE, copyFace } from './faces'
 
 // A head's pose in a frame — where it is, how big, which way it faces — and
 // its mesh in its own frame of reference (the face's shape and expression,
@@ -97,8 +97,9 @@ export function localOf(lm: Float32Array, p: Pose, W: number, H: number): Float3
 }
 
 /** A packed mesh (fractions of the frame) from a pose and a head-frame
- *  mesh; `eyes`: how shut each eye is. */
-export function meshOf(p: Pose, local: Float32Array, W: number, H: number, eyes: [number, number] = [0, 0]): Float32Array {
+ *  mesh; `like`: the packed mesh whose eyes and expression it keeps (else
+ *  they're open, and none). */
+export function meshOf(p: Pose, local: Float32Array, W: number, H: number, like?: Float32Array): Float32Array {
   const out = new Float32Array(FRAME)
   for (let i = 0; i < N_LM; i++) {
     const v = rot(p.q, [local[i * 3] * p.s, local[i * 3 + 1] * p.s, local[i * 3 + 2] * p.s])
@@ -106,9 +107,7 @@ export function meshOf(p: Pose, local: Float32Array, W: number, H: number, eyes:
     out[i * 3 + 1] = (v[1] + p.o[1]) / H
     out[i * 3 + 2] = (v[2] + p.o[2]) / W
   }
-  out[STRIDE] = eyes[0]
-  out[STRIDE + 1] = eyes[1]
-  return out
+  return like ? copyFace(like, out) : out
 }
 
 /** Points that keep their place on a face whatever it does (forehead, nose,

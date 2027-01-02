@@ -1,5 +1,5 @@
 import type { NormalizedLandmark } from '@mediapipe/tasks-vision'
-import { eyeClosureOf, withEyeClosure } from './faceLandmarker'
+import { eyeClosureOf, mixClosure, withEyeClosure } from './faceLandmarker'
 
 // The live preview shows the frames the camera gives, while the face
 // tracker (in its worker) keeps up as it can — on a slower phone it reads
@@ -109,9 +109,8 @@ export function faceAt(results: readonly Tracked[], t: number): NormalizedLandma
   }
   // (a jump — the face found again elsewhere, or misread — isn't motion)
   if (Math.hypot(dx, dy) / la.length > 0.08) return k < 0.5 ? la : lb
-  const near = k < 0.5 ? la : lb
   return withEyeClosure(
     la.map((p, j) => ({ ...p, x: p.x + (lb[j].x - p.x) * k, y: p.y + (lb[j].y - p.y) * k, z: p.z + (lb[j].z - p.z) * k })),
-    eyeClosureOf(near),
+    mixClosure(eyeClosureOf(la), eyeClosureOf(lb), k),
   )
 }

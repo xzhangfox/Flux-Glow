@@ -9,8 +9,9 @@ import { SynchronizedBlink } from './blink'
 import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
 import { headAccessories } from '../effectPrefs'
 import { faceMarks } from './faceMarks'
-import { drawLip, drawMouth, poseOf, restLip, restingPose, type ExpressionId, type FacePose } from './mouth'
-import { mouthGeom, mouthRig, slitY, type MouthGeom, type MouthAnchors } from './mouthRig'
+import { drawMouth, lipCurve, poseOf, restLip, restingPose, type ExpressionId, type FacePose, type MouthPose } from './mouth'
+import { MOUTH_STYLE, mouthGeom, mouthRig, slitY, type MouthGeom, type MouthAnchors } from './mouthRig'
+import { FaceDriver, stillFace, type FaceState } from './faceDrive'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): a round, deep head with full cheeks
@@ -60,6 +61,8 @@ interface Design {
    *  and big pale tufts sweeping out of the cheeks (the fox's ruff). */
   fur: { len: number; girth: number; step: number; cheekTufts: boolean; earRootTufts: boolean }
   markings: Markings
+  /** The upper face's modelling (see relief). */
+  relief: { forehead: number; brow: number; socket: number; bridge: number; cheek: number }
   colors: { main: string; deep: string; crown: string; cream: string; earIn: string; earTip?: string; brow: string }
   /** Brows: centre, half-axes, tilt (outer end up). */
   brow: { x: number; y: number; rx: number; ry: number; tilt: number }
@@ -95,6 +98,7 @@ const DESIGNS: Record<string, Design> = {
     ear: { x: 0.56, y: 0.62, z: -0.4, lean: 0.36, fwd: 0.16, out: 0.75, h: 0.94, w: 0.39, t: 0.42 },
     fur: { len: 1, girth: 1, step: 23, cheekTufts: false, earRootTufts: false },
     markings: 'shiba',
+    relief: { forehead: 0.07, brow: 0.028, socket: 0.056, bridge: 0.04, cheek: 0.03 },
     colors: { main: '#d6803c', deep: '#c46e2e', crown: '#e9a062', cream: '#f1e3cf', earIn: '#f6eee2', brow: '#f5e9d6' },
     brow: { x: 0.32, y: 0.42, rx: 0.135, ry: 0.082, tilt: 0.42 },
     noseMarks: true,
@@ -111,6 +115,7 @@ const DESIGNS: Record<string, Design> = {
     ear: { x: 0.54, y: 0.62, z: -0.4, lean: 0.4, fwd: 0.16, out: 0.75, h: 1.12, w: 0.43, t: 0.42 },
     fur: { len: 1.22, girth: 0.95, step: 22, cheekTufts: true, earRootTufts: false },
     markings: 'fox',
+    relief: { forehead: 0.065, brow: 0.028, socket: 0.056, bridge: 0.03, cheek: 0.02 },
     colors: { main: '#d8662a', deep: '#bb5220', crown: '#e7823f', cream: '#f5eee4', earIn: '#f7f1e8', earTip: '#2e211c', brow: '#f6efe4' },
     brow: { x: 0.3, y: 0.42, rx: 0.085, ry: 0.075, tilt: 0 },
     noseMarks: false,
@@ -127,6 +132,7 @@ const DESIGNS: Record<string, Design> = {
     ear: { x: 0.62, y: 0.6, z: -0.42, lean: 0.46, fwd: 0.12, out: 0.75, h: 0.8, w: 0.44, t: 0.42 },
     fur: { len: 0.82, girth: 0.92, step: 19, cheekTufts: false, earRootTufts: true },
     markings: 'husky',
+    relief: { forehead: 0.065, brow: 0.036, socket: 0.06, bridge: 0.035, cheek: 0.025 },
     colors: { main: '#62666d', deep: '#474a50', crown: '#6c7077', cream: '#f2f1ee', earIn: '#f4f2ef', brow: '#f7f6f3' },
     brow: { x: 0.31, y: 0.56, rx: 0.14, ry: 0.065, tilt: 0.38 },
     noseMarks: false,
@@ -138,10 +144,11 @@ const DESIGNS: Record<string, Design> = {
   // smooth matte finish as the other heads.
   alien: {
     id: 'alien',
-    muzzle: { len: -0.035, width: 1.03 },
+    muzzle: { len: 0.05, width: 1.03 },
     ear: { x: 0.7, y: 0.43, z: -0.42, lean: 3.7, fwd: 0.08, out: 0.12, h: 1.06, w: 0.36, t: 0.23, shape: 'leaf' },
     fur: { len: 0.68, girth: 1.03, step: 26, cheekTufts: false, earRootTufts: false },
     markings: 'alien',
+    relief: { forehead: 0.08, brow: 0.028, socket: 0.056, bridge: 0.05, cheek: 0.05 },
     colors: { main: '#b99474', deep: '#765642', crown: '#d6b797', cream: '#ead8bd', earIn: '#79553f', brow: '#9a7657' },
     brow: { x: 0.35, y: 0.44, rx: 0.115, ry: 0.078, tilt: 0.04 },
     noseMarks: false,
@@ -155,6 +162,7 @@ const DESIGNS: Record<string, Design> = {
     ear: { x: 0.65, y: 0.64, z: -0.43, lean: 0.24, fwd: 0.05, out: 0.3, h: 0.53, w: 0.31, t: 0.25, shape: 'round' },
     fur: { len: 0.58, girth: 1.08, step: 29, cheekTufts: false, earRootTufts: false },
     markings: 'bear',
+    relief: { forehead: 0.08, brow: 0.028, socket: 0.056, bridge: 0.045, cheek: 0.04 },
     colors: { main: '#b98550', deep: '#895b3c', crown: '#cea775', cream: '#f0dbb8', earIn: '#e6bf96', brow: '#70472e' },
     brow: { x: 0.31, y: 0.43, rx: 0.105, ry: 0.065, tilt: 0.18 },
     noseMarks: false,
@@ -174,12 +182,38 @@ let D: Design = DESIGNS.shiba
 // proportions are measured off the six views; shibaHead() scales the result
 // up to cover the wearer's head.
 
+/** How much higher than the Shiba's this head's muzzle sits (Xeo's nose is
+ *  well up its face). */
+const lift = () => (D.id === 'alien' ? D.nose.y + 0.38 : 0)
+
+/** The modelling of the upper face, as a push out (+) or in (-) of the
+ *  smooth skull: a high rounded baby forehead, a soft brow over each eye,
+ *  a shallow socket the eye sits in with the ball swelling back out of it,
+ *  a dip at the bridge of the nose, and a full cheek under the eye. Kept
+ *  low and wide: a hard brow ridge or a deep socket turns it grown-up. */
+function relief(x: number, y: number) {
+  const ax = Math.abs(x)
+  const at = (dx: number, dy: number, sx: number, sy: number) => Math.exp(-((dx / sx) ** 2) - (dy / sy) ** 2)
+  const R = D.relief
+  const ey = D.id === 'alien' ? 0.005 : -0.02
+  return (
+    R.forehead * at(x, y - 0.58, 0.52, 0.36) +
+    R.brow * at(ax - 0.36, y - 0.4 + 0.25 * (ax - 0.36) ** 2, 0.27, 0.12) -
+    R.socket * at(ax - 0.44, y - ey, 0.3, 0.3) +
+    0.55 * R.socket * at(ax - 0.47, y - ey, 0.19, 0.21) -
+    R.bridge * at(x, y - 0.06, 0.17, 0.17) +
+    R.cheek * at(ax - 0.5, y + 0.4, 0.24, 0.17)
+  )
+}
+
 /** The two pads under the nose, before they're cut along the mouth line. */
 function padsRaw(x: number, y: number, z: number) {
   const xm = x / D.muzzle.width
   const ml = D.muzzle.len
   let pads = Infinity
-  for (const s of [-1, 1]) pads = smin(pads, ellipsoid(xm - s * 0.16, y + 0.6, z - 0.4 - ml, 0.29, 0.18, 0.17), 0.035)
+  // (they hang from the nose, wherever this head's sits)
+  const yn = y - lift()
+  for (const s of [-1, 1]) pads = smin(pads, ellipsoid(xm - s * 0.16, yn + 0.6, z - 0.4 - ml, 0.29, 0.18, 0.17), 0.035)
   return pads
 }
 
@@ -191,6 +225,9 @@ function headBody(x: number, y: number, z: number) {
   let d = ellipsoid(tx, y - 0.1, z + 0.34, 0.84, 0.92, 0.78)
   // A full, round back of the skull, bulging out behind the ears.
   d = smin(d, ellipsoid(x * (1 + 0.12 * ss(y, 0.1, 1.0)), y - 0.02, z + 0.65, 0.78, 0.83, 0.76), 0.3)
+  // The face's own modelling, on the front only.
+  const front = ss(z, -0.25, 0.15)
+  if (front > 0) d -= front * relief(x, y)
   // Under each ear, filling out the head's upper sides that the ears grow from.
   for (const s of [-1, 1]) d = smin(d, ellipsoid(x - s * 0.64, y - 0.4, z + 0.42, 0.3, 0.32, 0.34), 0.22)
   // Full jowls, the head's widest at the eyes' height...
@@ -202,13 +239,14 @@ function headBody(x: number, y: number, z: number) {
   const ml = D.muzzle.len
   const mw = D.muzzle.width
   const xm = x / mw
-  d = smin(d, ellipsoid(xm, y + 0.4, z - 0.26 - ml, 0.3, 0.24, 0.3 + ml * 0.5), 0.18)
-  for (const s of [-1, 1]) d = smin(d, ellipsoid(xm - s * 0.24, y + 0.5, z - 0.14 - ml * 0.6, 0.26, 0.21, 0.26), 0.14)
+  const ym = y - lift()
+  d = smin(d, ellipsoid(xm, ym + 0.4, z - 0.26 - ml, 0.3, 0.24, 0.3 + ml * 0.5), 0.18)
+  for (const s of [-1, 1]) d = smin(d, ellipsoid(xm - s * 0.24, ym + 0.5, z - 0.14 - ml * 0.6, 0.26, 0.21, 0.26), 0.14)
   // Round, puffed cheeks below the eyes.
   for (const s of [-1, 1]) d = smin(d, ellipsoid(x - s * 0.46, y + 0.38, z - 0.0, 0.36, 0.32, 0.3), 0.2)
   d = smin(d, ellipsoid(xm, y + 0.72, z - 0.1 - ml * 0.6, 0.27, 0.16, 0.26), 0.15)
   // A broad, smooth chin rather than the canine's split muzzle pads.
-  if (D.id === 'alien') return smin(d, ellipsoid(x, y + 0.58, z - 0.06, 0.59, 0.3, 0.37), 0.22)
+  if (D.id === 'alien') d = smin(d, ellipsoid(x, y + 0.57, z - 0.1, 0.5, 0.27, 0.35), 0.2)
   // The two round pads under the nose that the mouth curls round: made a
   // little too big, then cut off along the resting lip line, so their lower
   // edge is exactly where the line is drawn — line and lip are one edge.
@@ -658,7 +696,8 @@ function buildSpikes() {
     [0.04, 92, 150],
     [-0.24, 88, 155],
     [-0.5, 82, 165],
-    [-0.7, 74, 180],
+    // (nothing lower: fur under the head pokes into the wearer's neck and
+    // collar)
   ]
   for (const s of [-1, 1])
     rows.forEach(([y, from, to], row) => {
@@ -689,16 +728,11 @@ function buildSpikes() {
         [-0.08, -0.12, 0.24, 0.11, -0.1],
         [-0.26, -0.02, 0.32, 0.13, -0.3],
         [-0.44, -0.06, 0.34, 0.13, -0.5],
-        [-0.6, -0.16, 0.3, 0.12, -0.7],
         [-0.18, -0.3, 0.26, 0.12, -0.2],
         [-0.38, -0.3, 0.3, 0.12, -0.45],
       ])
         pushSpike(surfaceDir(V(s * 0.95, y, z - CENTRE.z).normalize()), V(s, oy, -0.3).normalize(), len, ra, true, 0.045)
-  // The nape: a point hanging down at the back, and cream fluff in a V
-  // down the throat.
-  pushSpike(surfaceDir(V(0, -0.8, -0.75).normalize()), V(0, -1, -0.45).normalize(), 0.32, 0.16, false)
-  for (const [x, z, len] of [[0, -0.55, 0.22], [0.2, -0.42, 0.18], [-0.2, -0.42, 0.18], [0.1, -0.75, 0.2], [-0.1, -0.75, 0.2]] as const)
-    pushSpike(surfaceDir(V(x, -0.9, z - CENTRE.z).normalize()), V(x * 0.4, -0.5, -1).normalize(), len, 0.12, true)
+  // (no nape point or throat fluff: the underside stays clean)
   // A small tuft on the crown, and a ridge of it running back down the head.
   crownLocks()
   // (and a ridge running back down the head; none on Mugi, whose head is
@@ -981,6 +1015,101 @@ function shutEyeTexture(right: boolean, lid: THREE.Color) {
   })
 }
 
+/** Eyes shut on a big laugh: one soft, fat ink arc each, round at the
+ *  ends. (Only the stroke is drawn: the face's own coat shows round it.) */
+function joyEyeTexture(right: boolean) {
+  const W = 512
+  const k = 1 - 2 * EYE_MARGIN
+  return canvasTexture(W, W, (g) => {
+    if (!right) {
+      g.translate(W, 0)
+      g.scale(-1, 1)
+    }
+    g.strokeStyle = '#1c1412'
+    g.lineCap = g.lineJoin = 'round'
+    g.lineWidth = W * k * 0.105
+    g.beginPath()
+    for (let i = 0; i <= 40; i++) {
+      const a = Math.PI * (1 - i / 40)
+      g.lineTo(W * (EYE_MARGIN + (0.5 + 0.38 * Math.cos(a)) * k), W * (EYE_MARGIN + (0.64 - 0.3 * Math.sin(a) ** 0.9) * k))
+    }
+    g.stroke()
+  })
+}
+
+/** Eyes brimming over: the head's own colours in big, round, wide-open
+ *  puppy eyes, full of light, with the tears welling along the lower lid. */
+function weepEyeTexture(right: boolean) {
+  const W = 512
+  const k = 1 - 2 * EYE_MARGIN
+  const X = (x: number) => W * (EYE_MARGIN + x * k)
+  const E = D.eye
+  return canvasTexture(W, W, (g) => {
+    if (!right) {
+      g.translate(W, 0)
+      g.scale(-1, 1)
+    }
+    const oval = (x: number, y: number, rx: number, ry: number, fill: string | CanvasGradient, a = 0) => {
+      g.fillStyle = fill
+      g.beginPath()
+      g.ellipse(X(x), X(y), rx * W * k, ry * W * k, a, 0, Math.PI * 2)
+      g.fill()
+    }
+    const path = (grow = 0, dy = 0) => {
+      g.beginPath()
+      g.ellipse(X(0.5), X(0.5 + dy), W * k * (0.45 + grow), W * k * (0.48 + grow), 0, 0, Math.PI * 2)
+    }
+    // (the lid's line: heavy over the top, thinning down the sides)
+    g.fillStyle = '#1c1412'
+    path(0.045, -0.035)
+    g.fill()
+    g.save()
+    path()
+    g.clip()
+    g.fillStyle = '#fdfdfd'
+    g.fillRect(0, 0, W, W)
+    oval(0.53, 0.5, 0.415, 0.475, E.top)
+    const ir = g.createLinearGradient(0, X(0.1), 0, X(0.95))
+    ir.addColorStop(0, E.top)
+    ir.addColorStop(0.5, E.mid)
+    ir.addColorStop(1, E.rim)
+    oval(0.53, 0.5, 0.385, 0.45, ir)
+    oval(0.53, 0.45, 0.25, 0.3, E.pupil)
+    // Light pooling in the bottom of the iris.
+    const pool = g.createRadialGradient(X(0.54), X(0.84), 0, X(0.54), X(0.84), W * k * 0.3)
+    pool.addColorStop(0, 'rgba(255,255,255,0.75)')
+    pool.addColorStop(1, 'rgba(255,255,255,0)')
+    oval(0.54, 0.84, 0.3, 0.2, pool)
+    // The lid's shadow.
+    const sh = g.createLinearGradient(0, X(0), 0, X(0.3))
+    sh.addColorStop(0, 'rgba(20,16,40,0.45)')
+    sh.addColorStop(1, 'rgba(20,16,40,0)')
+    g.fillStyle = sh
+    g.fillRect(0, 0, W, W)
+    // Catch-lights: one big, a smaller opposite, a spark.
+    oval(0.38, 0.3, 0.125, 0.15, '#ffffff', -0.25)
+    oval(0.69, 0.62, 0.07, 0.085, 'rgba(255,255,255,0.95)')
+    oval(0.34, 0.6, 0.035, 0.04, 'rgba(255,255,255,0.9)')
+    // The tears, welled up along the lower lid.
+    g.beginPath()
+    g.moveTo(X(-0.1), X(0.72))
+    g.bezierCurveTo(X(0.15), X(0.86), X(0.3), X(0.76), X(0.5), X(0.84))
+    g.bezierCurveTo(X(0.7), X(0.92), X(0.85), X(0.78), X(1.1), X(0.74))
+    g.lineTo(X(1.1), X(1.2))
+    g.lineTo(X(-0.1), X(1.2))
+    g.closePath()
+    const w = g.createLinearGradient(0, X(0.75), 0, X(1))
+    w.addColorStop(0, 'rgba(214,240,255,0.9)')
+    w.addColorStop(1, 'rgba(140,208,255,0.95)')
+    g.fillStyle = w
+    g.fill()
+    g.strokeStyle = 'rgba(255,255,255,0.95)'
+    g.lineWidth = W * k * 0.018
+    g.stroke()
+    g.restore()
+  })
+}
+
 /** A manga eye for a big reaction: the eye a blank white round ringed in
  *  heavy ink, with (`dot`) only a tiny black pupil left in it. */
 function mangaEyeTexture(right: boolean, dot: boolean, rage?: THREE.Color) {
@@ -1254,43 +1383,45 @@ function mouthTexture(custom?: (g: CanvasRenderingContext2D, X: (x: number) => n
   return redrawable(W, H, (g, pose) => (custom ? custom(g, X, Y, k) : drawMouth(g, pose.mouth, X, Y, k, rest)))
 }
 
-function paintTexture() {
+/** One layer of the face paint, drawn once: what moves or fades with the
+ *  expression does so on the GPU (see facePaint), never by redrawing. */
+function paintLayer(draw: (g: CanvasRenderingContext2D, px: (x: number) => number, py: (y: number) => number, k: number) => void) {
   const W = 1024
-  const px = (x: number) => ((x + PAINT) / (2 * PAINT)) * W
-  const py = (y: number) => ((PAINT - y) / (2 * PAINT)) * W
-  const k = W / (2 * PAINT)
-  return redrawable(W, W, (g, pose) => {
+  const t = redrawable(W, W, (g) => {
+    g.lineCap = 'round'
+    draw(g, (x) => ((x + PAINT) / (2 * PAINT)) * W, (y) => ((PAINT - y) / (2 * PAINT)) * W, W / (2 * PAINT))
+  })
+  t.draw(restingPose(false))
+  return t.tex
+}
+
+const browAt = () => (D.id === 'bear' ? { x: 0.31, y: 0.45 } : { x: D.brow.x, y: D.brow.y })
+
+/** The brows at rest. */
+const browLayer = () =>
+  paintLayer((g, px, py, k) => {
     const B = D.brow
     for (const s of [-1, 1]) {
-      // The brow, raised and tilted for the expression about its middle.
-      const { raise, tilt } = pose.brow[s < 0 ? 0 : 1]
-      const bx = D.id === 'bear' ? s * 0.31 : s * B.x
-      const by = D.id === 'bear' ? 0.45 : B.y
-      g.save()
-      if (pose.vBrows) g.globalAlpha = 0
-      g.translate(px(bx), py(by + raise))
-      g.rotate(-s * tilt)
-      g.translate(-px(bx), -py(by))
-      g.fillStyle = D.colors.brow
+      g.fillStyle = g.strokeStyle = D.colors.brow
       g.beginPath()
       if (D.id === 'bear') {
         // Raised inner ends and gently drooping outer ends: pleading 八字眉.
-        g.strokeStyle = D.colors.brow
         g.lineWidth = 0.055 * k
-        g.lineCap = 'round'
         g.moveTo(px(s * 0.19), py(0.5))
         g.quadraticCurveTo(px(s * 0.29), py(0.45), px(s * 0.43), py(0.405))
         g.stroke()
       } else {
-        // (round dot brows stretch into a slant when they tilt, or the
-        // tilt wouldn't show)
-        const st = Math.min(1, Math.abs(tilt) * 1.6)
-        g.ellipse(px(s * B.x), py(B.y), B.rx * (1 + 0.7 * st) * k, B.ry * (1 - 0.3 * st) * k, -s * B.tilt, 0, Math.PI * 2)
+        g.ellipse(px(s * B.x), py(B.y), B.rx * k, B.ry * k, -s * B.tilt, 0, Math.PI * 2)
         g.fill()
       }
-      g.restore()
-      if (D.id === 'alien') continue
-      g.lineCap = 'round'
+    }
+  })
+
+/** What never changes: the marks beside the nose, the lash ticks. */
+const markLayer = () =>
+  paintLayer((g, px, py, k) => {
+    if (D.id === 'alien') return
+    for (const s of [-1, 1]) {
       if (D.noseMarks) {
         // The brown marks beside the bridge of the nose, slanting out.
         g.strokeStyle = 'rgba(122,62,28,0.9)'
@@ -1308,27 +1439,14 @@ function paintTexture() {
       g.lineTo(px(s * 0.38), py(0.265))
       g.stroke()
     }
-    if (pose.vBrows) {
-      // Heavy dark brows, drawn down hard into a V that meets over the nose.
-      g.strokeStyle = '#2a170e'
-      g.lineCap = 'round'
-      for (const sd of [-1, 1]) {
-        const N = 14
-        for (let i = 0; i < N; i++) {
-          const t0 = i / N
-          const t1 = (i + 1) / N
-          const at = (t: number): [number, number] => [px(sd * (0.02 + 0.5 * t)), py(0.36 + 0.2 * t + 0.05 * Math.sin(Math.PI * t))]
-          g.lineWidth = k * (0.11 - 0.05 * t0)
-          g.beginPath()
-          g.moveTo(...at(t0))
-          g.lineTo(...at(t1))
-          g.stroke()
-        }
-      }
-    }
-    if (pose.creases) {
+  })
+
+/** Hatching on the cheeks: angry ink (with creases between the brows), or
+ *  a pink blush. */
+const cheekLayer = (kind: 'angry' | 'blush') =>
+  paintLayer((g, px, py, k) => {
+    if (kind === 'angry') {
       g.strokeStyle = 'rgba(90,45,20,0.85)'
-      g.lineCap = 'round'
       g.lineWidth = 0.014 * k
       for (const x of [-0.045, 0.045]) {
         g.beginPath()
@@ -1337,24 +1455,156 @@ function paintTexture() {
         g.stroke()
       }
     }
-    if (pose.cheeks) {
-      g.strokeStyle = pose.cheeks === 'blush' ? 'rgba(236,110,120,0.85)' : 'rgba(70,35,20,0.8)'
-      g.lineCap = 'round'
-      g.lineWidth = 0.018 * k
-      for (const sd of [-1, 1])
-        for (let i = 0; i < 4; i++) {
-          const x = sd * (0.48 + 0.06 * i)
+    if (kind === 'blush') {
+      // (a soft rosy round, with three little strokes over it)
+      for (const sd of [-1, 1]) {
+        g.save()
+        g.translate(px(sd * 0.6), py(-0.3))
+        g.scale(1, 0.62)
+        const r = 0.15 * k
+        const f = g.createRadialGradient(0, 0, 0, 0, 0, r)
+        f.addColorStop(0, 'rgba(255,120,130,0.75)')
+        f.addColorStop(0.55, 'rgba(255,125,135,0.5)')
+        f.addColorStop(1, 'rgba(255,130,140,0)')
+        g.fillStyle = f
+        g.fillRect(-r, -r, 2 * r, 2 * r)
+        g.restore()
+        g.strokeStyle = 'rgba(232,84,100,0.8)'
+        g.lineWidth = 0.013 * k
+        for (const i of [-1, 0, 1]) {
+          const x = sd * 0.6 + 0.05 * i
           g.beginPath()
-          g.moveTo(px(x + 0.035), py(-0.18))
-          g.lineTo(px(x - 0.035), py(-0.32))
+          g.moveTo(px(x + 0.012), py(-0.27))
+          g.lineTo(px(x - 0.012), py(-0.33))
           g.stroke()
         }
+      }
+      return
     }
+    g.strokeStyle = 'rgba(70,35,20,0.8)'
+    g.lineWidth = 0.018 * k
+    for (const sd of [-1, 1])
+      for (let i = 0; i < 4; i++) {
+        const x = sd * (0.48 + 0.06 * i)
+        g.beginPath()
+        g.moveTo(px(x + 0.035), py(-0.18))
+        g.lineTo(px(x - 0.035), py(-0.32))
+        g.stroke()
+      }
   })
+
+/** The face paint, in layers over one decal: the fixed marks, the brows
+ *  (raised and tilted in the shader, so they can move every frame for
+ *  nothing), and the cheeks' hatching, which fades in and out. */
+function facePaint(geo: THREE.BufferGeometry) {
+  const root = new THREE.Group()
+  const layer = (map: THREE.Texture) => {
+    const mat = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.65, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+    const mesh = new THREE.Mesh(geo, mat)
+    root.add(mesh)
+    return { mesh, mat }
+  }
+  layer(markLayer())
+  const angry = layer(cheekLayer('angry'))
+  const blush = layer(cheekLayer('blush'))
+  // (raise, tilt) of the brow at the viewer's left and right.
+  const uBrow = { value: [new THREE.Vector2(), new THREE.Vector2()] }
+  const at = browAt()
+  const dots = D.id !== 'bear'
+  const uAt = { value: new THREE.Vector4(at.x, at.y, dots ? D.brow.tilt : 0, dots ? 1 : 0) }
+  const brows = layer(browLayer())
+  brows.mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uBrow = uBrow
+    sh.uniforms.uBrowAt = uAt
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uBrow[2];\nuniform vec4 uBrowAt;\nvec2 turn(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }')
+      .replace(
+        '#include <map_fragment>',
+        `{
+          vec2 p = (vMapUv * 2.0 - 1.0) * ${PAINT.toFixed(3)};
+          float s = p.x < 0.0 ? -1.0 : 1.0;
+          vec2 b = p.x < 0.0 ? uBrow[0] : uBrow[1];
+          vec2 c = vec2(s * uBrowAt.x, uBrowAt.y);
+          // Back from where the brow is to where it was drawn.
+          vec2 q = turn(p - c - vec2(0.0, b.x), -s * b.y);
+          // (round dot brows stretch into a slant when they tilt, or the
+          // tilt wouldn't show)
+          float st = min(1.0, abs(b.y) * 1.6) * uBrowAt.w;
+          q = turn(q, -s * uBrowAt.z) / vec2(1.0 + 0.7 * st, 1.0 - 0.3 * st);
+          q = turn(q, s * uBrowAt.z) + c;
+          vec4 tx = texture2D(map, q / ${(2 * PAINT).toFixed(3)} + 0.5);
+          // (never the other side's brow, nor a seam down the middle)
+          tx.a *= smoothstep(0.02, 0.05, abs(p.x)) * step(0.0, q.x * s);
+          diffuseColor *= tx;
+        }`,
+      )
+  }
+  brows.mat.customProgramCacheKey = () => 'brows'
+  // Tears rolling down both cheeks: a thin clear track from the lower lid,
+  // and fat round drops running down it one after another.
+  const uTears = { value: new THREE.Vector2() }
+  // (flat, clear colour, like the drops off the head)
+  const tearMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false })
+  const tears = new THREE.Mesh(geo, tearMat)
+  tears.position.z = 0.02
+  tears.renderOrder = 1
+  root.add(tears)
+  tearMat.defines = { USE_UV: '' }
+  tearMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTears = uTears
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uTears;')
+      .replace(
+        '#include <map_fragment>',
+        `{
+          vec2 p = (vUv * 2.0 - 1.0) * ${PAINT.toFixed(3)};
+          float tm = uTears.y;
+          float sd = sign(p.x);
+          // Down the track: 0 at the lid .. 1 where the cheek turns under.
+          float d = (-0.27 - p.y) / 0.37;
+          float cx = 0.47 + 0.05 * d;
+          float x = abs(p.x) - cx;
+          // One drop at a time: it swells at the lid, then runs down the
+          // cheek, drawing a thin wet track behind it.
+          float c = fract(tm * 0.8 + 0.2 * sd);
+          float at = 0.16 + 0.74 * c * c;
+          float gone = 1.0 - smoothstep(0.84, 1.0, c);
+          float r = 0.075 * smoothstep(-0.1, 0.3, c) * gone * uTears.x;
+          float dist = abs(x) - 0.02 * gone * uTears.x;
+          dist = max(dist, max(-d, d - at) * 0.37);
+          // (and the next one welling up)
+          dist = min(dist, length(vec2(x, (0.03 - d) * 0.37) * vec2(0.7, 1.0)) - 0.034 * uTears.x);
+          vec2 q = vec2(x, (at - d) * 0.37);
+          // (round below, drawn to a point above)
+          if (q.y > 0.0) { q.x *= 1.0 + 5.0 * q.y; q.y *= 0.6; }
+          float b = length(q) - r;
+          float h = clamp(0.5 + 0.5 * (b - dist) / 0.012, 0.0, 1.0);
+          dist = mix(b, dist, h) - 0.012 * h * (1.0 - h);
+          float aa = fwidth(dist) + 0.0005;
+          float a = 1.0 - smoothstep(-aa, aa, dist);
+          vec3 col = mix(vec3(0.55, 0.82, 1.0), vec3(0.86, 0.96, 1.0), smoothstep(0.0, 0.045, -dist));
+          // A shine down the outer side, a paler rim.
+          col = mix(col, vec3(1.0), (1.0 - smoothstep(0.007, 0.012, abs(x + 0.02))) * smoothstep(0.014, 0.022, -dist));
+          col = mix(col, vec3(0.3, 0.62, 0.95), smoothstep(-0.011 - aa, -0.011, dist));
+          diffuseColor = vec4(col, a * 0.92);
+        }`,
+      )
+  }
+  tearMat.customProgramCacheKey = () => 'tears'
+  return {
+    root,
+    set(f: FaceState, t: number) {
+      tears.visible = f.marks.tears > 0.01
+      tears.renderOrder = 1
+      uTears.value.set(f.marks.tears, t % 100)
+      f.brow.forEach((b, i) => uBrow.value[i].set(b.raise, b.tilt))
+      for (const [l, v] of [[angry, f.marks.cross], [blush, f.marks.blush]] as const) {
+        l.mesh.visible = v > 0.01
+        l.mat.opacity = Math.min(1, v)
+      }
+    },
+  }
 }
-
-
-
 
 /** The surface point marching in from `from` along `dir`, or null if the
  *  ray misses the head (it would otherwise run off to infinity). */
@@ -1454,7 +1704,7 @@ export function computeHead(id: HeadId): HeadData {
   selectDesign(DESIGNS[id])
   const head = headArrays()
   const paint = decalData(0, 0, 2 * PAINT, 2 * PAINT, 0.003, 40, true)
-  const mouth = decalData(0, MOUTH.y + D.nose.y + 0.38, MOUTH.w * D.muzzle.width, MOUTH.h, 0.004, 44, true, D.id === 'alien' ? sdf : (x, y, z) => Math.min(sdf(x, y, z), padsRaw(x, y, z) + 0.002))
+  const mouth = decalData(0, MOUTH.y + D.nose.y + 0.38, MOUTH.w * D.muzzle.width, MOUTH.h, 0.004, 44, true, (x, y, z) => Math.min(sdf(x, y, z), padsRaw(x, y, z) + 0.002))
   const eyes = [-1, 1].map((s) => {
     const c = headColorAt(onFront(s * 0.48, 0.05))
     return { side: s, mesh: decalData(s * 0.48, D.id === 'alien' ? 0.005 : -0.02, (D.id === 'alien' ? 0.7 : 0.68) * D.eye.size, (D.id === 'alien' ? 0.53 : 0.76) * D.eye.size, 0.006), lid: [c.r, c.g, c.b] as [number, number, number] }
@@ -1629,6 +1879,25 @@ function mouthPatch(): { mesh: MeshData; below: Float32Array; lipU: Uint32Array;
     }
     dnRows.push(row)
   }
+  // The pads' sides run nearly straight back from the rays that found them,
+  // which leaves their depth and shading ragged: ease both over the grid.
+  const ease = (rows: number[][], a: number[], k: number, off: number, rounds: number) => {
+    for (let n = 0; n < rounds; n++) {
+      const was = a.slice()
+      for (let j = 0; j < rows.length - 1; j++)
+        for (let i = 1; i < NX; i++) {
+          const me = rows[j][i]
+          const near = [rows[j][i - 1], rows[j][i + 1], ...(j ? [rows[j - 1][i], rows[j + 1][i]] : [])]
+          if (missed.has(me) || near.some((q) => missed.has(q))) continue
+          a[me * k + off] = 0.5 * was[me * k + off] + (0.5 * near.reduce((t, q) => t + was[q * k + off], 0)) / near.length
+        }
+    }
+  }
+  ease(upRows, pos, 3, 2, 4)
+  for (const c of [0, 1, 2]) ease(upRows, nrm, 3, c, 10)
+  // (and the lower lip's, which the cut's groove leaves just as ragged)
+  ease(dnRows, pos, 3, 2, 12)
+  for (const c of [0, 1, 2]) ease(dnRows, nrm, 3, c, 6)
   const idx: number[] = []
   // (the laid cells, rasterised on a fine grid: see covered)
   const fill = (a: number, b: number, c: number) => {
@@ -1707,9 +1976,10 @@ function cutForMouth(m: MeshData) {
     }
     // (only the front: the patch is laid from straight ahead)
     // (deeper along the lip, where the pads' cut leaves a groove that would
-    // show through the open mouth)
+    // show through the open mouth, and up the pads, whose sides run nearly
+    // straight back)
     const dy = y - slitY(GEOM, Math.abs(x))
-    const depth = Math.abs(x) < GEOM.cx + 0.06 && dy < 0.04 && dy > -0.14 ? 0.2 : 0.02
+    const depth = Math.abs(x) < GEOM.cx + 0.1 && dy < 0.2 && dy > -0.14 ? 0.2 : 0.02
     const inside = Math.abs(x) < X0 && y < top && y > bottom && z > onFrontZ(x, y) - depth && covered(x, y)
     if (!inside) keep.push(m.index[t], m.index[t + 1], m.index[t + 2])
   }
@@ -1812,7 +2082,9 @@ function headArrays(): MeshData {
 /** Reference units to rig units, and where the sculpt sits on the wearer:
  *  big enough to swallow their head, its eyes a little below theirs. */
 export const SHIBA_SCALE = 2.15
-export const SHIBA_OFFSET = new THREE.Vector3(0, -0.3, 0.3)
+// (z: set back over the wearer's skull rather than out in front of their
+// face, where the head's weight made them look as if they leaned forward)
+export const SHIBA_OFFSET = new THREE.Vector3(0, -0.3, -0.15)
 
 export const shibaHead = () => assembleHead('shiba', computeHead('shiba'))
 export const foxHead = () => assembleHead('fox', computeHead('fox'))
@@ -1874,25 +2146,24 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   sculpt.add(head)
 
 
-  const paintCanvas = paintTexture()
-  const paint = new THREE.MeshStandardMaterial({ map: paintCanvas.tex, transparent: true, roughness: 0.65, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
-  sculpt.add(new THREE.Mesh(geometryOf(data.paint), paint))
+  const paint = facePaint(geometryOf(data.paint))
+  sculpt.add(paint.root)
 
   // Eyes: big, a little inset under the brow; they blink with the wearer.
   // (Their lids also rest lower or tilt for an expression.)
   const blink = { value: 0 }
   const lids = { bias: { value: 0 }, tilt: { value: 0 } }
-  const eyeLooks: ((pose: FacePose) => void)[] = []
+  const eyeLooks: ((eyes: FacePose['eyes']) => void)[] = []
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
-    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), rage: mangaEyeTexture(e.side < 0, false, new THREE.Color(...e.lid)), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5) }
-    const eyeMat = new THREE.MeshPhysicalMaterial({ map: looks.normal, transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
+    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), rage: mangaEyeTexture(e.side < 0, false, new THREE.Color(...e.lid)), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5), joy: joyEyeTexture(e.side < 0), weep: weepEyeTexture(e.side < 0) }
+    const eyeMat = new THREE.MeshPhysicalMaterial({ map: looks.normal, transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.46 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
     // The lid is the head's own colour round this eye, shaded as the head
     // is there.
     withEyelid(eyeMat, new THREE.Color(...e.lid), blink, lids, e.side < 0 ? 1 : -1)
     sculpt.add(new THREE.Mesh(geometryOf(e.mesh), eyeMat))
-    eyeLooks.push((pose) => {
-      eyeMat.map = looks[pose.eyes ?? 'normal']
+    eyeLooks.push((eyes) => {
+      eyeMat.map = looks[eyes ?? 'normal']
     })
   }
   const blinker = new SynchronizedBlink()
@@ -1910,7 +2181,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   const nose = new THREE.Mesh(ng, new THREE.MeshStandardMaterial({ color: D.nose.color ?? 0x1a1718, roughness: id === 'alien' ? 0.48 : 0.85 }))
   nose.scale.set(0.23, id === 'alien' ? 0.15 : 0.13, id === 'alien' ? 0.13 : 0.12)
   nose.scale.multiplyScalar(D.nose.scale)
-  nose.position.set(0, tip.y, tip.z - 0.02)
+  nose.position.set(0, tip.y, tip.z - (id === 'alien' ? 0.055 : 0.02))
   nose.rotation.x = -0.25
   sculpt.add(nose)
   if (id === 'alien') {
@@ -1918,7 +2189,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     for (const side of [-1, 1]) {
       const nostril = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: '#030508', roughness: 0.7 }))
       nostril.scale.set(0.045, 0.029, 0.012)
-      nostril.position.set(side * 0.12, tip.y - 0.025, tip.z + 0.121)
+      nostril.position.set(side * 0.12, tip.y - 0.025, tip.z + 0.086)
       nostril.rotation.z = side * 0.3
       sculpt.add(nostril)
     }
@@ -1934,41 +2205,54 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   // upper lip's line stays and the lower lip's goes down with the jaw, with
   // a tongue and teeth inside.
   let jaw: ReturnType<typeof mouthRig> | null = null
+  const lipLines: THREE.Mesh[] = []
   if (data.jaw) {
     setLip()
     const rest = restLip(D.mouth === 'open')
-    // The mouth's own mesh, in the head's material, and its lines drawn on
-    // the very same mesh (so they can't come adrift from it).
+    // The mouth's own mesh, in the head's material.
     const patchGeo = geometryOf(data.jaw.patch)
     const patch = new THREE.Mesh(patchGeo, skin)
+    patch.name = 'mouthPatch'
     patch.castShadow = true
     patch.receiveShadow = true
-    const t = mouthTexture((g, X, Y, k) => drawLip(g, X, Y, k, rest, 'upper'))
-    t.draw(restingPose(false))
-    const lines = new THREE.Mesh(patchGeo, new THREE.MeshStandardMaterial({ map: t.tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 }))
     mouthMesh.visible = false
-    sculpt.add(patch, lines)
-    jaw = mouthRig(GEOM, data.jaw, head, patch)
+    sculpt.add(patch)
+    const dy = D.nose.y + 0.38
+    const curve = lipCurve(rest).map(([x, y]): [number, number] => [x * D.muzzle.width, y + dy])
+    jaw = mouthRig(GEOM, data.jaw, head, patch, curve, -0.5 + dy)
+    lipLines.push(...jaw.lines)
     sculpt.add(jaw.root)
   }
   // Manga marks floating off the head (sweat, vein, steam, gloom).
   const marks = faceMarks()
   sculpt.add(marks.root)
   const design = D
+  const open = design.mouth === 'open'
+  const fangs = design.id === 'alien'
   let shown: ExpressionId | null = null
-  const show = (ex: ExpressionId) => {
-    if (ex === shown) return
-    shown = ex
-    D = design
-    const pose = poseOf(ex, D.mouth === 'open', D.id === 'alien')
-    if (jaw) jaw.pose(pose.mouth)
-    else mouthCanvas.draw(pose)
-    paintCanvas.draw(pose)
-    eyeLooks.forEach((f) => f(pose))
-    marks.set(pose)
-    lids.bias.value = pose.lid
-    lids.tilt.value = pose.lidTilt
+  let eyes: FacePose['eyes'] | null = null
+  let lastMouth: MouthPose | null = null
+  const changed = (a: MouthPose, b: MouthPose) =>
+    (['open', 'smile', 'skew', 'wide', 'round', 'line', 'teeth', 'tongue', 'box', 'clench'] as const).some((k) => Math.abs(a[k] - b[k]) > 0.003)
+  /** Puts face `f` on the head: cheap enough for every frame. */
+  const wear = (f: FaceState, t: number) => {
+    if (jaw) {
+      if (!lastMouth || changed(f.mouth, lastMouth)) jaw.pose((lastMouth = f.mouth))
+    } else if (f.look !== shown) {
+      D = design
+      mouthCanvas.draw(poseOf(f.look, open, fangs))
+    }
+    shown = f.look
+    paint.set(f, t)
+    if (f.eyes !== eyes) {
+      eyes = f.eyes
+      eyeLooks.forEach((set) => set(f.eyes))
+    }
+    marks.set(f.marks)
+    lids.bias.value = f.lid
+    lids.tilt.value = f.lidTilt
   }
+  const driver = new FaceDriver((id) => poseOf(id, open, fangs))
   // Holiday accessories (whichever the wearer picked for this head).
   const acc = buildAccessories(data.acc)
   sculpt.add(acc.root)
@@ -1977,15 +2261,20 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     root,
     fullHead: true,
     update(rig: Rig, t: number) {
-      show(rig.expression ?? 'neutral')
+      // A look picked for it (the expression picker) holds still; otherwise
+      // the head's face follows the wearer's (faceDrive.ts).
+      const f = rig.expression ? stillFace(rig.expression, poseOf(rig.expression, open, fangs)) : driver.update(rig, t)
+      wear(f, t)
+      if (!rig.expression) lipLines.forEach((l) => (l.visible = MOUTH_STYLE.v !== 'solid'))
+      if (import.meta.env.DEV) Object.assign(globalThis, { __look: f.look, __face: f })
       marks.update(t)
       acc.update(headAccessories(`${id}head`), t)
       if (!effectsBlink()) {
         blinker.reset()
-        blink.value = 0
+        blink.value = f.cover
         return
       }
-      blink.value = blinker.update(rig.eyes ?? eyeClosureFromGeometry(rig), t)
+      blink.value = Math.max(f.cover, blinker.update(rig.eyes ?? eyeClosureFromGeometry(rig), t))
     },
   }
 }

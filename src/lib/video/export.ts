@@ -1,5 +1,6 @@
 import { ALL_FORMATS, BlobSource, Conversion, Input, VideoSampleSink, Mp4OutputFormat, Output, Quality, VideoSample, canEncodeAudio, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny'
-import type { Host } from '../show/avatars'
+import { hostOfEffect, type Host } from '../show/avatars'
+import type { Dialogue } from '../show/dialogue'
 import { processFaces, type EditParams, type FaceEdit } from '../pipeline'
 import type { VideoAnalysis } from './analyze'
 import { outputSink } from './disk'
@@ -58,6 +59,8 @@ export interface ExportEdit {
   scenes?: SceneClip[]
   /** The show's hosts, left to right (scene.ts drawScenes). */
   hosts?: Host[]
+  /** What's said, which the animal heads' faces are checked against. */
+  dialogue?: Dialogue
   /** Where each person's face is (text and stickers that follow one). */
   faceAt?: FaceAt
   /** Parts sped up, slowed down or reversed; frames held still. */
@@ -314,7 +317,7 @@ export async function exportVideo(
       const faces: FaceEdit[] = []
       for (const f of finder ? await finder.at(st) : []) {
         const params = paramsFor(f.id)
-        if (params) faces.push({ landmarks: unpack(f.lm), params, slot: `p${f.id}` })
+        if (params) faces.push({ landmarks: unpack(f.lm, edit.dialogue?.at(st, hostOfEffect(params.effectId))), params, slot: `p${f.id}` })
       }
       await effectsReady(faces)
       let out = processFaces(canvas, faces, frame, hq, st)

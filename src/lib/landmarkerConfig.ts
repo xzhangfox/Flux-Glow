@@ -27,10 +27,29 @@ export const LIVE_OPTIONS = {
   minTrackingConfidence: 0.3,
 }
 
-/** The eye closure in a landmarker result's blendshapes for face `i`. */
-export function closureFrom(shapes: Classifications[] | undefined, i: number): { r: number; l: number } | undefined {
+/** The expression scores an animal head follows (faceDrive.ts), out of
+ *  the model's 52 ARKit-style blendshapes. */
+export const FACE_SHAPES = [
+  'jawOpen', 'mouthClose', 'mouthFunnel', 'mouthPucker',
+  'mouthSmileLeft', 'mouthSmileRight', 'mouthFrownLeft', 'mouthFrownRight',
+  'mouthStretchLeft', 'mouthStretchRight', 'mouthUpperUpLeft', 'mouthUpperUpRight',
+  'mouthLowerDownLeft', 'mouthLowerDownRight', 'mouthPressLeft', 'mouthPressRight',
+  'mouthRollLower', 'mouthRollUpper', 'mouthShrugLower', 'mouthShrugUpper',
+  'browDownLeft', 'browDownRight', 'browInnerUp', 'browOuterUpLeft', 'browOuterUpRight',
+  'eyeWideLeft', 'eyeWideRight', 'eyeSquintLeft', 'eyeSquintRight',
+  'eyeLookUpLeft', 'eyeLookUpRight', 'cheekPuff', 'noseSneerLeft', 'noseSneerRight',
+] as const
+export type FaceShape = (typeof FACE_SHAPES)[number]
+export type FaceShapes = Partial<Record<FaceShape, number>>
+
+/** The eye closure in a landmarker result's blendshapes for face `i`, with
+ *  the expression scores riding along (`face`). */
+export function closureFrom(shapes: Classifications[] | undefined, i: number): { r: number; l: number; face?: FaceShapes } | undefined {
   const cats = shapes?.[i]?.categories
   if (!cats?.length) return undefined
-  const get = (name: string) => cats.find((c) => c.categoryName === name)?.score ?? 0
-  return { r: get('eyeBlinkRight'), l: get('eyeBlinkLeft') }
+  const all: Record<string, number> = {}
+  for (const c of cats) all[c.categoryName] = c.score
+  const face: FaceShapes = {}
+  for (const k of FACE_SHAPES) face[k] = all[k] ?? 0
+  return { r: all.eyeBlinkRight ?? 0, l: all.eyeBlinkLeft ?? 0, face }
 }

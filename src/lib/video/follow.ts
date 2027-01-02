@@ -2,7 +2,7 @@ import type { FaceLandmarker, ImageSegmenter } from '@mediapipe/tasks-vision'
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny'
 import { closureFrom } from '../faceLandmarker'
 import { FILL_GAP_S, loadPersonSegmenter, loadStrictLandmarker, loadVideoModels, type VideoAnalysis } from './analyze'
-import { EuroState, FRAME, HELD_MAX_DEG, STRIDE, Turn, bodyBoxOf, bodySig, boxOf, centreOf, cropOf, fitScore, iou, lerpFace, lostYaw, pack, personIn, sameBody, scaleBox, shift, sizeOf, stamp, turnTo, windowAt, yawOf, type Box } from './faces'
+import { EuroState, FRAME, HELD_MAX_DEG, STRIDE, Turn, bodyBoxOf, bodySig, boxOf, centreOf, copyFace, cropOf, fitScore, iou, lerpFace, lostYaw, pack, personIn, sameBody, scaleBox, shift, sizeOf, stamp, turnTo, windowAt, yawOf, type Box } from './faces'
 import { UsualFace, averagePose, lerpLocal, localOf, meshOf, poseOf, quatAngle, shapeDistance, type Pose } from './pose'
 
 // Finding the analysed people in a frame, as it's shown or exported: the
@@ -192,7 +192,7 @@ class Head {
   /** Mesh `lm` (pose `p`), sized as the head really is. */
   sized(lm: Float32Array, p: Pose, t: number, W: number, H: number): Float32Array {
     const s = this.trueSize(p.s, yawOf(lm, W, H), t)
-    return Math.abs(Math.log(s / p.s)) < 0.005 ? lm : meshOf({ ...p, s }, localOf(lm, p, W, H), W, H, [lm[STRIDE], lm[STRIDE + 1]])
+    return Math.abs(Math.log(s / p.s)) < 0.005 ? lm : meshOf({ ...p, s }, localOf(lm, p, W, H), W, H, lm)
   }
 
   /** The head held at `t` (some time after it was last seen). */
@@ -204,8 +204,8 @@ class Head {
     const usual = this.usual.face
     const u = usual ? smoothstep(Math.min(1, lost / 0.5)) : 0
     const local = usual && u > 0 ? lerpLocal(own, usual, u) : own
-    const eyes: [number, number] = lost > 0.25 ? [0, 0] : [this.lm[STRIDE], this.lm[STRIDE + 1]]
-    return turnTo(meshOf(pose, local, W, H, eyes), lostYaw(this.yaw, this.turn.rate, lost, HELD_MAX_DEG), W, H)
+    // (then eyes open, and no expression to go by)
+    return turnTo(meshOf(pose, local, W, H, lost > 0.25 ? undefined : this.lm), lostYaw(this.yaw, this.turn.rate, lost, HELD_MAX_DEG), W, H)
   }
 }
 
@@ -621,7 +621,7 @@ export class LiveSmoother {
       const a = 1 / (1 + 1 / (2 * Math.PI * (0.35 + 6 * Math.abs(z.d)) * dt))
       z.v += a * (ls - z.v)
       z.t = t
-      return { id: f.id, lm: meshOf({ ...p, s: Math.exp(z.v) }, localOf(m, p, W, H), W, H, [m[STRIDE], m[STRIDE + 1]]) }
+      return { id: f.id, lm: meshOf({ ...p, s: Math.exp(z.v) }, localOf(m, p, W, H), W, H, m) }
     })
   }
 
@@ -901,8 +901,7 @@ export class FaceScout {
       const fw = f.fwd.get(id)!
       const m = new Float32Array(FRAME)
       for (let c = 0; c < STRIDE; c++) m[c] = (fw[c] + b[c]) / 2
-      m[STRIDE] = lm[STRIDE]
-      m[STRIDE + 1] = lm[STRIDE + 1]
+      copyFace(lm, m)
       out.push({ id, lm: this.an.fixed ? this.steady(id, f, m) : m })
     }
     return out
@@ -958,7 +957,7 @@ export class FaceScout {
     const q1 = averagePose(near.map((x) => ({ p: x.p, w: g(x.dt, 0.08) })))!.q
     const q = averagePose(near.filter((x) => quatAngle(x.p.q, q1) <= 20).map((x) => ({ p: x.p, w: g(x.dt, 0.08) })))?.q ?? q1
     const pm = poseOf(m, W, H)
-    return meshOf({ o: pm.o, s: sw ? Math.exp(sv / sw) : pm.s, q }, localOf(m, pm, W, H), W, H, [m[STRIDE], m[STRIDE + 1]])
+    return meshOf({ o: pm.o, s: sw ? Math.exp(sv / sw) : pm.s, q }, localOf(m, pm, W, H), W, H, m)
   }
 
   dispose() {
