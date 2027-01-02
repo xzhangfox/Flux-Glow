@@ -1,5 +1,5 @@
 import { FaceLandmarker, FilesetResolver, type NormalizedLandmark } from '@mediapipe/tasks-vision'
-import { closureFrom, LIVE_OPTIONS, MODEL_URL, WASM_BASE_URL } from './landmarkerConfig'
+import { closureFrom, LIVE_OPTIONS, MODEL_URL, WASM_BASE_URL, type FaceShapes } from './landmarkerConfig'
 
 export { closureFrom }
 
@@ -18,11 +18,23 @@ export interface EyeClosure {
   l: number
   /** The face model's expression scores, when it gave them (what an
    *  animal head's face follows: faceDrive.ts). */
-  face?: import('./landmarkerConfig').FaceShapes
+  face?: FaceShapes
 }
 
 export function eyeClosureOf(lm: readonly unknown[] | null | undefined): EyeClosure | undefined {
   return (lm as { eyes?: EyeClosure } | null | undefined)?.eyes
+}
+
+/** The eye closure and expression scores part-way (`k`) from `a` to `b`. */
+export function mixClosure(a: EyeClosure | undefined, b: EyeClosure | undefined, k: number): EyeClosure | undefined {
+  if (!a || !b) return k < 0.5 ? a : b
+  const mix = (x = 0, y = 0) => x + (y - x) * k
+  const out: EyeClosure = { r: mix(a.r, b.r), l: mix(a.l, b.l) }
+  if (a.face && b.face) {
+    out.face = {}
+    for (const key of Object.keys(b.face) as (keyof FaceShapes)[]) out.face[key] = mix(a.face[key], b.face[key])
+  } else out.face = k < 0.5 ? a.face : b.face
+  return out
 }
 
 /** Tags `lm` with `eyes` (returns `lm`). */

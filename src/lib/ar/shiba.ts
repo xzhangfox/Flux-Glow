@@ -11,7 +11,7 @@ import { headAccessories } from '../effectPrefs'
 import { faceMarks } from './faceMarks'
 import { drawLip, drawMouth, poseOf, restLip, restingPose, type ExpressionId, type FacePose, type MouthPose } from './mouth'
 import { MOUTH_STYLE, mouthGeom, mouthRig, slitY, type MouthGeom, type MouthAnchors } from './mouthRig'
-import { FaceDriver, liveMouth } from './faceDrive'
+import { FaceDriver, stillFace, type FaceState } from './faceDrive'
 
 // Stylised animal heads after a toy-like Shiba reference model (front, 3/4,
 // side, back, top and bottom views): a round, deep head with full cheeks
@@ -1251,43 +1251,45 @@ function mouthTexture(custom?: (g: CanvasRenderingContext2D, X: (x: number) => n
   return redrawable(W, H, (g, pose) => (custom ? custom(g, X, Y, k) : drawMouth(g, pose.mouth, X, Y, k, rest)))
 }
 
-function paintTexture() {
+/** One layer of the face paint, drawn once: what moves or fades with the
+ *  expression does so on the GPU (see facePaint), never by redrawing. */
+function paintLayer(draw: (g: CanvasRenderingContext2D, px: (x: number) => number, py: (y: number) => number, k: number) => void) {
   const W = 1024
-  const px = (x: number) => ((x + PAINT) / (2 * PAINT)) * W
-  const py = (y: number) => ((PAINT - y) / (2 * PAINT)) * W
-  const k = W / (2 * PAINT)
-  return redrawable(W, W, (g, pose) => {
+  const t = redrawable(W, W, (g) => {
+    g.lineCap = 'round'
+    draw(g, (x) => ((x + PAINT) / (2 * PAINT)) * W, (y) => ((PAINT - y) / (2 * PAINT)) * W, W / (2 * PAINT))
+  })
+  t.draw(restingPose(false))
+  return t.tex
+}
+
+const browAt = () => (D.id === 'bear' ? { x: 0.31, y: 0.45 } : { x: D.brow.x, y: D.brow.y })
+
+/** The brows at rest. */
+const browLayer = () =>
+  paintLayer((g, px, py, k) => {
     const B = D.brow
     for (const s of [-1, 1]) {
-      // The brow, raised and tilted for the expression about its middle.
-      const { raise, tilt } = pose.brow[s < 0 ? 0 : 1]
-      const bx = D.id === 'bear' ? s * 0.31 : s * B.x
-      const by = D.id === 'bear' ? 0.45 : B.y
-      g.save()
-      if (pose.vBrows) g.globalAlpha = 0
-      g.translate(px(bx), py(by + raise))
-      g.rotate(-s * tilt)
-      g.translate(-px(bx), -py(by))
-      g.fillStyle = D.colors.brow
+      g.fillStyle = g.strokeStyle = D.colors.brow
       g.beginPath()
       if (D.id === 'bear') {
         // Raised inner ends and gently drooping outer ends: pleading 八字眉.
-        g.strokeStyle = D.colors.brow
         g.lineWidth = 0.055 * k
-        g.lineCap = 'round'
         g.moveTo(px(s * 0.19), py(0.5))
         g.quadraticCurveTo(px(s * 0.29), py(0.45), px(s * 0.43), py(0.405))
         g.stroke()
       } else {
-        // (round dot brows stretch into a slant when they tilt, or the
-        // tilt wouldn't show)
-        const st = Math.min(1, Math.abs(tilt) * 1.6)
-        g.ellipse(px(s * B.x), py(B.y), B.rx * (1 + 0.7 * st) * k, B.ry * (1 - 0.3 * st) * k, -s * B.tilt, 0, Math.PI * 2)
+        g.ellipse(px(s * B.x), py(B.y), B.rx * k, B.ry * k, -s * B.tilt, 0, Math.PI * 2)
         g.fill()
       }
-      g.restore()
-      if (D.id === 'alien') continue
-      g.lineCap = 'round'
+    }
+  })
+
+/** What never changes: the marks beside the nose, the lash ticks. */
+const markLayer = () =>
+  paintLayer((g, px, py, k) => {
+    if (D.id === 'alien') return
+    for (const s of [-1, 1]) {
       if (D.noseMarks) {
         // The brown marks beside the bridge of the nose, slanting out.
         g.strokeStyle = 'rgba(122,62,28,0.9)'
@@ -1305,27 +1307,14 @@ function paintTexture() {
       g.lineTo(px(s * 0.38), py(0.265))
       g.stroke()
     }
-    if (pose.vBrows) {
-      // Heavy dark brows, drawn down hard into a V that meets over the nose.
-      g.strokeStyle = '#2a170e'
-      g.lineCap = 'round'
-      for (const sd of [-1, 1]) {
-        const N = 14
-        for (let i = 0; i < N; i++) {
-          const t0 = i / N
-          const t1 = (i + 1) / N
-          const at = (t: number): [number, number] => [px(sd * (0.02 + 0.5 * t)), py(0.36 + 0.2 * t + 0.05 * Math.sin(Math.PI * t))]
-          g.lineWidth = k * (0.11 - 0.05 * t0)
-          g.beginPath()
-          g.moveTo(...at(t0))
-          g.lineTo(...at(t1))
-          g.stroke()
-        }
-      }
-    }
-    if (pose.creases) {
+  })
+
+/** Hatching on the cheeks: angry ink (with creases between the brows), or
+ *  a pink blush. */
+const cheekLayer = (kind: 'angry' | 'blush') =>
+  paintLayer((g, px, py, k) => {
+    if (kind === 'angry') {
       g.strokeStyle = 'rgba(90,45,20,0.85)'
-      g.lineCap = 'round'
       g.lineWidth = 0.014 * k
       for (const x of [-0.045, 0.045]) {
         g.beginPath()
@@ -1334,24 +1323,76 @@ function paintTexture() {
         g.stroke()
       }
     }
-    if (pose.cheeks) {
-      g.strokeStyle = pose.cheeks === 'blush' ? 'rgba(236,110,120,0.85)' : 'rgba(70,35,20,0.8)'
-      g.lineCap = 'round'
-      g.lineWidth = 0.018 * k
-      for (const sd of [-1, 1])
-        for (let i = 0; i < 4; i++) {
-          const x = sd * (0.48 + 0.06 * i)
-          g.beginPath()
-          g.moveTo(px(x + 0.035), py(-0.18))
-          g.lineTo(px(x - 0.035), py(-0.32))
-          g.stroke()
-        }
-    }
+    g.strokeStyle = kind === 'blush' ? 'rgba(236,110,120,0.85)' : 'rgba(70,35,20,0.8)'
+    g.lineWidth = 0.018 * k
+    for (const sd of [-1, 1])
+      for (let i = 0; i < 4; i++) {
+        const x = sd * (0.48 + 0.06 * i)
+        g.beginPath()
+        g.moveTo(px(x + 0.035), py(-0.18))
+        g.lineTo(px(x - 0.035), py(-0.32))
+        g.stroke()
+      }
   })
+
+/** The face paint, in layers over one decal: the fixed marks, the brows
+ *  (raised and tilted in the shader, so they can move every frame for
+ *  nothing), and the cheeks' hatching, which fades in and out. */
+function facePaint(geo: THREE.BufferGeometry) {
+  const root = new THREE.Group()
+  const layer = (map: THREE.Texture) => {
+    const mat = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.65, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+    const mesh = new THREE.Mesh(geo, mat)
+    root.add(mesh)
+    return { mesh, mat }
+  }
+  layer(markLayer())
+  const angry = layer(cheekLayer('angry'))
+  const blush = layer(cheekLayer('blush'))
+  // (raise, tilt) of the brow at the viewer's left and right.
+  const uBrow = { value: [new THREE.Vector2(), new THREE.Vector2()] }
+  const at = browAt()
+  const dots = D.id !== 'bear'
+  const uAt = { value: new THREE.Vector4(at.x, at.y, dots ? D.brow.tilt : 0, dots ? 1 : 0) }
+  const brows = layer(browLayer())
+  brows.mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uBrow = uBrow
+    sh.uniforms.uBrowAt = uAt
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uBrow[2];\nuniform vec4 uBrowAt;\nvec2 turn(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }')
+      .replace(
+        '#include <map_fragment>',
+        `{
+          vec2 p = (vMapUv * 2.0 - 1.0) * ${PAINT.toFixed(3)};
+          float s = p.x < 0.0 ? -1.0 : 1.0;
+          vec2 b = p.x < 0.0 ? uBrow[0] : uBrow[1];
+          vec2 c = vec2(s * uBrowAt.x, uBrowAt.y);
+          // Back from where the brow is to where it was drawn.
+          vec2 q = turn(p - c - vec2(0.0, b.x), -s * b.y);
+          // (round dot brows stretch into a slant when they tilt, or the
+          // tilt wouldn't show)
+          float st = min(1.0, abs(b.y) * 1.6) * uBrowAt.w;
+          q = turn(q, -s * uBrowAt.z) / vec2(1.0 + 0.7 * st, 1.0 - 0.3 * st);
+          q = turn(q, s * uBrowAt.z) + c;
+          vec4 tx = texture2D(map, q / ${(2 * PAINT).toFixed(3)} + 0.5);
+          // (never the other side's brow, nor a seam down the middle)
+          tx.a *= smoothstep(0.02, 0.05, abs(p.x)) * step(0.0, q.x * s);
+          diffuseColor *= tx;
+        }`,
+      )
+  }
+  brows.mat.customProgramCacheKey = () => 'brows'
+  return {
+    root,
+    set(f: FaceState) {
+      f.brow.forEach((b, i) => uBrow.value[i].set(b.raise, b.tilt))
+      for (const [l, v] of [[angry, f.marks.cross], [blush, f.marks.blush]] as const) {
+        l.mesh.visible = v > 0.01
+        l.mat.opacity = Math.min(1, v)
+      }
+    },
+  }
 }
-
-
-
 
 /** The surface point marching in from `from` along `dir`, or null if the
  *  ray misses the head (it would otherwise run off to infinity). */
@@ -1873,15 +1914,14 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   sculpt.add(head)
 
 
-  const paintCanvas = paintTexture()
-  const paint = new THREE.MeshStandardMaterial({ map: paintCanvas.tex, transparent: true, roughness: 0.65, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
-  sculpt.add(new THREE.Mesh(geometryOf(data.paint), paint))
+  const paint = facePaint(geometryOf(data.paint))
+  sculpt.add(paint.root)
 
   // Eyes: big, a little inset under the brow; they blink with the wearer.
   // (Their lids also rest lower or tilt for an expression.)
   const blink = { value: 0 }
   const lids = { bias: { value: 0 }, tilt: { value: 0 } }
-  const eyeLooks: ((pose: FacePose) => void)[] = []
+  const eyeLooks: ((eyes: FacePose['eyes']) => void)[] = []
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
     const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), rage: mangaEyeTexture(e.side < 0, false, new THREE.Color(...e.lid)), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5) }
@@ -1890,8 +1930,8 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     // is there.
     withEyelid(eyeMat, new THREE.Color(...e.lid), blink, lids, e.side < 0 ? 1 : -1)
     sculpt.add(new THREE.Mesh(geometryOf(e.mesh), eyeMat))
-    eyeLooks.push((pose) => {
-      eyeMat.map = looks[pose.eyes ?? 'normal']
+    eyeLooks.push((eyes) => {
+      eyeMat.map = looks[eyes ?? 'normal']
     })
   }
   const blinker = new SynchronizedBlink()
@@ -1957,26 +1997,32 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   const marks = faceMarks()
   sculpt.add(marks.root)
   const design = D
+  const open = design.mouth === 'open'
+  const fangs = design.id === 'alien'
   let shown: ExpressionId | null = null
-  let shownPose = poseOf('neutral', D.mouth === 'open', D.id === 'alien')
-  const show = (ex: ExpressionId, live: boolean) => {
-    if (ex === shown) return
-    shown = ex
-    D = design
-    const pose = (shownPose = poseOf(ex, D.mouth === 'open', D.id === 'alien'))
-    if (jaw) {
-      if (!live) jaw.pose(pose.mouth)
-    } else mouthCanvas.draw(pose)
-    paintCanvas.draw(pose)
-    eyeLooks.forEach((f) => f(pose))
-    marks.set(pose)
-    lids.bias.value = pose.lid
-    lids.tilt.value = pose.lidTilt
-  }
-  const driver = new FaceDriver()
+  let eyes: FacePose['eyes'] | null = null
   let lastMouth: MouthPose | null = null
   const changed = (a: MouthPose, b: MouthPose) =>
-    (['open', 'smile', 'skew', 'wide', 'round', 'line', 'teeth', 'tongue', 'box', 'clench'] as const).some((k) => Math.abs(a[k] - b[k]) > 0.008)
+    (['open', 'smile', 'skew', 'wide', 'round', 'line', 'teeth', 'tongue', 'box', 'clench'] as const).some((k) => Math.abs(a[k] - b[k]) > 0.003)
+  /** Puts face `f` on the head: cheap enough for every frame. */
+  const wear = (f: FaceState) => {
+    if (jaw) {
+      if (!lastMouth || changed(f.mouth, lastMouth)) jaw.pose((lastMouth = f.mouth))
+    } else if (f.look !== shown) {
+      D = design
+      mouthCanvas.draw(poseOf(f.look, open, fangs))
+    }
+    shown = f.look
+    paint.set(f)
+    if (f.eyes !== eyes) {
+      eyes = f.eyes
+      eyeLooks.forEach((set) => set(f.eyes))
+    }
+    marks.set(f.marks)
+    lids.bias.value = f.lid
+    lids.tilt.value = f.lidTilt
+  }
+  const driver = new FaceDriver((id) => poseOf(id, open, fangs))
   // Holiday accessories (whichever the wearer picked for this head).
   const acc = buildAccessories(data.acc)
   sculpt.add(acc.root)
@@ -1987,28 +2033,18 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     update(rig: Rig, t: number) {
       // A look picked for it (the expression picker) holds still; otherwise
       // the head's face follows the wearer's (faceDrive.ts).
-      if (rig.expression) show(rig.expression, false)
-      else {
-        const { look, s } = driver.update(rig, t)
-        show(look, true)
-        if (import.meta.env.DEV) (globalThis as Record<string, unknown>).__look = look
-        if (jaw) {
-          lipLines.forEach((l) => (l.visible = MOUTH_STYLE.v !== 'solid'))
-          const m = liveMouth(shownPose, look, s)
-          if (!lastMouth || changed(m, lastMouth)) {
-            jaw.pose(m)
-            lastMouth = m
-          }
-        }
-      }
+      const f = rig.expression ? stillFace(rig.expression, poseOf(rig.expression, open, fangs)) : driver.update(rig, t)
+      wear(f)
+      if (!rig.expression) lipLines.forEach((l) => (l.visible = MOUTH_STYLE.v !== 'solid'))
+      if (import.meta.env.DEV) Object.assign(globalThis, { __look: f.look, __face: f })
       marks.update(t)
       acc.update(headAccessories(`${id}head`), t)
       if (!effectsBlink()) {
         blinker.reset()
-        blink.value = 0
+        blink.value = f.cover
         return
       }
-      blink.value = blinker.update(rig.eyes ?? eyeClosureFromGeometry(rig), t)
+      blink.value = Math.max(f.cover, blinker.update(rig.eyes ?? eyeClosureFromGeometry(rig), t))
     },
   }
 }

@@ -446,9 +446,14 @@ export function mouthRig(g: MouthGeom, anchors: MouthAnchors, head: THREE.Mesh, 
       tongue.position.y = bite - 0.035 - 0.05 * m.clench
       lowerJaw.position.y = hinge.y - TD * ta
       upperJaw.visible = lowerJaw.visible = a > 0.02
-      // (the rows the pose bares: none while talking, anime style)
-      upperTeeth.visible = upperGum.visible = m.teeth >= 0.5
-      lowerTeeth.visible = lowerGum.visible = m.teeth >= 1.5
+      // (the rows the pose bares: none while talking, anime style. Part-way
+      // between looks they slide out from behind the lips, upper row first)
+      const up = Math.min(1, Math.max(0, m.teeth))
+      const low = Math.min(1, Math.max(0, m.teeth - 1))
+      upperTeeth.visible = upperGum.visible = up > 0.02
+      lowerTeeth.visible = lowerGum.visible = low > 0.02
+      upperTeeth.position.y = upperGum.position.y = 0.11 * (1 - up)
+      lowerTeeth.position.y = lowerGum.position.y = -0.11 * (1 - low)
       const place = (o: THREE.Object3D, at: THREE.Vector3) => {
         v.copy(at)
         shape(g, v, m)

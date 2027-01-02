@@ -5,13 +5,14 @@
 //
 // Units are the sculpt's (1 = between the eye centres, +y up, +z out).
 import * as THREE from 'three'
-import type { FacePose } from './mouth'
+import type { MarkLevels } from './faceDrive'
 
 type Mark = { sprite: THREE.Sprite; base: THREE.Vector3; size: number; phase: number }
 
 export interface FaceMarks {
   root: THREE.Group
-  set(pose: FacePose): void
+  /** How much of each mark shows, 0..1 (eased in and out by the caller). */
+  set(levels: MarkLevels): void
   update(t: number): void
 }
 
@@ -37,21 +38,22 @@ export function faceMarks(): FaceMarks {
   const gloomM = make(gloom, -0.15, 1.12, 0.95, 0.95)
   gloomM.sprite.center.set(0.5, 1)
 
-  let pose: FacePose | null = null
   const all = [...sweat, bigDrop, veinM, ...steam, gloomM]
+  const level = new Map<Mark, number>()
   return {
     root,
-    set(p) {
-      pose = p
-      const n = p.sweat ?? 0
-      sweat.forEach((m, i) => (m.sprite.visible = i < n))
-      bigDrop.sprite.visible = !!p.bigDrop
-      veinM.sprite.visible = !!p.vein
-      steam.forEach((m) => (m.sprite.visible = !!p.steam))
-      gloomM.sprite.visible = !!p.gloom
+    set(l) {
+      const put = (m: Mark, v: number) => {
+        level.set(m, Math.min(1, v))
+        m.sprite.visible = v > 0.02
+      }
+      sweat.forEach((m) => put(m, l.sweat))
+      put(bigDrop, l.bigDrop)
+      put(veinM, l.vein)
+      steam.forEach((m) => put(m, l.steam))
+      put(gloomM, l.gloom)
     },
     update(t) {
-      if (!pose) return
       for (const m of all) {
         if (!m.sprite.visible) continue
         const s = m.sprite
@@ -92,6 +94,10 @@ export function faceMarks(): FaceMarks {
           s.scale.set(m.size * pop * 0.66 / wob, m.size * pop * wob, 1)
           mat.opacity = c > 0.8 ? 1 - (c - 0.8) / 0.2 : 1
         }
+        // (coming or going with its look: it swells in and fades out)
+        const l = level.get(m) ?? 0
+        mat.opacity *= l
+        s.scale.multiplyScalar(0.55 + 0.45 * l)
       }
     },
   }

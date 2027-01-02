@@ -49,15 +49,13 @@ export interface FacePose {
   eyes?: 'blank' | 'dot' | 'shut' | 'roll' | 'rage'
   /** Manga marks: sweat drops (how many), one big drop at the temple, a
    *  cross-shaped vein, steam puffs off the head, frown creases between
-   *  the brows, hatching on the cheeks (angry ink, or a pink blush), and
-   *  heavy dark brows drawn down into a V. */
+   *  the brows, and hatching on the cheeks (angry ink, or a pink blush). */
   sweat?: number
   bigDrop?: boolean
   vein?: boolean
   steam?: boolean
   creases?: boolean
   cheeks?: 'angry' | 'blush'
-  vBrows?: boolean
   /** Black gloom lines hanging over the brow. */
   gloom?: boolean
 }

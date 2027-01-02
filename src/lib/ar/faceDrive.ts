@@ -1,4 +1,4 @@
-import type { FaceShapes } from '../landmarkerConfig'
+import type { FaceShape, FaceShapes } from '../landmarkerConfig'
 import type { ExpressionId, FacePose, MouthPose } from './mouth'
 import type { Rig } from './scene'
 
@@ -12,8 +12,13 @@ import type { Rig } from './scene'
 //   rarely passes 0.25), corners turn up or down, purse, stretch.
 // • The face picks one of the head's expressions (mouth.ts POSES) for
 //   what the mouth can't show: manga eyes, brows, lids, sweat and steam.
-//   It takes a clear, held look to change it, and it holds a moment, so a
-//   face mid-word doesn't flicker between looks.
+//   It takes a clear look to change it, and it holds a moment, so a face
+//   mid-word doesn't flicker between looks; and the face is always a blend,
+//   each look's weight springing in and out, so nothing ever jumps. The
+//   eyes, which can't be half one drawing and half another, change behind
+//   a quick blink.
+// • Everyone's face rests differently (heavy brows, a lopsided mouth), so
+//   the scores are read against this wearer's own resting face.
 //
 // Without the scores (a video's stored tracks carry only the landmarks)
 // the mouth follows the lips' geometry instead, and the face stays put.
@@ -31,8 +36,17 @@ export interface Signals {
   round: number
   /** Upper lip lifted off the teeth (a laugh). */
   teeth: number
+  /** Teeth plainly bared, and not by a word: 0..1. */
+  bare: number
   browDown: number
   browUp: number
+  /** Each brow's own lift and scowl, at the viewer's left and right. */
+  liftL: number
+  liftR: number
+  downL: number
+  downR: number
+  /** Cheeks pushing the lower lids up. */
+  squint: number
   eyeWide: number
   lookUp: number
   sneer: number
@@ -45,26 +59,34 @@ export interface Signals {
 export function signalsOf(f: FaceShapes | undefined, rig: Rig): Signals {
   // The lips' own gap (relative to the mouth's width): what talking moves.
   const gap = ramp(rig.mouthOpen, 0.06, 0.42)
+  // (lips met — an m, b or p — shut the mouth though the jaw hangs)
+  const parted = ramp(rig.mouthOpen, 0.015, 0.06)
   if (!f) {
     // From the landmarks alone: the gap, and the corners against the lips.
     const L = rig.local(61)
     const R = rig.local(291)
     const mid = rig.local(13).add(rig.local(14)).multiplyScalar(0.5)
     const lift = ((L.y + R.y) / 2 - mid.y) / Math.max(0.2, Math.abs(R.x - L.x))
-    return { open: gap, smile: Math.max(-1, Math.min(1, lift * 6)), skew: 0, stretch: 0, round: 0, teeth: 0, browDown: 0, browUp: 0, eyeWide: 0, lookUp: 0, sneer: 0, press: 0, jaw: 0, pucker: 0 }
+    return { open: gap, smile: Math.max(-1, Math.min(1, lift * 6)), skew: 0, stretch: 0, round: 0, teeth: 0, bare: 0, browDown: 0, browUp: 0, liftL: 0, liftR: 0, downL: 0, downR: 0, squint: 0, eyeWide: 0, lookUp: 0, sneer: 0, press: 0, jaw: 0, pucker: 0 }
   }
   const g = (k: keyof FaceShapes) => f[k] ?? 0
   const sm = (g('mouthSmileLeft') + g('mouthSmileRight')) / 2
   const fr = (g('mouthFrownLeft') + g('mouthFrownRight')) / 2
   return {
-    open: Math.max(ramp(g('jawOpen'), 0.03, 0.45), gap),
+    open: Math.max(ramp(g('jawOpen'), 0.03, 0.45) * parted, gap),
     smile: Math.max(-1, Math.min(1, ramp(sm, 0.08, 0.75) - ramp(fr, 0.05, 0.45))),
     skew: Math.max(-1, Math.min(1, (g('mouthSmileLeft') - g('mouthSmileRight')) * 2.5)),
     stretch: ramp((g('mouthStretchLeft') + g('mouthStretchRight')) / 2, 0.05, 0.4),
     round: ramp(Math.max(g('mouthPucker') * 0.9, g('mouthFunnel') * 1.6), 0.2, 0.75),
     teeth: ramp((g('mouthUpperUpLeft') + g('mouthUpperUpRight')) / 2, 0.15, 0.6),
+    bare: 0,
     browDown: (g('browDownLeft') + g('browDownRight')) / 2,
     browUp: g('browInnerUp'),
+    liftL: ramp(Math.max(g('browInnerUp'), g('browOuterUpRight')), 0.06, 0.7),
+    liftR: ramp(Math.max(g('browInnerUp'), g('browOuterUpLeft')), 0.06, 0.7),
+    downL: ramp(g('browDownRight'), 0.08, 0.7),
+    downR: ramp(g('browDownLeft'), 0.08, 0.7),
+    squint: ramp((g('eyeSquintLeft') + g('eyeSquintRight')) / 2, 0.12, 0.6),
     eyeWide: (g('eyeWideLeft') + g('eyeWideRight')) / 2,
     lookUp: (g('eyeLookUpLeft') + g('eyeLookUpRight')) / 2,
     sneer: (g('noseSneerLeft') + g('noseSneerRight')) / 2,
@@ -74,27 +96,108 @@ export function signalsOf(f: FaceShapes | undefined, rig: Rig): Signals {
   }
 }
 
-/** How strongly the face reads as each look it can pick on its own. */
-function scores(s: Signals, raw: boolean): Partial<Record<ExpressionId, number>> {
+/** The scores read against the wearer's own resting face, and the most
+ *  of each that can be put down to it (so a look held long never fades to
+ *  nothing). */
+const RESTS: Partial<Record<FaceShape, number>> = {
+  browDownLeft: 0.3, browDownRight: 0.3, browInnerUp: 0.15, browOuterUpLeft: 0.15, browOuterUpRight: 0.15,
+  mouthSmileLeft: 0.12, mouthSmileRight: 0.12, mouthFrownLeft: 0.15, mouthFrownRight: 0.15,
+  mouthPressLeft: 0.15, mouthPressRight: 0.15, mouthUpperUpLeft: 0.12, mouthUpperUpRight: 0.12,
+  mouthPucker: 0.15, noseSneerLeft: 0.12, noseSneerRight: 0.12, eyeSquintLeft: 0.4, eyeSquintRight: 0.4, eyeLookUpLeft: 0.15, eyeLookUpRight: 0.15,
+}
+
+/** Learns a wearer's resting face: the low edge of each score, found
+ *  within a couple of seconds and then followed slowly. */
+class RestingFace {
+  private rest: FaceShapes = {}
+  private seen = 0
+
+  read(f: FaceShapes, dt: number): FaceShapes {
+    const out = { ...f }
+    const up = this.seen < 3 ? 1.5 : 25
+    if (dt < 1) this.seen += dt
+    for (const [k, cap] of Object.entries(RESTS) as [FaceShape, number][]) {
+      const x = f[k] ?? 0
+      let r = this.rest[k] ?? 0
+      if (dt < 1) r += (Math.min(x, cap) - r) * (1 - Math.exp(-dt / (x < r ? 0.3 : up)))
+      this.rest[k] = r
+      out[k] = Math.max(0, x - r) / (1 - r)
+    }
+    return out
+  }
+}
+
+/** How strongly the face reads as each look it can pick on its own.
+ *  `talking` (0..1): the lips are busy with words, so what only the mouth
+ *  says counts for little. */
+function scores(s: Signals, raw: boolean, talking: number): Partial<Record<ExpressionId, number>> {
   if (!raw) return {}
   const smiling = ramp(s.smile, 0.3, 0.6)
+  const quiet = 1 - 0.8 * talking
   return {
     // (brows up and mouth open, or a dropped jaw with rounded lips: an
-    // "oh!" — talking rounds the lips only with the jaw nearly shut)
+    // "oh!" — talking rounds the lips only with the jaw nearly shut, and
+    // people lift their brows for emphasis as they talk, but not their
+    // lids)
     surprised: Math.max(
-      Math.min(ramp(s.browUp, 0.22, 0.45), ramp(Math.max(s.open, s.round), 0.25, 0.55), ramp(Math.max(s.eyeWide, s.browUp - 0.15), 0.05, 0.2)),
-      Math.min(ramp(s.jaw, 0.14, 0.22), ramp(s.pucker, 0.24, 0.36)),
+      Math.min(ramp(s.browUp, 0.22, 0.45), ramp(Math.max(s.open, s.round), 0.25, 0.55), ramp(Math.max(s.eyeWide, (s.browUp - 0.15) * quiet), 0.05, 0.2)),
+      Math.min(ramp(s.jaw, 0.14, 0.22), ramp(s.pucker, 0.24, 0.36)) * quiet,
       // (or a dropped jaw under wide eyes: talking never widens them)
       Math.min(ramp(s.jaw, 0.15, 0.25), ramp(s.eyeWide, 0.06, 0.12)),
     ) * (1 - smiling),
     angry: Math.min(ramp(s.browDown, 0.45, 0.65), ramp(s.sneer, 0.2, 0.45)),
-    huff: Math.min(ramp(s.browDown, 0.45, 0.65), ramp(Math.max(s.press, s.round, -s.smile), 0.25, 0.5)) * (1 - ramp(s.open, 0.15, 0.3)),
-    grin: Math.min(ramp(s.smile, 0.55, 0.8), ramp(Math.max(s.teeth, s.open), 0.3, 0.6)),
+    huff: Math.min(ramp(s.browDown, 0.45, 0.65), ramp(Math.max(s.press, s.round, -s.smile), 0.25, 0.5)) * (1 - ramp(s.open, 0.15, 0.3)) * quiet,
+    // (a grin is teeth held together: talking through a broad smile is a
+    // smile)
+    grin: Math.min(ramp(s.smile, 0.55, 0.8), ramp(Math.max(s.teeth, s.open), 0.3, 0.6)) * quiet,
     smile: ramp(s.smile, 0.45, 0.7),
-    smirk: Math.min(ramp(Math.abs(s.skew), 0.55, 0.9), ramp(s.smile, 0.15, 0.35)),
+    smirk: Math.min(ramp(Math.abs(s.skew), 0.55, 0.9), ramp(s.smile, 0.15, 0.35)) * quiet,
     eyeroll: ramp(s.lookUp, 0.45, 0.65),
   }
 }
+
+/** How much of each floating or painted mark shows, 0..1. */
+export interface MarkLevels {
+  sweat: number
+  bigDrop: number
+  vein: number
+  steam: number
+  gloom: number
+  /** Cross hatching and creases; a blush. */
+  cross: number
+  blush: number
+}
+
+/** Everything a head's face shows at one moment. */
+export interface FaceState {
+  /** The look it's in, or on its way to. */
+  look: ExpressionId
+  mouth: MouthPose
+  brow: FacePose['brow']
+  lid: number
+  lidTilt: number
+  eyes: FacePose['eyes']
+  /** Lids drawn shut over the eyes while they change, 0..1. */
+  cover: number
+  marks: MarkLevels
+}
+
+const marksOf = (p: FacePose): MarkLevels => ({
+  sweat: p.sweat ? 1 : 0,
+  bigDrop: p.bigDrop ? 1 : 0,
+  vein: p.vein ? 1 : 0,
+  steam: p.steam ? 1 : 0,
+  gloom: p.gloom ? 1 : 0,
+  cross: p.cheeks === 'angry' ? 1 : 0,
+  blush: p.cheeks === 'blush' ? 1 : 0,
+})
+
+/** A look held still, as posed. */
+export const stillFace = (look: ExpressionId, p: FacePose): FaceState => ({ look, mouth: p.mouth, brow: p.brow, lid: p.lid, lidTilt: p.lidTilt, eyes: p.eyes, cover: 0, marks: marksOf(p) })
+
+/** Seconds the lids take to shut over eyes about to change, and to lift. */
+const SHUT = 0.07
+const LIFT = 0.14
 
 /** Follows one wearer's face, frame to frame. */
 export class FaceDriver {
@@ -104,44 +207,160 @@ export class FaceDriver {
   private since = 0
   private want: ExpressionId = 'neutral'
   private wantSince = 0
+  private rest = new RestingFace()
+  private sc: Partial<Record<ExpressionId, number>> = {}
+  /** How fast the lips have been moving: words, or a held shape. */
+  private busy = 0
+  private lastOpen = 0
+  /** Each look's share of the face, and how fast it's changing. */
+  private w = new Map<ExpressionId, { x: number; v: number }>()
+  private eyes: FacePose['eyes']
+  private cover = 0
+  private shutting = false
+  private poses = new Map<ExpressionId, FacePose>()
+  private poseOf: (id: ExpressionId) => FacePose
 
-  /** Today's look, and the smoothed signals. */
-  update(rig: Rig, t: number): { look: ExpressionId; s: Signals } {
-    const f = rig.eyes?.face
-    const raw = signalsOf(f, rig)
+  constructor(poseOf: (id: ExpressionId) => FacePose) {
+    this.poseOf = poseOf
+  }
+
+  private pose(id: ExpressionId): FacePose {
+    let p = this.poses.get(id)
+    if (!p) this.poses.set(id, (p = this.poseOf(id)))
+    return p
+  }
+
+  update(rig: Rig, t: number): FaceState {
     const dt = this.at < 0 || t < this.at || t - this.at > 0.5 ? Infinity : t - this.at
     this.at = t
-    if (!this.s || dt === Infinity) {
-      this.s = raw
-      this.look = this.want = 'neutral'
-      this.since = this.wantSince = t
-    } else {
-      const s = this.s
-      for (const k of Object.keys(raw) as (keyof Signals)[]) {
-        // (the jaw snaps open and eases shut, as a mouth does in speech;
-        // the rest settles a little slower, to steady the model's jitter)
-        const tau = k === 'open' ? (raw.open > s.open ? 0.03 : 0.06) : 0.08
-        s[k] += (raw[k] - s[k]) * (1 - Math.exp(-dt / tau))
-      }
+    const f = rig.eyes?.face
+    const raw = signalsOf(f && this.rest.read(f, dt), rig)
+    if (!this.s || dt === Infinity) this.start(raw, !!f, t)
+    else if (dt > 0) this.step(this.s, raw, !!f, t, dt)
+    return this.face(this.s!)
+  }
+
+  /** A face out of nowhere (the first frame, a photo): as it is, at once. */
+  private start(raw: Signals, scored: boolean, t: number) {
+    this.s = raw
+    this.busy = 0
+    this.lastOpen = raw.open
+    this.sc = scores(raw, scored, 0)
+    this.look = this.want = this.best()
+    this.since = this.wantSince = t
+    this.w.clear()
+    this.w.set(this.look, { x: 1, v: 0 })
+    this.eyes = this.pose(this.look).eyes
+    this.cover = 0
+    this.shutting = false
+  }
+
+  private step(s: Signals, raw: Signals, scored: boolean, t: number, dt: number) {
+    const ease = (tau: number) => 1 - Math.exp(-dt / tau)
+    const talking = ramp(this.busy, 0.5, 1.6)
+    // (only through a smile: an "ee" or an "f" lifts the lip too)
+    raw.bare = ramp(s.teeth, 0.5, 0.85) * ramp(s.smile, 0.35, 0.6) * (1 - ramp(this.busy, 0.15, 0.6))
+    for (const k of Object.keys(raw) as (keyof Signals)[]) {
+      const d = raw[k] - s[k]
+      // (the jaw snaps open and eases shut, as a mouth does in speech; the
+      // rest moves fast for a real change and slowly for the model's
+      // jitter)
+      s[k] += d * ease(k === 'open' ? (d > 0 ? 0.03 : 0.055) : k === 'bare' ? 0.13 : k.startsWith('lift') || k.startsWith('down') ? 0.08 : 0.045 + 0.11 / (1 + 12 * Math.abs(d)))
     }
-    // The look: the strongest clear one, held for a moment before it
-    // shows, and shown for a while before it goes.
-    const sc = scores(this.s, !!f)
-    let best: ExpressionId = 'neutral'
-    let bv = 0.5
-    for (const [k, v] of Object.entries(sc) as [ExpressionId, number][]) if (v > bv) [best, bv] = [k, v]
-    // (staying in a look is easier than getting into it)
-    if (this.look !== 'neutral' && (sc[this.look] ?? 0) > 0.3 && best !== this.look && bv < (sc[this.look] ?? 0) + 0.25) best = this.look
+    this.busy += (Math.abs(raw.open - this.lastOpen) / dt - this.busy) * ease(0.35)
+    this.lastOpen = raw.open
+    // The look: the strongest clear one, steadied, held for a moment
+    // before it shows, and shown for a while before it goes.
+    const now = scores(s, scored, talking)
+    // (a smile lives on through the "oo"s and "m"s of what's being said)
+    for (const [k, v] of Object.entries(now) as [ExpressionId, number][]) {
+      const p = this.sc[k] ?? 0
+      this.sc[k] = p + (v - p) * ease(v > p ? 0.06 : k === 'smile' ? 0.22 + 0.6 * talking : 0.22)
+    }
+    if (!scored) this.sc = {}
+    const best = this.best()
     if (best !== this.want) {
       this.want = best
       this.wantSince = t
     }
-    const needs = best === 'neutral' ? 0.35 : best === 'smile' ? 0.15 : 0.2
-    if (best !== this.look && t - this.wantSince >= needs && t - this.since >= 0.5) {
+    // (a lopsided word is over sooner than a smirk)
+    if (best !== this.look && t - this.wantSince >= (best === 'neutral' ? 0.2 : best === 'smirk' ? 0.4 : 0.1) && t - this.since >= 0.5) {
       this.look = best
       this.since = t
     }
-    return { look: this.look, s: this.s }
+    // The weights spring to the look (all alike, so they always add up to
+    // one): briskly into an expression, gently back to rest.
+    if (!this.w.has(this.look)) this.w.set(this.look, { x: 0, v: 0 })
+    const om = this.look === 'neutral' ? 13 : 19
+    const n = Math.ceil(dt / 0.008)
+    const h = dt / n
+    for (const [id, w] of this.w) {
+      const to = id === this.look ? 1 : 0
+      for (let i = 0; i < n; i++) {
+        w.v += (om * om * (to - w.x) - 2 * 0.9 * om * w.v) * h
+        w.x += w.v * h
+      }
+      if (!to && Math.abs(w.x) < 0.002 && Math.abs(w.v) < 0.02) this.w.delete(id)
+    }
+    // The eyes change while the lids are down.
+    const eyes = this.pose(this.look).eyes
+    if (eyes !== this.eyes) this.shutting = true
+    if (this.shutting) {
+      if (this.cover >= 1) {
+        this.eyes = eyes
+        this.shutting = false
+      } else this.cover = Math.min(1, this.cover + dt / SHUT)
+    }
+    if (!this.shutting) this.cover = Math.max(0, this.cover - dt / LIFT)
+  }
+
+  private best(): ExpressionId {
+    let best: ExpressionId = 'neutral'
+    let bv = 0.5
+    for (const [k, v] of Object.entries(this.sc) as [ExpressionId, number][]) if (v > bv) [best, bv] = [k, v]
+    // (staying in a look is easier than getting into it)
+    const held = this.sc[this.look] ?? 0
+    return this.look !== 'neutral' && held > 0.3 && bv < held + 0.25 ? this.look : best
+  }
+
+  /** The looks by their weights, and the wearer's own small movements on
+   *  top: brows that lift and knit, eyes that crinkle. */
+  private face(s: Signals): FaceState {
+    const mouth = {} as MouthPose
+    const brow: FacePose['brow'] = [{ raise: 0, tilt: 0 }, { raise: 0, tilt: 0 }]
+    const marks: MarkLevels = { sweat: 0, bigDrop: 0, vein: 0, steam: 0, gloom: 0, cross: 0, blush: 0 }
+    let lid = 0
+    let lidTilt = 0
+    let total = 0
+    for (const w of this.w.values()) total += w.x
+    for (const [id, { x }] of this.w) {
+      const k = x / total
+      const p = this.pose(id)
+      const m = liveMouth(p, id, s)
+      for (const key of Object.keys(m) as (keyof MouthPose)[]) {
+        if (key === 'fang') mouth.fang = [(mouth.fang?.[0] ?? 0) + k * m.fang[0], (mouth.fang?.[1] ?? 0) + k * m.fang[1]]
+        else mouth[key] = (mouth[key] ?? 0) + k * m[key]
+      }
+      brow.forEach((b, i) => {
+        b.raise += k * p.brow[i].raise
+        b.tilt += k * p.brow[i].tilt
+      })
+      lid += k * p.lid
+      lidTilt += k * p.lidTilt
+      const on = marksOf(p)
+      for (const key of Object.keys(on) as (keyof MarkLevels)[]) marks[key] = Math.max(0, marks[key] + k * on[key])
+    }
+    // (less of the wearer's own brows once a look has posed them)
+    const own = 0.4 + 0.6 * Math.max(0, Math.min(1, (this.w.get('neutral')?.x ?? 0) / total))
+    const lift = [s.liftL, s.liftR]
+    const down = [s.downL, s.downR]
+    brow.forEach((b, i) => {
+      b.raise += own * (0.11 * lift[i] - 0.05 * down[i] + 0.015 * s.open)
+      b.tilt += own * (0.4 * down[i] - 0.15 * lift[i])
+    })
+    lid = Math.max(0, lid + own * (0.16 * s.squint * Math.max(0, s.smile) + 0.1 * (s.downL + s.downR) / 2 - 0.3 * s.eyeWide))
+    const c = this.cover
+    return { look: this.look, mouth, brow, lid, lidTilt, eyes: this.eyes, cover: c * c * (3 - 2 * c), marks }
   }
 }
 
@@ -157,7 +376,6 @@ export function liveMouth(pose: FacePose, look: ExpressionId, s: Signals): Mouth
   // or when the wearer plainly bares theirs.
   const talk = b.teeth === 0
   const open = talk ? s.open * 0.8 : s.open
-  const baring = s.teeth > 0.6
   return {
     ...b,
     open,
@@ -168,10 +386,10 @@ export function liveMouth(pose: FacePose, look: ExpressionId, s: Signals): Mouth
     wide: b.wide * (1 + 0.25 * s.stretch - 0.3 * s.round) * (talk ? 1 - 0.22 * ramp(open, 0.05, 0.5) : 1),
     round: Math.max(s.round, look === 'surprised' ? 0.3 * open : talk ? 0.55 * ramp(open, 0.05, 0.45) : 0),
     line: b.line * (1 - ramp(open, 0.05, 0.2)),
-    teeth: talk ? (baring ? 2 : 0) : Math.max(b.teeth, baring ? 2 : 0),
+    teeth: Math.max(b.teeth, 2 * s.bare),
     tongue: b.tongue || 0.6,
     box: b.box,
     // (teeth together only while the mouth's nearly shut)
-    clench: b.clench * (1 - ramp(open, 0.3, 0.55)),
+    clench: b.clench * (1 - ramp(open, 0.2, 0.8)),
   }
 }
