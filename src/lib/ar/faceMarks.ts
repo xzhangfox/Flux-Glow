@@ -38,7 +38,12 @@ export function faceMarks(): FaceMarks {
   const gloomM = make(gloom, -0.15, 1.12, 0.95, 0.95)
   gloomM.sprite.center.set(0.5, 1)
 
-  const all = [...sweat, bigDrop, veinM, ...steam, gloomM]
+  // Tears flung out from the outer corners of the eyes: small and quick off
+  // a laugh, fat and heavy off a good cry.
+  const fling = (size: number) => [-1, 1].flatMap((s) => [0, 0.5].map((ph) => make(drop, s * 0.82, 0.06, 0.62, size, ph + (s > 0 ? 0.22 : 0))))
+  const joy = fling(0.2)
+  const tears = fling(0.3)
+  const all = [...joy, ...tears, ...sweat, bigDrop, veinM, ...steam, gloomM]
   const level = new Map<Mark, number>()
   return {
     root,
@@ -52,6 +57,8 @@ export function faceMarks(): FaceMarks {
       put(veinM, l.vein)
       steam.forEach((m) => put(m, l.steam))
       put(gloomM, l.gloom)
+      joy.forEach((m) => put(m, l.joy))
+      tears.forEach((m) => put(m, l.tears))
     },
     update(t) {
       for (const m of all) {
@@ -84,6 +91,18 @@ export function faceMarks(): FaceMarks {
           s.scale.set(fx * m.size * k, m.size * k, 1)
           mat.opacity = c < 0.1 ? c / 0.1 : 1 - Math.max(0, (c - 0.5) / 0.5)
           mat.rotation = sd * 0.5 * c
+        } else if (joy.includes(m) || tears.includes(m)) {
+          // A tear: out and up from the eye, then over and down, its point
+          // trailing behind it.
+          const c = (t * (joy.includes(m) ? 1.5 : 1.15) + m.phase) % 1
+          const sd = Math.sign(m.base.x)
+          const up = joy.includes(m) ? 0.5 : 0.42
+          s.position.x += sd * 0.42 * c
+          s.position.y += up * c - 0.85 * c * c
+          const pop = c < 0.15 ? easeBack(c / 0.15) : 1
+          s.scale.set(m.size * pop * 0.66, m.size * pop, 1)
+          mat.rotation = Math.atan2(up - 1.7 * c, sd * 0.42) + Math.PI / 2
+          mat.opacity = c > 0.7 ? 1 - (c - 0.7) / 0.3 : 1
         } else {
           // A sweat drop pops out, swells, slides down the face and fades.
           const slow = m === bigDrop ? 0.55 : 0.8

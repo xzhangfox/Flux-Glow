@@ -978,6 +978,40 @@ function shutEyeTexture(right: boolean, lid: THREE.Color) {
   })
 }
 
+/** Eyes shut on a big feeling, each one fat ink arc: bowed up, laughing
+ *  (`joy`), or down and wrung tight, weeping. */
+function arcEyeTexture(right: boolean, lid: THREE.Color, joy: boolean) {
+  const W = 512
+  const H = 512
+  const k = 1 - 2 * EYE_MARGIN
+  return canvasTexture(W, H, (g) => {
+    if (!right) {
+      g.translate(W, 0)
+      g.scale(-1, 1)
+    }
+    g.fillStyle = '#' + lid.getHexString(THREE.SRGBColorSpace)
+    eyePath(g, W, H, 0.02)
+    g.fill()
+    g.strokeStyle = '#17120f'
+    g.lineCap = 'round'
+    // (weeping, they slant down toward the outside)
+    const at = (t: number): [number, number] => {
+      const x = 0.07 + 0.86 * t
+      const bow = 1 - (2 * t - 1) ** 2
+      const y = joy ? 0.66 - 0.36 * bow ** 0.85 : 0.4 + 0.2 * bow - 0.16 * (t - 0.5)
+      return [W * (EYE_MARGIN + x * k), H * (EYE_MARGIN + y * k)]
+    }
+    const N = 28
+    for (let i = 0; i < N; i++) {
+      g.lineWidth = W * k * (joy ? 1 : 1.2) * (0.045 + 0.055 * Math.sin((Math.PI * (i + 0.5)) / N))
+      g.beginPath()
+      g.moveTo(...at(i / N))
+      g.lineTo(...at((i + 1) / N))
+      g.stroke()
+    }
+  })
+}
+
 /** A manga eye for a big reaction: the eye a blank white round ringed in
  *  heavy ink, with (`dot`) only a tiny black pupil left in it. */
 function mangaEyeTexture(right: boolean, dot: boolean, rage?: THREE.Color) {
@@ -1382,9 +1416,53 @@ function facePaint(geo: THREE.BufferGeometry) {
       )
   }
   brows.mat.customProgramCacheKey = () => 'brows'
+  // Tears pouring down both cheeks: two ribbons of water from the eyes
+  // (so over them), running, with shines sliding down; they pour out from
+  // the top as they come, and run dry the same way.
+  const uTears = { value: new THREE.Vector2() }
+  // (flat, clear colour like the drops off the head, and drawn after the
+  // eyes, which would paint over it)
+  const tearMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false })
+  const tears = new THREE.Mesh(geo, tearMat)
+  tears.position.z = 0.02
+  tears.renderOrder = 1
+  root.add(tears)
+  tearMat.defines = { USE_UV: '' }
+  tearMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTears = uTears
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uTears;')
+      .replace(
+        '#include <map_fragment>',
+        `{
+          vec2 p = (vUv * 2.0 - 1.0) * ${PAINT.toFixed(3)};
+          float d = (-0.085 - p.y) / 0.54;
+          float tm = uTears.y;
+          float x = abs(p.x) - 0.5 - 0.05 * d;
+          float w = 0.095 + 0.035 * d + 0.01 * sin(p.y * 24.0 + tm * 11.0 + sign(p.x));
+          // (a round end, short of where the cheek turns under)
+          w *= sqrt(max(1e-4, 1.0 - pow(clamp((d - 0.8) / 0.2, 0.0, 1.0), 2.0)));
+          float e = abs(x) / w;
+          float aa = fwidth(e) + 0.001;
+          float a = (1.0 - smoothstep(1.0 - aa, 1.0, e)) * smoothstep(0.0, 0.05, d) * (1.0 - smoothstep(uTears.x * 1.5 - 0.12, uTears.x * 1.5, d));
+          // Long shines sliding down, at two paces.
+          float s1 = smoothstep(0.55, 0.75, sin(p.y * 13.0 + tm * 9.0 + 2.0 * sign(p.x))) * (1.0 - smoothstep(0.1, 0.2, abs(x / w + 0.35)));
+          float s2 = smoothstep(0.6, 0.8, sin(p.y * 17.0 + tm * 12.5)) * (1.0 - smoothstep(0.06, 0.14, abs(x / w - 0.3)));
+          vec3 col = mix(vec3(0.16, 0.5, 0.95), vec3(0.42, 0.75, 1.0), 1.0 - e * e);
+          col = mix(col, vec3(1.0), max(s1, s2));
+          col = mix(col, vec3(0.05, 0.19, 0.46), smoothstep(0.8 - aa, 0.8, e));
+          diffuseColor = vec4(col, a * 0.94);
+        }`,
+      )
+  }
+  tearMat.customProgramCacheKey = () => 'tears'
   return {
     root,
-    set(f: FaceState) {
+    set(f: FaceState, t: number) {
+      tears.visible = f.marks.tears > 0.01
+      // (under the eyes, not across them, while they're open)
+      tears.renderOrder = f.eyes === 'weep' ? 1 : -0.5
+      uTears.value.set(f.marks.tears, t % 100)
       f.brow.forEach((b, i) => uBrow.value[i].set(b.raise, b.tilt))
       for (const [l, v] of [[angry, f.marks.cross], [blush, f.marks.blush]] as const) {
         l.mesh.visible = v > 0.01
@@ -1924,7 +2002,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   const eyeLooks: ((eyes: FacePose['eyes']) => void)[] = []
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
-    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), rage: mangaEyeTexture(e.side < 0, false, new THREE.Color(...e.lid)), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5) }
+    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), rage: mangaEyeTexture(e.side < 0, false, new THREE.Color(...e.lid)), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5), joy: arcEyeTexture(e.side < 0, new THREE.Color(...e.lid), true), weep: arcEyeTexture(e.side < 0, new THREE.Color(...e.lid), false) }
     const eyeMat = new THREE.MeshPhysicalMaterial({ map: looks.normal, transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
     // The lid is the head's own colour round this eye, shaded as the head
     // is there.
@@ -2005,7 +2083,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   const changed = (a: MouthPose, b: MouthPose) =>
     (['open', 'smile', 'skew', 'wide', 'round', 'line', 'teeth', 'tongue', 'box', 'clench'] as const).some((k) => Math.abs(a[k] - b[k]) > 0.003)
   /** Puts face `f` on the head: cheap enough for every frame. */
-  const wear = (f: FaceState) => {
+  const wear = (f: FaceState, t: number) => {
     if (jaw) {
       if (!lastMouth || changed(f.mouth, lastMouth)) jaw.pose((lastMouth = f.mouth))
     } else if (f.look !== shown) {
@@ -2013,7 +2091,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
       mouthCanvas.draw(poseOf(f.look, open, fangs))
     }
     shown = f.look
-    paint.set(f)
+    paint.set(f, t)
     if (f.eyes !== eyes) {
       eyes = f.eyes
       eyeLooks.forEach((set) => set(f.eyes))
@@ -2034,7 +2112,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
       // A look picked for it (the expression picker) holds still; otherwise
       // the head's face follows the wearer's (faceDrive.ts).
       const f = rig.expression ? stillFace(rig.expression, poseOf(rig.expression, open, fangs)) : driver.update(rig, t)
-      wear(f)
+      wear(f, t)
       if (!rig.expression) lipLines.forEach((l) => (l.visible = MOUTH_STYLE.v !== 'solid'))
       if (import.meta.env.DEV) Object.assign(globalThis, { __look: f.look, __face: f })
       marks.update(t)

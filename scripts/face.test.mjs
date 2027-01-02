@@ -62,3 +62,16 @@ test('a brow that always sits low is not a scowl', () => {
   const f = run(5, () => [0, low])
   assert.ok(Math.abs(f.at(-1).brow[0].tilt) < 0.1)
 })
+
+const at = (f, t) => f[Math.round(t * FPS)].look
+
+test('laughing, crying and raging are told apart', () => {
+  const laugh = run(2, (t) => [0.3 + 0.2 * word(t), { ...SMILE, jawOpen: 0.3 }])
+  assert.equal(at(laugh, 1.5), 'laugh')
+  const cry = run(2, (t) => [0.15 + 0.2 * word(t / 2.5), { mouthFrownLeft: 0.45, mouthFrownRight: 0.45, browInnerUp: 0.6, eyeSquintLeft: 0.6, eyeSquintRight: 0.6 }])
+  assert.equal(at(cry, 1.5), 'cry')
+  const wail = run(2, () => [0.35, { jawOpen: 0.4, browInnerUp: 0.6, eyeSquintLeft: 0.8, eyeSquintRight: 0.8 }])
+  assert.equal(at(wail, 1.5), 'cry')
+  const rage = run(2, () => [0.25, { jawOpen: 0.25, browDownLeft: 0.6, browDownRight: 0.6, eyeSquintLeft: 0.7, eyeSquintRight: 0.7 }])
+  assert.equal(at(rage, 1), 'angry')
+})
