@@ -978,37 +978,98 @@ function shutEyeTexture(right: boolean, lid: THREE.Color) {
   })
 }
 
-/** Eyes shut on a big feeling, each one fat ink arc: bowed up, laughing
- *  (`joy`), or down and wrung tight, weeping. */
-function arcEyeTexture(right: boolean, lid: THREE.Color, joy: boolean) {
+/** Eyes shut on a big laugh: one soft, fat ink arc each, round at the
+ *  ends. (Only the stroke is drawn: the face's own coat shows round it.) */
+function joyEyeTexture(right: boolean) {
   const W = 512
-  const H = 512
   const k = 1 - 2 * EYE_MARGIN
-  return canvasTexture(W, H, (g) => {
+  return canvasTexture(W, W, (g) => {
     if (!right) {
       g.translate(W, 0)
       g.scale(-1, 1)
     }
-    g.fillStyle = '#' + lid.getHexString(THREE.SRGBColorSpace)
-    eyePath(g, W, H, 0.02)
-    g.fill()
-    g.strokeStyle = '#17120f'
-    g.lineCap = 'round'
-    // (weeping, they slant down toward the outside)
-    const at = (t: number): [number, number] => {
-      const x = 0.07 + 0.86 * t
-      const bow = 1 - (2 * t - 1) ** 2
-      const y = joy ? 0.66 - 0.36 * bow ** 0.85 : 0.4 + 0.2 * bow - 0.16 * (t - 0.5)
-      return [W * (EYE_MARGIN + x * k), H * (EYE_MARGIN + y * k)]
+    g.strokeStyle = '#1c1412'
+    g.lineCap = g.lineJoin = 'round'
+    g.lineWidth = W * k * 0.105
+    g.beginPath()
+    for (let i = 0; i <= 40; i++) {
+      const a = Math.PI * (1 - i / 40)
+      g.lineTo(W * (EYE_MARGIN + (0.5 + 0.38 * Math.cos(a)) * k), W * (EYE_MARGIN + (0.64 - 0.3 * Math.sin(a) ** 0.9) * k))
     }
-    const N = 28
-    for (let i = 0; i < N; i++) {
-      g.lineWidth = W * k * (joy ? 1 : 1.2) * (0.045 + 0.055 * Math.sin((Math.PI * (i + 0.5)) / N))
+    g.stroke()
+  })
+}
+
+/** Eyes brimming over: the head's own colours in big, round, wide-open
+ *  puppy eyes, full of light, with the tears welling along the lower lid. */
+function weepEyeTexture(right: boolean) {
+  const W = 512
+  const k = 1 - 2 * EYE_MARGIN
+  const X = (x: number) => W * (EYE_MARGIN + x * k)
+  const E = D.eye
+  return canvasTexture(W, W, (g) => {
+    if (!right) {
+      g.translate(W, 0)
+      g.scale(-1, 1)
+    }
+    const oval = (x: number, y: number, rx: number, ry: number, fill: string | CanvasGradient, a = 0) => {
+      g.fillStyle = fill
       g.beginPath()
-      g.moveTo(...at(i / N))
-      g.lineTo(...at((i + 1) / N))
-      g.stroke()
+      g.ellipse(X(x), X(y), rx * W * k, ry * W * k, a, 0, Math.PI * 2)
+      g.fill()
     }
+    const path = (grow = 0, dy = 0) => {
+      g.beginPath()
+      g.ellipse(X(0.5), X(0.5 + dy), W * k * (0.45 + grow), W * k * (0.48 + grow), 0, 0, Math.PI * 2)
+    }
+    // (the lid's line: heavy over the top, thinning down the sides)
+    g.fillStyle = '#1c1412'
+    path(0.045, -0.035)
+    g.fill()
+    g.save()
+    path()
+    g.clip()
+    g.fillStyle = '#fdfdfd'
+    g.fillRect(0, 0, W, W)
+    oval(0.53, 0.5, 0.415, 0.475, E.top)
+    const ir = g.createLinearGradient(0, X(0.1), 0, X(0.95))
+    ir.addColorStop(0, E.top)
+    ir.addColorStop(0.5, E.mid)
+    ir.addColorStop(1, E.rim)
+    oval(0.53, 0.5, 0.385, 0.45, ir)
+    oval(0.53, 0.45, 0.25, 0.3, E.pupil)
+    // Light pooling in the bottom of the iris.
+    const pool = g.createRadialGradient(X(0.54), X(0.84), 0, X(0.54), X(0.84), W * k * 0.3)
+    pool.addColorStop(0, 'rgba(255,255,255,0.75)')
+    pool.addColorStop(1, 'rgba(255,255,255,0)')
+    oval(0.54, 0.84, 0.3, 0.2, pool)
+    // The lid's shadow.
+    const sh = g.createLinearGradient(0, X(0), 0, X(0.3))
+    sh.addColorStop(0, 'rgba(20,16,40,0.45)')
+    sh.addColorStop(1, 'rgba(20,16,40,0)')
+    g.fillStyle = sh
+    g.fillRect(0, 0, W, W)
+    // Catch-lights: one big, a smaller opposite, a spark.
+    oval(0.38, 0.3, 0.125, 0.15, '#ffffff', -0.25)
+    oval(0.69, 0.62, 0.07, 0.085, 'rgba(255,255,255,0.95)')
+    oval(0.34, 0.6, 0.035, 0.04, 'rgba(255,255,255,0.9)')
+    // The tears, welled up along the lower lid.
+    g.beginPath()
+    g.moveTo(X(-0.1), X(0.72))
+    g.bezierCurveTo(X(0.15), X(0.86), X(0.3), X(0.76), X(0.5), X(0.84))
+    g.bezierCurveTo(X(0.7), X(0.92), X(0.85), X(0.78), X(1.1), X(0.74))
+    g.lineTo(X(1.1), X(1.2))
+    g.lineTo(X(-0.1), X(1.2))
+    g.closePath()
+    const w = g.createLinearGradient(0, X(0.75), 0, X(1))
+    w.addColorStop(0, 'rgba(214,240,255,0.9)')
+    w.addColorStop(1, 'rgba(140,208,255,0.95)')
+    g.fillStyle = w
+    g.fill()
+    g.strokeStyle = 'rgba(255,255,255,0.95)'
+    g.lineWidth = W * k * 0.018
+    g.stroke()
+    g.restore()
   })
 }
 
@@ -1357,7 +1418,33 @@ const cheekLayer = (kind: 'angry' | 'blush') =>
         g.stroke()
       }
     }
-    g.strokeStyle = kind === 'blush' ? 'rgba(236,110,120,0.85)' : 'rgba(70,35,20,0.8)'
+    if (kind === 'blush') {
+      // (a soft rosy round, with three little strokes over it)
+      for (const sd of [-1, 1]) {
+        g.save()
+        g.translate(px(sd * 0.6), py(-0.3))
+        g.scale(1, 0.62)
+        const r = 0.15 * k
+        const f = g.createRadialGradient(0, 0, 0, 0, 0, r)
+        f.addColorStop(0, 'rgba(255,120,130,0.75)')
+        f.addColorStop(0.55, 'rgba(255,125,135,0.5)')
+        f.addColorStop(1, 'rgba(255,130,140,0)')
+        g.fillStyle = f
+        g.fillRect(-r, -r, 2 * r, 2 * r)
+        g.restore()
+        g.strokeStyle = 'rgba(232,84,100,0.8)'
+        g.lineWidth = 0.013 * k
+        for (const i of [-1, 0, 1]) {
+          const x = sd * 0.6 + 0.05 * i
+          g.beginPath()
+          g.moveTo(px(x + 0.012), py(-0.27))
+          g.lineTo(px(x - 0.012), py(-0.33))
+          g.stroke()
+        }
+      }
+      return
+    }
+    g.strokeStyle = 'rgba(70,35,20,0.8)'
     g.lineWidth = 0.018 * k
     for (const sd of [-1, 1])
       for (let i = 0; i < 4; i++) {
@@ -1416,12 +1503,10 @@ function facePaint(geo: THREE.BufferGeometry) {
       )
   }
   brows.mat.customProgramCacheKey = () => 'brows'
-  // Tears pouring down both cheeks: two ribbons of water from the eyes
-  // (so over them), running, with shines sliding down; they pour out from
-  // the top as they come, and run dry the same way.
+  // Tears rolling down both cheeks: a thin clear track from the lower lid,
+  // and fat round drops running down it one after another.
   const uTears = { value: new THREE.Vector2() }
-  // (flat, clear colour like the drops off the head, and drawn after the
-  // eyes, which would paint over it)
+  // (flat, clear colour, like the drops off the head)
   const tearMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false })
   const tears = new THREE.Mesh(geo, tearMat)
   tears.position.z = 0.02
@@ -1436,22 +1521,35 @@ function facePaint(geo: THREE.BufferGeometry) {
         '#include <map_fragment>',
         `{
           vec2 p = (vUv * 2.0 - 1.0) * ${PAINT.toFixed(3)};
-          float d = (-0.085 - p.y) / 0.54;
           float tm = uTears.y;
-          float x = abs(p.x) - 0.5 - 0.05 * d;
-          float w = 0.095 + 0.035 * d + 0.01 * sin(p.y * 24.0 + tm * 11.0 + sign(p.x));
-          // (a round end, short of where the cheek turns under)
-          w *= sqrt(max(1e-4, 1.0 - pow(clamp((d - 0.8) / 0.2, 0.0, 1.0), 2.0)));
-          float e = abs(x) / w;
-          float aa = fwidth(e) + 0.001;
-          float a = (1.0 - smoothstep(1.0 - aa, 1.0, e)) * smoothstep(0.0, 0.05, d) * (1.0 - smoothstep(uTears.x * 1.5 - 0.12, uTears.x * 1.5, d));
-          // Long shines sliding down, at two paces.
-          float s1 = smoothstep(0.55, 0.75, sin(p.y * 13.0 + tm * 9.0 + 2.0 * sign(p.x))) * (1.0 - smoothstep(0.1, 0.2, abs(x / w + 0.35)));
-          float s2 = smoothstep(0.6, 0.8, sin(p.y * 17.0 + tm * 12.5)) * (1.0 - smoothstep(0.06, 0.14, abs(x / w - 0.3)));
-          vec3 col = mix(vec3(0.16, 0.5, 0.95), vec3(0.42, 0.75, 1.0), 1.0 - e * e);
-          col = mix(col, vec3(1.0), max(s1, s2));
-          col = mix(col, vec3(0.05, 0.19, 0.46), smoothstep(0.8 - aa, 0.8, e));
-          diffuseColor = vec4(col, a * 0.94);
+          float sd = sign(p.x);
+          // Down the track: 0 at the lid .. 1 where the cheek turns under.
+          float d = (-0.27 - p.y) / 0.37;
+          float cx = 0.47 + 0.05 * d;
+          float x = abs(p.x) - cx;
+          // One drop at a time: it swells at the lid, then runs down the
+          // cheek, drawing a thin wet track behind it.
+          float c = fract(tm * 0.8 + 0.2 * sd);
+          float at = 0.16 + 0.74 * c * c;
+          float gone = 1.0 - smoothstep(0.84, 1.0, c);
+          float r = 0.075 * smoothstep(-0.1, 0.3, c) * gone * uTears.x;
+          float dist = abs(x) - 0.02 * gone * uTears.x;
+          dist = max(dist, max(-d, d - at) * 0.37);
+          // (and the next one welling up)
+          dist = min(dist, length(vec2(x, (0.03 - d) * 0.37) * vec2(0.7, 1.0)) - 0.034 * uTears.x);
+          vec2 q = vec2(x, (at - d) * 0.37);
+          // (round below, drawn to a point above)
+          if (q.y > 0.0) { q.x *= 1.0 + 5.0 * q.y; q.y *= 0.6; }
+          float b = length(q) - r;
+          float h = clamp(0.5 + 0.5 * (b - dist) / 0.012, 0.0, 1.0);
+          dist = mix(b, dist, h) - 0.012 * h * (1.0 - h);
+          float aa = fwidth(dist) + 0.0005;
+          float a = 1.0 - smoothstep(-aa, aa, dist);
+          vec3 col = mix(vec3(0.55, 0.82, 1.0), vec3(0.86, 0.96, 1.0), smoothstep(0.0, 0.045, -dist));
+          // A shine down the outer side, a paler rim.
+          col = mix(col, vec3(1.0), (1.0 - smoothstep(0.007, 0.012, abs(x + 0.02))) * smoothstep(0.014, 0.022, -dist));
+          col = mix(col, vec3(0.3, 0.62, 0.95), smoothstep(-0.011 - aa, -0.011, dist));
+          diffuseColor = vec4(col, a * 0.92);
         }`,
       )
   }
@@ -1460,8 +1558,7 @@ function facePaint(geo: THREE.BufferGeometry) {
     root,
     set(f: FaceState, t: number) {
       tears.visible = f.marks.tears > 0.01
-      // (under the eyes, not across them, while they're open)
-      tears.renderOrder = f.eyes === 'weep' ? 1 : -0.5
+      tears.renderOrder = 1
       uTears.value.set(f.marks.tears, t % 100)
       f.brow.forEach((b, i) => uBrow.value[i].set(b.raise, b.tilt))
       for (const [l, v] of [[angry, f.marks.cross], [blush, f.marks.blush]] as const) {
@@ -2002,7 +2099,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   const eyeLooks: ((eyes: FacePose['eyes']) => void)[] = []
   for (const e of data.eyes) {
     // (the same surface as the head, so the lid, when down, matches it)
-    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), rage: mangaEyeTexture(e.side < 0, false, new THREE.Color(...e.lid)), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5), joy: arcEyeTexture(e.side < 0, new THREE.Color(...e.lid), true), weep: arcEyeTexture(e.side < 0, new THREE.Color(...e.lid), false) }
+    const looks = { normal: eyeTexture(e.side < 0), blank: mangaEyeTexture(e.side < 0, false), dot: mangaEyeTexture(e.side < 0, true), rage: mangaEyeTexture(e.side < 0, false, new THREE.Color(...e.lid)), shut: shutEyeTexture(e.side < 0, new THREE.Color(...e.lid)), roll: eyeTexture(e.side < 0, 0.5), joy: joyEyeTexture(e.side < 0), weep: weepEyeTexture(e.side < 0) }
     const eyeMat = new THREE.MeshPhysicalMaterial({ map: looks.normal, transparent: true, alphaTest: 0.4, roughness: id === 'alien' ? 0.28 : 0.62, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffe6cc), envMapIntensity: 0.6 })
     // The lid is the head's own colour round this eye, shaded as the head
     // is there.
@@ -2051,6 +2148,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   // upper lip's line stays and the lower lip's goes down with the jaw, with
   // a tongue and teeth inside.
   let jaw: ReturnType<typeof mouthRig> | null = null
+  const uCurl = { value: 1 }
   const lipLines: THREE.Mesh[] = []
   if (data.jaw) {
     setLip()
@@ -2064,7 +2162,18 @@ function assembleHead(id: HeadId, data: HeadData): Model {
     patch.receiveShadow = true
     const t = mouthTexture((g, X, Y, k) => drawLip(g, X, Y, k, rest, 'upper'))
     t.draw(restingPose(false))
-    const lines = new THREE.Mesh(patchGeo, new THREE.MeshStandardMaterial({ map: t.tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 }))
+    const lineMat = new THREE.MeshStandardMaterial({ map: t.tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 })
+    // (the smile's curls at the ends of the line draw in as the corners
+    // turn down: a crying or cross mouth that kept them still smiled)
+    lineMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uCurl = uCurl
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uCurl;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          diffuseColor.a *= 1.0 - smoothstep(0.16, 0.18, abs(vMapUv.x - 0.5)) * smoothstep(uCurl - 0.012, uCurl + 0.012, vMapUv.y);`)
+    }
+    lineMat.customProgramCacheKey = () => 'lipline'
+    const lines = new THREE.Mesh(patchGeo, lineMat)
     mouthMesh.visible = false
     sculpt.add(patch, lines)
     lipLines.push(lines)
@@ -2090,6 +2199,7 @@ function assembleHead(id: HeadId, data: HeadData): Model {
       D = design
       mouthCanvas.draw(poseOf(f.look, open, fangs))
     }
+    uCurl.value = 0.86 - 0.3 * Math.min(1, Math.max(0, 0.15 - f.mouth.smile) * 1.6)
     shown = f.look
     paint.set(f, t)
     if (f.eyes !== eyes) {

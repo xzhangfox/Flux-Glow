@@ -179,8 +179,7 @@ export interface MarkLevels {
   vein: number
   steam: number
   gloom: number
-  /** Little tears off a laugh; streams of them. */
-  joy: number
+  /** Tears down the cheeks. */
   tears: number
   /** Cross hatching and creases; a blush. */
   cross: number
@@ -207,7 +206,6 @@ const marksOf = (p: FacePose): MarkLevels => ({
   vein: p.vein ? 1 : 0,
   steam: p.steam ? 1 : 0,
   gloom: p.gloom ? 1 : 0,
-  joy: p.joy ? 1 : 0,
   tears: p.tears ? 1 : 0,
   cross: p.cheeks === 'angry' ? 1 : 0,
   blush: p.cheeks === 'blush' ? 1 : 0,
@@ -349,7 +347,7 @@ export class FaceDriver {
   private face(s: Signals): FaceState {
     const mouth = {} as MouthPose
     const brow: FacePose['brow'] = [{ raise: 0, tilt: 0 }, { raise: 0, tilt: 0 }]
-    const marks: MarkLevels = { sweat: 0, bigDrop: 0, vein: 0, steam: 0, gloom: 0, joy: 0, tears: 0, cross: 0, blush: 0 }
+    const marks: MarkLevels = { sweat: 0, bigDrop: 0, vein: 0, steam: 0, gloom: 0, tears: 0, cross: 0, blush: 0 }
     let lid = 0
     let lidTilt = 0
     let total = 0

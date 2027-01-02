@@ -56,8 +56,7 @@ export interface FacePose {
   steam?: boolean
   creases?: boolean
   cheeks?: 'angry' | 'blush'
-  /** Little tears flying off laughing eyes; tears streaming down the face. */
-  joy?: boolean
+  /** Tears rolling down the face. */
   tears?: boolean
   /** Black gloom lines hanging over the brow. */
   gloom?: boolean
@@ -86,36 +85,36 @@ const still = { raise: 0, tilt: 0 }
 /** The expressions, as poses. The resting mouth is the head's own (the
  *  husky's is open): see restingPose. */
 export const POSES: Record<Exclude<ExpressionId, 'neutral'>, FacePose> = {
-  smile: { mouth: M({ open: 0.55, smile: 1.2, tongue: 1 }), brow: [{ raise: 0.02, tilt: -0.1 }, { raise: 0.02, tilt: -0.1 }], lid: 0.12, lidTilt: -0.1 },
-  // (manga: blank eyes, a squared mouth hung open on two rows of teeth)
-  surprised: { mouth: M({ open: 1, smile: 0.3, wide: 1.05, teeth: 2, tongue: 0.8, box: 1 }), brow: [{ raise: 0.14, tilt: -0.2 }, { raise: 0.14, tilt: -0.2 }], lid: 0, lidTilt: 0, eyes: 'blank', sweat: 3 },
+  smile: { mouth: M({ open: 0.55, smile: 1.2, round: 0.45, tongue: 1 }), brow: [{ raise: 0.02, tilt: -0.1 }, { raise: 0.02, tilt: -0.1 }], lid: 0.12, lidTilt: -0.1 },
+  // (manga: blank eyes, a mouth fallen open)
+  surprised: { mouth: M({ open: 1, smile: 0.3, wide: 1, teeth: 1, tongue: 1, round: 0.3 }), brow: [{ raise: 0.14, tilt: -0.2 }, { raise: 0.14, tilt: -0.2 }], lid: 0, lidTilt: 0, eyes: 'blank', sweat: 3 },
   smirk: { mouth: M({ smile: 0.5, skew: 1.5 }), brow: [{ raise: -0.03, tilt: 0.3 }, { raise: 0.07, tilt: -0.08 }], lid: 0.3, lidTilt: 0.1 },
   speechless: { mouth: M({ line: 1 }), brow: [{ raise: 0, tilt: 0 }, { raise: 0, tilt: 0 }], lid: 0.48, lidTilt: -0.06, gloom: true },
   // (a big toothy grin: teeth together, corners up)
-  grin: { mouth: M({ open: 0.24, smile: 1.35, wide: 1.2, teeth: 2, clench: 1 }), brow: [{ raise: 0.04, tilt: -0.1 }, { raise: 0.04, tilt: -0.1 }], lid: 0.16, lidTilt: -0.08 },
+  grin: { mouth: M({ open: 0.45, smile: 1.35, wide: 1.25, teeth: 2, clench: 1 }), brow: [{ raise: 0.04, tilt: -0.1 }, { raise: 0.04, tilt: -0.1 }], lid: 0.16, lidTilt: -0.08 },
   // (manga: eyes squeezed shut into two slanting strokes, creases between
   // the brows, hatched cheeks, a pouting frown, steam off the head)
   huff: { mouth: M({ smile: -0.7 }), brow: [{ raise: -0.03, tilt: 0.4 }, { raise: -0.03, tilt: 0.4 }], lid: 0, lidTilt: 0, eyes: 'shut', creases: true, cheeks: 'angry', steam: true },
   // (manga rage: blank glaring eyes, their tops cut flat and slanting down
-  // to the nose, the brows drawn down, a vein, a wide down-turned mouth on
-  // clenched teeth)
-  angry: { mouth: M({ open: 0.22, smile: -1.1, wide: 1.2, teeth: 2, box: 1, clench: 1 }), brow: [{ raise: -0.06, tilt: 0.7 }, { raise: -0.06, tilt: 0.7 }], lid: 0, lidTilt: 0, eyes: 'rage', vein: true },
+  // to the nose, the brows drawn down, a vein, a down-turned mouth shouting,
+  // with two little fangs)
+  angry: { mouth: M({ open: 0.6, smile: -0.7, wide: 1.05, round: 0.4, tongue: 1, fang: [0.9, 0.9] }), brow: [{ raise: -0.06, tilt: 0.7 }, { raise: -0.06, tilt: 0.7 }], lid: 0, lidTilt: 0, eyes: 'rage', vein: true },
   // (a forced little smile, worried brows, a big drop of sweat, a blush)
   awkward: { mouth: M({ smile: 0.75, line: 0.55, skew: 0.35 }), brow: [{ raise: 0.06, tilt: -0.35 }, { raise: 0.06, tilt: -0.35 }], lid: 0.22, lidTilt: -0.12, bigDrop: true, cheeks: 'blush' },
   // (eyes rolled up into the lids, a flat, unimpressed mouth)
   eyeroll: { mouth: M({ smile: 0.15, line: 0.7, skew: -0.4 }), brow: [{ raise: 0.05, tilt: -0.05 }, { raise: 0.02, tilt: 0.1 }], lid: 0.18, lidTilt: 0, eyes: 'roll' },
   // (eyes squeezed into two happy arcs, a mouth thrown wide open)
-  laugh: { mouth: M({ open: 0.95, smile: 1.5, wide: 1.5, round: 0.5, teeth: 1, tongue: 1 }), brow: [{ raise: 0.1, tilt: -0.18 }, { raise: 0.1, tilt: -0.18 }], lid: 0, lidTilt: 0, eyes: 'joy', joy: true },
-  // (bawling: eyes screwed shut, brows up in the middle, tears pouring
-  // down, the mouth wailing with its corners pulled down)
-  cry: { mouth: M({ open: 0.7, smile: -0.8, wide: 1.35, round: 0.5, tongue: 1 }), brow: [{ raise: 0.08, tilt: -0.55 }, { raise: 0.08, tilt: -0.55 }], lid: 0, lidTilt: 0, eyes: 'weep', tears: true },
+  laugh: { mouth: M({ open: 0.95, smile: 1.3, wide: 1.3, round: 0.5, tongue: 1 }), brow: [{ raise: 0.08, tilt: -0.15 }, { raise: 0.08, tilt: -0.15 }], lid: 0, lidTilt: 0, eyes: 'joy', cheeks: 'blush' },
+  // (big wet puppy eyes, brows up in the middle, fat drops rolling down
+  // the cheeks, a small round wailing mouth)
+  cry: { mouth: M({ open: 0.7, smile: -0.5, wide: 0.85, round: 0.9, tongue: 1 }), brow: [{ raise: 0.06, tilt: -0.42 }, { raise: 0.06, tilt: -0.42 }], lid: 0, lidTilt: 0, eyes: 'weep', tears: true, cheeks: 'blush' },
 }
 
 /** The head's own resting face: the ω, open for the husky, and Xeo's
  *  two little fangs. */
 export function restingPose(openMouth: boolean, fangs = false): FacePose {
   const f: [number, number] = fangs ? [0.62, 0.62] : [0, 0]
-  return { mouth: openMouth ? M({ open: 0.8, tongue: 0.6, fang: f }) : M({ fang: f }), brow: [still, still], lid: 0, lidTilt: 0 }
+  return { mouth: openMouth ? M({ open: 0.8, round: 0.4, tongue: 1, fang: f }) : M({ fang: f }), brow: [still, still], lid: 0, lidTilt: 0 }
 }
 
 export function poseOf(id: ExpressionId, openMouth: boolean, fangs = false): FacePose {
