@@ -9,7 +9,7 @@ import { SynchronizedBlink } from './blink'
 import { buildAccessories, fitAccessories, type AccessoryFit } from './headAccessories'
 import { headAccessories } from '../effectPrefs'
 import { faceMarks } from './faceMarks'
-import { drawLip, drawMouth, poseOf, restLip, restingPose, type ExpressionId, type FacePose, type MouthPose } from './mouth'
+import { drawMouth, lipCurve, poseOf, restLip, restingPose, type ExpressionId, type FacePose, type MouthPose } from './mouth'
 import { MOUTH_STYLE, mouthGeom, mouthRig, slitY, type MouthGeom, type MouthAnchors } from './mouthRig'
 import { FaceDriver, stillFace, type FaceState } from './faceDrive'
 
@@ -1842,6 +1842,25 @@ function mouthPatch(): { mesh: MeshData; below: Float32Array; lipU: Uint32Array;
     }
     dnRows.push(row)
   }
+  // The pads' sides run nearly straight back from the rays that found them,
+  // which leaves their depth and shading ragged: ease both over the grid.
+  const ease = (rows: number[][], a: number[], k: number, off: number, rounds: number) => {
+    for (let n = 0; n < rounds; n++) {
+      const was = a.slice()
+      for (let j = 0; j < rows.length - 1; j++)
+        for (let i = 1; i < NX; i++) {
+          const me = rows[j][i]
+          const near = [rows[j][i - 1], rows[j][i + 1], ...(j ? [rows[j - 1][i], rows[j + 1][i]] : [])]
+          if (missed.has(me) || near.some((q) => missed.has(q))) continue
+          a[me * k + off] = 0.5 * was[me * k + off] + (0.5 * near.reduce((t, q) => t + was[q * k + off], 0)) / near.length
+        }
+    }
+  }
+  ease(upRows, pos, 3, 2, 4)
+  for (const c of [0, 1, 2]) ease(upRows, nrm, 3, c, 10)
+  // (and the lower lip's, which the cut's groove leaves just as ragged)
+  ease(dnRows, pos, 3, 2, 12)
+  for (const c of [0, 1, 2]) ease(dnRows, nrm, 3, c, 6)
   const idx: number[] = []
   // (the laid cells, rasterised on a fine grid: see covered)
   const fill = (a: number, b: number, c: number) => {
@@ -1920,9 +1939,10 @@ function cutForMouth(m: MeshData) {
     }
     // (only the front: the patch is laid from straight ahead)
     // (deeper along the lip, where the pads' cut leaves a groove that would
-    // show through the open mouth)
+    // show through the open mouth, and up the pads, whose sides run nearly
+    // straight back)
     const dy = y - slitY(GEOM, Math.abs(x))
-    const depth = Math.abs(x) < GEOM.cx + 0.06 && dy < 0.04 && dy > -0.14 ? 0.2 : 0.02
+    const depth = Math.abs(x) < GEOM.cx + 0.1 && dy < 0.2 && dy > -0.14 ? 0.2 : 0.02
     const inside = Math.abs(x) < X0 && y < top && y > bottom && z > onFrontZ(x, y) - depth && covered(x, y)
     if (!inside) keep.push(m.index[t], m.index[t + 1], m.index[t + 2])
   }
@@ -2148,36 +2168,22 @@ function assembleHead(id: HeadId, data: HeadData): Model {
   // upper lip's line stays and the lower lip's goes down with the jaw, with
   // a tongue and teeth inside.
   let jaw: ReturnType<typeof mouthRig> | null = null
-  const uCurl = { value: 1 }
   const lipLines: THREE.Mesh[] = []
   if (data.jaw) {
     setLip()
     const rest = restLip(D.mouth === 'open')
-    // The mouth's own mesh, in the head's material, and its lines drawn on
-    // the very same mesh (so they can't come adrift from it).
+    // The mouth's own mesh, in the head's material.
     const patchGeo = geometryOf(data.jaw.patch)
     const patch = new THREE.Mesh(patchGeo, skin)
     patch.name = 'mouthPatch'
     patch.castShadow = true
     patch.receiveShadow = true
-    const t = mouthTexture((g, X, Y, k) => drawLip(g, X, Y, k, rest, 'upper'))
-    t.draw(restingPose(false))
-    const lineMat = new THREE.MeshStandardMaterial({ map: t.tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 })
-    // (the smile's curls at the ends of the line draw in as the corners
-    // turn down: a crying or cross mouth that kept them still smiled)
-    lineMat.onBeforeCompile = (sh) => {
-      sh.uniforms.uCurl = uCurl
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uCurl;')
-        .replace('#include <map_fragment>', `#include <map_fragment>
-          diffuseColor.a *= 1.0 - smoothstep(0.16, 0.18, abs(vMapUv.x - 0.5)) * smoothstep(uCurl - 0.012, uCurl + 0.012, vMapUv.y);`)
-    }
-    lineMat.customProgramCacheKey = () => 'lipline'
-    const lines = new THREE.Mesh(patchGeo, lineMat)
     mouthMesh.visible = false
-    sculpt.add(patch, lines)
-    lipLines.push(lines)
-    jaw = mouthRig(GEOM, data.jaw, head, patch)
+    sculpt.add(patch)
+    const dy = D.nose.y + 0.38
+    const curve = lipCurve(rest).map(([x, y]): [number, number] => [x * D.muzzle.width, y + dy])
+    jaw = mouthRig(GEOM, data.jaw, head, patch, curve, -0.5 + dy)
+    lipLines.push(...jaw.lines)
     sculpt.add(jaw.root)
   }
   // Manga marks floating off the head (sweat, vein, steam, gloom).
@@ -2199,7 +2205,6 @@ function assembleHead(id: HeadId, data: HeadData): Model {
       D = design
       mouthCanvas.draw(poseOf(f.look, open, fangs))
     }
-    uCurl.value = 0.86 - 0.3 * Math.min(1, Math.max(0, 0.15 - f.mouth.smile) * 1.6)
     shown = f.look
     paint.set(f, t)
     if (f.eyes !== eyes) {

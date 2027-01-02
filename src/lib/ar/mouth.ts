@@ -373,23 +373,6 @@ function even(g: CanvasRenderingContext2D, pts: P[], w: number, taper: number, c
   }
 }
 
-/** For a head whose jaw really opens (mouthRig.ts): the lines as they rest,
- *  on the upper lip (the philtrum and the ω, curls and all) or on the
- *  lower (the ω between the corners, which the jaw carries down). */
-export function drawLip(g: CanvasRenderingContext2D, X: (x: number) => number, Y: (y: number) => number, k: number, rest: P[], part: 'upper' | 'lower') {
-  const half = smooth(rest, 12)
-  let far = 0
-  half.forEach(([x], i) => x > half[far][0] && (far = i))
-  const line = (pts: P[], taper = 0) => even(g, pts.map(([x, y]) => [X(x), Y(y)]), LINE * k, taper, INK)
-  g.lineJoin = 'round'
-  g.lineCap = 'round'
-  if (part === 'upper') {
-    line([[0, -0.5], half[0]])
-    for (const s of [-1, 1]) line(half.map(([x, y]) => [s * x, y] as P), 0.3)
-    return
-  }
-  // (to the corner, where the ω turns up: the lower lip ends there)
-  const cx = 0.27
-  const pts = half.filter(([x], i) => i <= far && x <= cx)
-  line([...pts.slice().reverse().map(([x, y]) => [-x, y] as P), ...pts.slice(1)])
-}
+/** The resting lip line's right half as a smooth curve, from the middle out
+ *  to the tip of its curl (see mouthRig.ts, which hangs the line on it). */
+export const lipCurve = (rest: P[]): P[] => smooth(rest, 12)

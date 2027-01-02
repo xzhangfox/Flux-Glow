@@ -39,7 +39,10 @@ export function faceMarks(): FaceMarks {
   gloomM.sprite.center.set(0.5, 1)
 
   // Tears flung out from the outer corners of the eyes.
-  const tears = [-1, 1].flatMap((s) => [0, 0.5].map((ph) => make(drop, s * 0.82, 0.06, 0.62, 0.2, ph + (s > 0 ? 0.22 : 0))))
+  const tears = [-1, 1].flatMap((s) => [0, 0.5].map((ph) => make(drop, s * 0.92, 0.06, -0.15, 0.2, ph + (s > 0 ? 0.22 : 0))))
+  // (from the side, the far eye's are behind the head, and the near eye's
+  // fly clear of it)
+  for (const m of tears) (m.sprite.material as THREE.SpriteMaterial).depthTest = true
   const all = [...tears, ...sweat, bigDrop, veinM, ...steam, gloomM]
   const level = new Map<Mark, number>()
   return {
